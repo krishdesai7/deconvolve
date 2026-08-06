@@ -1,15 +1,208 @@
 #!/bin/bash
-#SBATCH --qos=regular
-#SBATCH --constraint=gpu
-#SBATCH --gpus=4
-#SBATCH --account=m3246_g
-#SBATCH --time=02:00:00
-#SBATCH --output=slurm-%j.log
+# Full RAN run on Perlmutter for the JAX arm (branch: refactor/jax).
+#
+#   Run on the login node:  scripts/submit.sh
+#   (Do NOT sbatch this file itself; it computes the bench dir and submits.)
+#
+# Runs the works, in the order the artifacts require:
+#   1. train      RAN on JAX -> runs/<timestamp>/
+#   2. omnifold   TensorFlow baseline, own process (one Keras backend per interpreter)
+#   3. ibu        numpy baseline
+#   4. replot     re-enter via --load-run so the plots pick up the baseline
+#                 overlays written in 2-3, and metrics.json is recomputed
+#
+# Every stage is wall-clocked and RSS-measured into ${BENCH_DIR}/bench.jsonl, and
+# the GPU is sampled throughout, so this arm can be diffed against the master
+# (TensorFlow) arm from scripts/submit_previous.sh. Compare with:
+#
+#   uv run scripts/compare_runs.py bench/jax_<ts> bench/tf_<ts>
+#
+# Knobs (environment):
+#   SMOKE=1     tiny run on the debug queue -- validates the whole pipeline in
+#               minutes before committing to the real thing. Do this first.
+#   CONFIG=...  Gaussian config (default params/2d_correlated.yaml)
+#   GPUS, TIME, QOS, N_SAMPLES, SEED, DATA_SEED
+# Anything passed on the command line is forwarded to `ran train`.
+set -euo pipefail
 
-cd /global/u1/k/kdesai/RANv4
-uv run -m ran train "$@"
+PROJECT_DIR=${PROJECT_DIR:-/global/u1/k/kdesai/RANv4}
+CONFIG=${CONFIG:-params/2d_correlated.yaml}
+ARM=jax
 
-# Find the most recent run and compute OmniFold baseline
-LATEST_RUN=$(ls -dt runs/*/ | head -1)
-echo "Running OmniFold baseline on ${LATEST_RUN}."
-uv run -m ran baseline omnifold --run-dir="${LATEST_RUN}"
+# Neither implementation distributes across devices -- no tf.distribute strategy,
+# no jax.pmap -- so one GPU is what a run can actually use. More would idle.
+GPUS=${GPUS:-1}
+# Weight init. Master has no --seed (its init is unseeded), so this only makes
+# *this* arm replayable; it does not pair the two arms' initializations.
+SEED=${SEED:-0}
+# Matches the hardcoded default master's RAN_Dataset uses, so both arms see
+# identical events, splits and batch order.
+DATA_SEED=${DATA_SEED:-42}
+
+if [[ ${SMOKE:-0} == 1 ]]; then
+  QOS=${QOS:-debug}
+  TIME=${TIME:-00:20:00}
+  N_SAMPLES=${N_SAMPLES:-20000}
+  TAG=smoke_${ARM}
+else
+  QOS=${QOS:-regular}
+  TIME=${TIME:-04:00:00}
+  N_SAMPLES=${N_SAMPLES:-500000}
+  TAG=${ARM}
+fi
+
+BENCH_DIR="${PROJECT_DIR}/bench/${TAG}_$(date -u +%Y-%m-%dT%H%M%SZ)"
+mkdir -p "${BENCH_DIR}"
+
+# Forward extra args through a file rather than --export, which has no way to
+# quote a list safely.
+printf '%s\n' "$@" > "${BENCH_DIR}/train_args"
+
+echo "Arm:        ${ARM} (JAX)"
+echo "Bench dir:  ${BENCH_DIR}"
+echo "Config:     ${CONFIG}   n_samples=${N_SAMPLES}"
+echo "Resources:  ${GPUS} GPU, qos=${QOS}, time=${TIME}"
+
+JOB=$(sbatch --parsable \
+  --qos="${QOS}" --constraint=gpu --account=m3246_g --time="${TIME}" \
+  --nodes=1 --gpus-per-node="${GPUS}" \
+  --job-name="ran_${TAG}" \
+  --output="${BENCH_DIR}/slurm-%j.log" \
+  --export="ALL,PROJECT_DIR=${PROJECT_DIR},BENCH_DIR=${BENCH_DIR},CONFIG=${CONFIG},N_SAMPLES=${N_SAMPLES},SEED=${SEED},DATA_SEED=${DATA_SEED},ARM=${ARM}" \
+  <<'EOF'
+#!/bin/bash
+set -uo pipefail
+cd "${PROJECT_DIR}"
+
+BENCH="${BENCH_DIR}/bench.jsonl"
+: > "${BENCH}"
+
+# ---------------------------------------------------------------- provenance
+{
+  echo "arm=${ARM}"
+  echo "branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  echo "commit=$(git rev-parse HEAD 2>/dev/null)"
+  echo "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
+  echo "host=$(hostname)"
+  echo "slurm_job=${SLURM_JOB_ID:-none}"
+  echo "config=${CONFIG}"
+  echo "n_samples=${N_SAMPLES}"
+  echo "seed=${SEED}"
+  echo "data_seed=${DATA_SEED}"
+  echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "${BENCH_DIR}/provenance.txt"
+
+uv run python -c "
+import keras, sys
+print('keras', keras.__version__, 'backend', keras.backend.backend())
+print('python', sys.version.split()[0])
+" > "${BENCH_DIR}/env.txt" 2>&1 || true
+nvidia-smi >> "${BENCH_DIR}/env.txt" 2>&1 || true
+
+# ------------------------------------------------------------- GPU sampling
+GPU_PID=""
+if command -v nvidia-smi > /dev/null 2>&1; then
+  nvidia-smi --query-gpu=timestamp,index,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw \
+    --format=csv -l 5 > "${BENCH_DIR}/gpu.csv" 2>/dev/null &
+  GPU_PID=$!
+fi
+cleanup() { [[ -n "${GPU_PID}" ]] && kill "${GPU_PID}" 2> /dev/null; }
+trap cleanup EXIT
+
+# ------------------------------------------------------------------- staging
+# Wall clock and peak RSS per stage, appended as one JSON object per line.
+# GNU time carries the RSS; without it we still get wall clock from the shell.
+HAVE_GNU_TIME=0
+[[ -x /usr/bin/time ]] && HAVE_GNU_TIME=1
+
+bench_stage() {
+  local name="$1"; shift
+  local log="${BENCH_DIR}/${name}.log"
+  local tv="${BENCH_DIR}/${name}.time"
+  local start end wall rss rc
+
+  echo "=== [${name}] $(date -u +%H:%M:%S) ==="
+  start=$(date +%s)
+  if [[ ${HAVE_GNU_TIME} == 1 ]]; then
+    /usr/bin/time -v -o "${tv}" "$@" > "${log}" 2>&1
+    rc=$?
+  else
+    "$@" > "${log}" 2>&1
+    rc=$?
+  fi
+  end=$(date +%s)
+  wall=$((end - start))
+
+  rss=null
+  if [[ -f "${tv}" ]]; then
+    rss=$(awk -F': ' '/Maximum resident set size/ {print $2}' "${tv}")
+    [[ -z "${rss}" ]] && rss=null
+  fi
+
+  printf '{"stage":"%s","wall_s":%d,"max_rss_kb":%s,"exit":%d}\n' \
+    "${name}" "${wall}" "${rss}" "${rc}" >> "${BENCH}"
+  echo "=== [${name}] exit=${rc} wall=${wall}s rss=${rss}kB ==="
+  return ${rc}
+}
+
+# Identify the run directory training creates by diffing runs/ around it --
+# more robust than `ls -t | head -1`, which would pick up the other arm's runs.
+before=$(mktemp); after=$(mktemp)
+mkdir -p runs
+ls -1d runs/*/ 2> /dev/null | sort > "${before}"
+
+mapfile -t EXTRA < "${BENCH_DIR}/train_args"
+# printf leaves one empty line when no args were passed; drop it.
+[[ ${#EXTRA[@]} -eq 1 && -z "${EXTRA[0]}" ]] && EXTRA=()
+
+bench_stage train \
+  uv run -m ran train \
+  --config="${CONFIG}" \
+  --n-samples="${N_SAMPLES}" \
+  --seed="${SEED}" \
+  --data-seed="${DATA_SEED}" \
+  "${EXTRA[@]}"
+TRAIN_RC=$?
+
+ls -1d runs/*/ 2> /dev/null | sort > "${after}"
+RUN_DIR=$(comm -13 "${before}" "${after}" | tail -1)
+rm -f "${before}" "${after}"
+
+if [[ ${TRAIN_RC} -ne 0 || -z "${RUN_DIR}" ]]; then
+  echo "FATAL: training failed (rc=${TRAIN_RC}) or produced no run dir; see ${BENCH_DIR}/train.log"
+  exit 1
+fi
+RUN_DIR=${RUN_DIR%/}
+echo "run_dir=${RUN_DIR}" >> "${BENCH_DIR}/provenance.txt"
+echo "Run dir: ${RUN_DIR}"
+
+# Baselines are independent of each other; a failure in one must not cost us the
+# other, nor the replot. Hence the trailing `|| true`.
+bench_stage omnifold uv run -m ran baseline omnifold --run-dir="${RUN_DIR}" || true
+bench_stage ibu      uv run -m ran baseline ibu      --run-dir="${RUN_DIR}" || true
+
+# Re-enter with --load-run: reloads the trained generator, picks up the baseline
+# weight files written above, and regenerates the plots with all three overlays.
+bench_stage replot uv run -m ran train --load-run="${RUN_DIR}" || true
+
+# --------------------------------------------------------------- accounting
+cleanup; GPU_PID=""
+sleep 2
+sacct -j "${SLURM_JOB_ID}" \
+  --format=JobID,JobName%20,Elapsed,TotalCPU,MaxRSS,MaxVMSize,ReqTRES%40,State \
+  > "${BENCH_DIR}/sacct.txt" 2>&1 || true
+
+cp -r "${RUN_DIR}" "${BENCH_DIR}/run_artifacts" 2> /dev/null || true
+
+echo
+echo "===================== SUMMARY (${ARM}) ====================="
+cat "${BENCH}"
+echo "Run dir:   ${RUN_DIR}"
+echo "Bench dir: ${BENCH_DIR}"
+EOF
+)
+
+echo
+echo "Submitted: ${JOB}"
+echo "Watch:     tail -f ${BENCH_DIR}/slurm-${JOB}.log"
+echo "Timings:   ${BENCH_DIR}/bench.jsonl"
