@@ -102,6 +102,6 @@ infer:
     uv check --fix
     just lint-fix
 
-# Upgrade all locked dependencies and synchronize the environment.
+# Upgrade all locked dependencies and synchronise the environment.
 upgrade:
     uv sync -U

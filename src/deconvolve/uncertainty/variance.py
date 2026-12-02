@@ -241,8 +241,8 @@ def quantile_edges(column: EventArray, /, *, n_bins: int) -> NDArray[np.double]:
     if unique.size < 2:
         raise ValueError("column is constant; there is nothing to bin")
     span: np.double = unique[-1] - unique[0]
-    unique[0] -= span * 1e-9  # pyrefly: ignore[unknown-argument-type]
-    unique[-1] += span * 1e-9  # pyrefly: ignore[unknown-argument-type]
+    unique[0] -= span * 1e-9
+    unique[-1] += span * 1e-9
     return unique
 
 

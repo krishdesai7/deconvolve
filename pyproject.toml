@@ -1,21 +1,21 @@
 [project]
-  name            = "deconvolve"
+  name = "deconvolve"
 
   version = "0.3.2"
 
   description     = "Unbinned, full-phase-space unfolding by adversarial reweighting"
   readme          = "README.md"
-  requires-python = ">=3.12,<3.15" # Until H5PY releases a 3.15 wheel
+  requires-python = ">=3.12,<3.15"                                                             # Until H5PY releases a 3.15 wheel
   dependencies    = [
     "beartype>=0.19.0,<=0.23.1",
-    "jax>=0.7.0,<=0.12.0.1 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "jax[cuda13]>=0.7.0,<=0.12.0.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "jax>=0.7.0,<=0.12.1 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "jax[cuda13]>=0.7.0,<=0.12.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
     "jaxtyping>=0.2.36,<=0.3.11",
     "keras>=3.5.0,<=3.15.1",
     "matplotlib>=3.8.4,<=3.11.2",
-    "numpy>=2.0.0,<=2.5.4",
-    "pyyaml>=6.0.1,<=6.0.3",
-    "typer>=0.16.0,<=0.27.3",
+    "numpy>=2.0.0,<=2.5.5",
+    "pyyaml>=6.0.1,<=6.0.4",
+    "typer>=0.16.0,<=0.29.3",
   ]
 
 
@@ -44,25 +44,24 @@
 #   ipykernel     6.29.5 no coupling to this code at all
 [dependency-groups]
   dev = [
-    "complexipy>=8.0.0,<=8.3.0",
+    "complexipy>=8.0.0,<=9",
     "ipykernel>=6.29.5,<=7.4.0",
-    "prek>=0.4.0,<=0.5.9",
-    "pyrefly>=1.3.0,<=1.4",
-    "ruff>=0.16.6,<=0.17.3",
+    "prek>=0.4.0,<=0.6",
+    "pyrefly>=1.3.0,<=1.5.1",
+    "ruff>=0.16.6,<=0.17.6",
     "rust-just>=1.35.0,<=1.59.0",
     "tombi>=1.5.7",
-    "types-pyyaml>=6.0.12,<=6.0.12.20261030",
+    "types-pyyaml>=6.0.12,<=6.0.12.20261122",
     { include-group = "test" },
   ]
 
 
   docs    = [
-    "mkdocstrings-python>=2.0.9,<=2.0.10",
-    # Capped: Zensical is pre-1.0 and its MkDocs-plugin compatibility layer (mkdocstrings, literate-nav) is still moving between releases.
-    "zensical>=0.0.65,<=0.0.73",
+    "mkdocstrings-python>=2.0.9,<=2.0.11",
+    "zensical>=0.0.65,<=0.1.4",
   ]
   # Pinned because 0.1.0 is the only alternative and it does not import: its unbounded `hishel` dependency resolves to a version where `hishel.Controller` no longer exists.
-  release = ["rooster==0.1.1"]
+  release = ["rooster>=0.1.1,<=0.2.0"]
   # Running tests, benchmarks or legacy code requires this dependency group
   test    = [
     "pytest>=9.0.2,<=9.2",
@@ -109,9 +108,12 @@
 
 
   [tool.pyrefly.errors]
-    explicit-any        = false  # npt.NDArray[T] is an alias for np.ndarray[tuple[Any, ...], T]
-    implicit-bool       = false  # complaints about np.bool to python bool conversions
-    implicit-any-lambda = false  # Python does not allow lambda with type hints
+    explicit-any           = false  # npt.NDArray[T] is an alias for np.ndarray[tuple[Any, ...], T]
+    implicit-bool          = false  # complaints about np.bool to python bool conversions
+    implicit-any-lambda    = false  # Python does not allow lambda with type hints
+    # Both fire wherever a third-party `Any` flows into our code: NumPy's own stubs (`np.array`, `np.ones`, `.astype`, `.mean`, ...), `json.load`, `yaml.safe_load`, `np.load`, h5py, matplotlib, Keras. Of the ~1,800 reports when `preset = "all"` turned them on, essentially none were in our own annotations, and the only fixes were `cast`s or per-line ignores that hide nothing.
+    explicit-any-use       = false
+    partially-unknown-type = false
 
 
 [tool.pytest.ini_options]

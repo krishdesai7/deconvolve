@@ -388,8 +388,8 @@ class DeconvolveDataset:
                 f"per event, ({len(data)},)"
             )
         order: NDArray[np.intp] = self._order(data)
-        self.dataset: ZXY = ZXY(Events(data.z[order], data.x[order]), data.y[order])
-        self.splits: DatasetSplits = self._split_dataset(
+        self.dataset = ZXY(Events(data.z[order], data.x[order]), data.y[order])
+        self.splits = self._split_dataset(
             self.dataset, None if multiplicity is None else multiplicity[order]
         )
         return self.splits

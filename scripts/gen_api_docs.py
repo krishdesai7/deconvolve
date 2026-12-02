@@ -86,7 +86,7 @@ def package_page(pkg: tuple[str, ...]) -> str:
 
 
 def nav(pkg: tuple[str, ...], depth: int) -> str:
-    lines = []
+    lines: list[str] = []
     for child, is_pkg in children(pkg):
         target = doc_path(child, package=is_pkg).as_posix()
         lines.append(f"{'    ' * depth}* [{title(child)}]({target})\n")
