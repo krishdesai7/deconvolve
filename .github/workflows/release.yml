@@ -59,6 +59,17 @@ jobs:
                   # over SSH as the ruleset's bypass actor rather than as GITHUB_TOKEN.
                   ssh-key: ${{ secrets.RELEASE_SSH_KEY }}
 
+            # master's history was rewritten after 0.3.2, and GitHub's immutable
+            # releases pin that tag to the old commit. rooster needs the last tag to be
+            # an ancestor of HEAD, so point this runner's copy at the same release on
+            # the rewritten history. Never pushed: only the new tag is, below. Can be
+            # deleted once a release after 0.3.2 exists.
+            - name: Re-anchor the 0.3.2 tag locally
+              run: |
+                  if ! git merge-base --is-ancestor refs/tags/0.3.2 HEAD; then
+                    git tag --force 0.3.2 48e168e09cc1743ffbd2731cb2a191581910472e
+                  fi
+
             - name: Install uv
               uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
               with:

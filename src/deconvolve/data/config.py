@@ -169,9 +169,9 @@ def parse_gaussian_config(config_path: Path) -> GaussianConfig:
     with config_path.open() as f:
         raw: dict[str, Any] = yaml.safe_load(stream=f)
 
-    missing: frozenset[str] = REQUIRED_KEYS - raw.keys()
+    missing: frozenset[str] = REQUIRED_KEYS.difference(raw.keys())
     if missing:
-        raise ValueError(f"Config missing required keys: {missing}")
+        raise ValueError(f"Config missing required keys: {set(missing)}")
 
     mu_gen: NDArray[np.double] = np.asarray(a=raw["mu_gen"], dtype=np.double).ravel()
     mu_true: NDArray[np.double] = np.asarray(a=raw["mu_true"], dtype=np.double).ravel()

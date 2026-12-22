@@ -38,6 +38,7 @@
   repo  = "https://github.com/tombi-toml/tombi-pre-commit"
   rev   = "v1.11.3"
   hooks = [
-    { id = "tombi-format" },
+    # uv rejects a reformatted lockfile under `--locked`.
+    { id = "tombi-format", exclude = "^uv\\.lock$" },
     { id = "tombi-lint" },
   ]

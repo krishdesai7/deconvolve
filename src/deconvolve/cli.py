@@ -470,7 +470,7 @@ def _require_complete(frozen: dict[str, Any], design_dir: Path, /) -> None:
     expected: frozenset[str] = frozenset(
         _spec().children["uncertainty"].children["freeze"].options
     )
-    missing: frozenset[str] = expected - frozen.keys()
+    missing: frozenset[str] = expected.difference(frozen)
     if missing:
         raise typer.BadParameter(
             f"{design_dir / 'design.json'} is missing {sorted(missing)}; rerun "
