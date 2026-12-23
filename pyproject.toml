@@ -271,11 +271,6 @@
       "src/deconvolve/__init__.py" = ["non-empty-init-module"]
 
 
-  # The quarantined OmniFold/TensorFlow workers run under Python 3.13 exactly (TF ships no 3.14 wheels), so they are pinned here rather than left to inherit the project's floor. The project floor is `>=3.12`, so today this pin RAISES the worker's target. `tests/test_omnifold.py` compiles the worker.
-  [tool.ruff.per-file-target-version]
-    "**/*_worker.py" = "py313"
-
-
   [tool.ruff.format]
     # Preview mode also formats code blocks in Markdown, which rewrites deliberate fragments in the docs and notes.
     exclude               = ["*.md"]

@@ -1,5 +1,5 @@
 # /// script
-# requires-python = "==3.13.*"
+# requires-python = ">=3.12,<3.15"
 # dependencies = [
 #     "numpy>=2.5.2",
 #     "tensorflow[and-cuda]; sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -9,7 +9,7 @@
 """The TensorFlow half of `gpu_coexistence.py`. Never imported -- only `uv run`.
 
 This file deliberately has no `deconvolve` import and is not reachable from the
-package: it runs under Python 3.13 with the TensorFlow Keras backend, which is
+package: it runs with the TensorFlow Keras backend, which is
 exactly the environment `src/deconvolve` cannot coexist with. The PEP 723 header above
 is the whole quarantine mechanism; `uv run --no-project` provisions it.
 

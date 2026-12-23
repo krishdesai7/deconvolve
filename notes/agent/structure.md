@@ -29,7 +29,7 @@ src/deconvolve/                      Python package
 │   ├── _shared.py              The populations and scoring a baseline needs, minus the unfolder
 │   ├── ibu.py                   IBU (Iterative Bayesian Unfolding) baseline
 │   ├── omnifold.py              OmniFold baseline, host half (see omnifold.md)
-│   └── _omnifold_worker.py     PEP 723 script; 3.13 + TensorFlow, never imported
+│   └── _omnifold_worker.py     PEP 723 script; TensorFlow, never imported
 ├── uncertainty/
 │   ├── design.py                Bootstrap x seed grid: resampling, one cell, loading
 │   ├── variance.py              Two-way ANOVA components, covariances, quantile binning

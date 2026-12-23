@@ -116,17 +116,17 @@ class TestQuarantine:
         with pytest.raises(ImportError):
             _ = __import__("tensorflow")
 
-    def test_the_worker_declares_a_python_313_environment(self) -> None:
+    def test_the_worker_declares_a_bounded_python_range(self) -> None:
         """The PEP 723 header is the quarantine; assert it is intact.
 
-        A header edited to `>=3.13` would let uv resolve the worker onto 3.14,
-        where TensorFlow has no wheels, and the failure would be a resolution
-        error far from this file.
+        Without the upper bound uv may resolve the worker onto 3.15, where
+        TensorFlow has no wheels, and the failure would be a resolution error
+        far from this file.
         """
         with omnifold.worker_script() as script:
             header: str = script.read_text()
         assert "# /// script" in header
-        assert 'requires-python = "==3.13.*"' in header
+        assert 'requires-python = ">=3.12,<3.15"' in header
         assert "omnifold" in header
         assert "tensorflow" in header
 
@@ -139,13 +139,9 @@ class TestQuarantine:
     def test_the_worker_compiles_under_this_interpreter(self) -> None:
         """Syntax-only check, without importing it.
 
-        It guards the PEP 758 trap: at a `>=3.14` project floor ruff inferred a
-        py314 target and formatted `except (A, B)` into the unparenthesized
-        form, a SyntaxError on the 3.13 the worker actually runs under. The
-        floor is `>=3.12` now so ruff infers py312 and the trap is not armed,
-        but `pyproject.toml` still pins `per-file-target-version` for
-        `*_worker.py`; this is the assertion that the worker stays compilable
-        whichever way the floor moves.
+        The worker's range starts at the project's 3.12 floor, so ruff's inferred
+        target is right for it. Running the suite on 3.12 is what catches newer
+        syntax, such as PEP 758's unparenthesized `except A, B:`.
         """
         with omnifold.worker_script() as script:
             _ = compile(script.read_text(), str(script), "exec")

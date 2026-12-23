@@ -5,39 +5,29 @@ this repository that does not run in this repository's environment. Three facts
 make that necessary: OmniFold needs TensorFlow, the project environment must
 never hold TensorFlow, and Keras binds its backend once per interpreter. All
 three are **intra-interpreter** constraints, so all three dissolve at a process
-boundary. (TensorFlow also publishes no wheels for 3.14, which is why the
-worker pins `==3.13.*`; that is a fact about the worker's environment, not
-about the project floor, which is `>=3.12`.)
+boundary. The Python version is not among them: the worker declares the project's
+own range, `>=3.12,<3.15`.
 
-`src/deconvolve/baselines/_omnifold_worker.py` carries a PEP 723 header pinning
-`requires-python = "==3.13.*"` plus `omnifold` and `tensorflow`, and
-`uv run --no-project` provisions exactly that, in an interpreter that cannot
-import `deconvolve`. The two halves exchange one `.npz` file. `--no-project` is
-load-bearing: without it uv resolves the script against this project and runs
-it in the project environment — the one environment that must never hold
-TensorFlow, and whose interpreter is whatever the checkout is pinned to
-(3.14 via `.python-version`), not the worker's `==3.13.*`. Lowering the floor
-to `>=3.12` did not change this: a floor is not a pin, and it is the resolved
-environment rather than the floor that the script would land in.
+`src/deconvolve/baselines/_omnifold_worker.py` carries a PEP 723 header with that
+range plus `omnifold` and `tensorflow`, and `uv run --no-project` provisions
+exactly that, in an interpreter that cannot import `deconvolve`. The two halves
+exchange one `.npz` file. The header is what isolates the script: uv gives a
+script with inline metadata its own environment whether or not `--no-project` is
+passed (checked on uv 0.14.0). The flag states the intent, and matters only for
+a script without a header, such as the tests' stubs.
+
+**The `<3.15` bound is required.** TensorFlow publishes no 3.15 wheels, so without
+it uv can pick an installed 3.15 and fail to resolve. The worker was pinned to
+`==3.13.*` until TensorFlow 2.22.0 (2026-11-30) added 3.14 wheels. TensorFlow's
+`h5py` requirement differs by wheel (`~=3.15.1` on 3.14, `<3.15` below), and PyPI's
+JSON API shows only the latter, which makes 3.14 look unsatisfiable when it is not.
 
 The worker is inside the package but is not part of it. Nothing imports it and
 nothing may: its module-level `KERAS_BACKEND=tensorflow` would race the
-package's `jax` pin. Three mechanisms keep it that way, all enforced rather than
-documented — `pyproject.toml` pins `[tool.ruff.per-file-target-version]` for
-`**/*_worker.py` to `py313`, pyrefly and ty excuse only the same glob's missing imports, and
+package's `jax` pin. Two mechanisms keep it that way, both enforced rather than
+documented — pyrefly and ty excuse only `**/*_worker.py`'s missing imports, and
 `tests/test_omnifold.py::TestQuarantine` asserts the module is absent from
 `sys.modules` and that TensorFlow is not importable at all.
-
-**The ruff pin is not hygiene, though it is currently not armed.** Ruff infers
-its target from `requires-python`. At the old `>=3.14` floor it inferred
-`py314` and its formatter rewrote `except (A, B):` into PEP 758's
-unparenthesized form — a `SyntaxError` on 3.13, which killed the worker at
-import the first time it was formatted. At today's `>=3.12` floor ruff infers
-`py312`, so nothing in the repository is formatted into PEP 758 syntax and the
-trap is disarmed at the source. The `py313` pin stays because it states the
-worker's real target exactly, and is what keeps the trap disarmed for the
-worker if the project floor ever rises again. A test compiles the worker to
-catch a regression.
 
 **`uv` must be on `PATH` at runtime**, since it is what provisions the worker.
 Its absence is translated into a readable message rather than a

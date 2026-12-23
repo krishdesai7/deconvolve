@@ -733,10 +733,9 @@ The parameter `margin_pp` is the margin of equivalence, in percentage points, th
 
 Whether a TensorFlow subprocess can use the GPU while a JAX parent holds it.
 This stands in front of any decision to bring OmniFold into this repository:
-OmniFold needs TensorFlow, TensorFlow ships no wheels for this project's Python
-floor, and Keras binds its backend once per interpreter. The quarantine that
-answers all three is a PEP 723 script run through `uv run --no-project`, which
-provisions Python 3.13 and TensorFlow in an interpreter that cannot import
+OmniFold needs TensorFlow, and Keras binds its backend once per interpreter. The
+quarantine that answers both is a PEP 723 script run through `uv run --no-project`, which
+provisions TensorFlow in an interpreter that cannot import
 `deconvolve`. What the quarantine does not settle is the GPU, and that is what this
 measures.
 

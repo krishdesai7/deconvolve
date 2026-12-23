@@ -181,7 +181,7 @@ deconvolve baseline ibu RUN_DIR [--force] [-i<int>] [--purity-threshold <float>]
 
 ### `deconvolve baseline omnifold`
 
-Runs in a Python 3.13 subprocess; needs `uv` on `PATH`, and CUDA 12 (without it, TensorFlow silently falls back to CPU). On many HPC systems, CUDA 12.9 can be loaded with `module load cudatoolkit/12`.
+Runs in a separate Python subprocess; needs `uv` on `PATH`, and CUDA 12 (without it, TensorFlow silently falls back to CPU). On many HPC systems, CUDA 12.9 can be loaded with `module load cudatoolkit/12`.
 
 ```shell
 deconvolve baseline omnifold RUN_DIR [--force] [-i<int>] [-e<int>] [-b<int>]

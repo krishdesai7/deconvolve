@@ -1,5 +1,5 @@
 # /// script
-# requires-python = "==3.13.*"
+# requires-python = ">=3.12,<3.15"
 # dependencies = [
 #     "numpy>=2.5.2",
 #     "omnifold",
@@ -10,20 +10,20 @@
 """OmniFold, in the only environment it can run in. Never imported.
 
 This file is inside the package but is not part of it. Nothing imports it, and
-nothing can: it runs under Python 3.13 with Keras bound to the TensorFlow
+nothing can: it runs with Keras bound to the TensorFlow
 backend, and `deconvolve` binds Keras to JAX. Keras binds its backend once per
 interpreter, so those two facts are irreconcilable inside one interpreter --
-hence OmniFold is a subprocess rather than a module. The project floor is `>=3.12`;
-nonetheless, the backend binding, and the rule that the project environment never holds
-TensorFlow keep this file out of process. `uv run --no-project` provisions PEP 723
+hence OmniFold is a subprocess rather than a module. The Python version is not part
+of the reason: the backend binding, and the rule that the project environment never
+holds TensorFlow, keep this file out of process. `uv run` provisions the PEP 723
 header above, and `deconvolve.baselines.omnifold` on the other side of an `.npz` file is
 the only caller.
 
 Three constraints the header encodes, each of which is load-bearing:
 
-* `requires-python = "==3.13.*"` because TensorFlow publishes no 3.14 wheels.
-  Pinned rather than bounded so the environment cannot drift onto a version
-  TensorFlow does not support.
+* `requires-python = ">=3.12,<3.15"`, the project's own range. The upper bound is
+  required: TensorFlow publishes no 3.15 wheels, and without it uv is free to pick
+  an installed 3.15 and fail to resolve. 3.14 needs TensorFlow 2.22 or later.
 * The `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.

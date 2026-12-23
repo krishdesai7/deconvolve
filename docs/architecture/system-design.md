@@ -152,7 +152,7 @@ Importing `deconvolve` sets Keras's backend to JAX and disables 64-bit JAX array
 
 ### OmniFold runs in a separate process
 
-OmniFold requires TensorFlow as its Keras backend, while <span style="font-variant: small-caps;">Deconvolve</span> requires JAX, and Keras supports only one backend per process. OmniFold therefore runs in a separate Python 3.13 environment, provisioned automatically by `uv`, and exchanges data with the main process through files. See [Baselines](../user-guide/baselines.md).
+OmniFold requires TensorFlow as its Keras backend, while <span style="font-variant: small-caps;">Deconvolve</span> requires JAX, and Keras supports only one backend per process. OmniFold therefore runs in a separate Python environment, provisioned automatically by `uv`, and exchanges data with the main process through files. See [Baselines](../user-guide/baselines.md).
 
 ### Reproducibility
 

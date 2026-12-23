@@ -196,7 +196,7 @@ Results are saved to `metrics_ibu.json` in each run directory using the same met
 
 #### OmniFold
 
-OmniFold is the second baseline this project implements. It runs in its own PEP 723-managed subprocess (Python 3.13 + TensorFlow) rather than in this project's environment, since TensorFlow has no wheels for this project's Python floor and cannot share a Keras backend with JAX:
+OmniFold is the second baseline this project implements. It runs in its own PEP 723-managed subprocess rather than in this project's environment, since TensorFlow cannot share a Keras backend with JAX:
 
 ```shell
 # OmniFold — single run (writes metrics_omnifold.json)
@@ -293,7 +293,7 @@ Deconvolve/
 │   │   ├── _shared.py            Run config and populations a baseline needs, minus the unfolder
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
 │   │   ├── omnifold.py           OmniFold baseline, host half
-│   │   └── _omnifold_worker.py   PEP 723 subprocess script (Python 3.13 + TensorFlow)
+│   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
 │   ├── uncertainty/
 │   │   ├── design.py             Bootstrap x seed grid: resampling, one cell, loading
 │   │   ├── variance.py           Two-way ANOVA components, covariances

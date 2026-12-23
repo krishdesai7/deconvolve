@@ -356,7 +356,7 @@ def omnifold_command(
     n_epochs: Annotated[int, typer.Option("--n-epochs", "-e", min=1)] = 50,
     batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 512,
 ) -> None:
-    """Run the OmniFold baseline in a quarantined Python 3.13 subprocess.
+    """Run the OmniFold baseline in a quarantined TensorFlow subprocess.
 
     Needs `uv` on PATH, and on Perlmutter `module load cudatoolkit/12.9` --
     without it TensorFlow runs on the CPU without raising.

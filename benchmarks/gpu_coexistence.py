@@ -2,7 +2,7 @@
 
 This is the fail-fast check standing in front of any decision to bring OmniFold
 into this repository. The quarantine itself is settled -- a PEP 723 script run
-through `uv run --no-project` provisions Python 3.13 and TensorFlow in an
+through `uv run --no-project` provisions TensorFlow in an
 interpreter that cannot see `deconvolve`, which is proven and cheap. What is *not*
 settled is whether the two processes can share one A100, and that question only
 has an answer on a machine with an A100 in it.
@@ -186,11 +186,9 @@ def _cuda_lines(stderr: str, limit: int = 40) -> list[str]:
 def run_worker() -> dict[str, object]:
     """Spawn the TensorFlow worker and parse its one line of JSON.
 
-    `--no-project` is not decoration. Without it uv would resolve the script
-    against this repository's `pyproject.toml` and run it in the project
-    environment -- the one environment that must never hold TensorFlow, and
-    whose interpreter is not the `==3.13.*` the worker pins. That fails loudly
-    rather than silently, which is the good case, but it fails.
+    The worker's PEP 723 header is what isolates it: uv gives a script with
+    inline metadata its own environment. `--no-project` states that intent, and
+    keeps uv from syncing this repository for a script without a header.
     """
     # Fixed argv, no shell; the only interpolated element is a path inside
     # this file's own directory. `uv` is a bare name on purpose -- it is what
