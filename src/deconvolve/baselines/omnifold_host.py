@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
@@ -74,20 +73,6 @@ def worker_script() -> AbstractContextManager[Path]:
     )
 
 
-def _worker_env() -> dict[str, str]:
-    """The worker's environment, with its own directory off `sys.path`.
-
-    The worker's directory (`deconvolve/baselines/`) also contains this module,
-    `omnifold.py`, and a script's own directory goes on `sys.path[0]` by
-    default -- so the worker's `from omnifold import MLP, DataLoader,
-    MultiFold` would otherwise resolve to this module instead of the
-    installed `omnifold` package. `PYTHONSAFEPATH=1` (3.11+) stops the
-    interpreter prepending that directory; the worker imports nothing local,
-    so it loses nothing.
-    """
-    return os.environ | {"PYTHONSAFEPATH": "1"}
-
-
 def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     """Run the worker, translating the two failures a caller can act on."""
     # Fixed argv, no shell; the interpolated elements are paths this process
@@ -110,7 +95,6 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
             text=True,
             check=False,
             timeout=WORKER_TIMEOUT_SECONDS,
-            env=_worker_env(),
         )
     except FileNotFoundError as error:
         raise RuntimeError(

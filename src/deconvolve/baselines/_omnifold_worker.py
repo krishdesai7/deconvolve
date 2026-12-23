@@ -16,8 +16,8 @@ interpreter, so those two facts are irreconcilable inside one interpreter --
 hence OmniFold is a subprocess rather than a module. The Python version is not part
 of the reason: the backend binding, and the rule that the project environment never
 holds TensorFlow, keep this file out of process. `uv run` provisions the PEP 723
-header above, and `deconvolve.baselines.omnifold` on the other side of an `.npz` file is
-the only caller.
+header above, and `deconvolve.baselines.omnifold_host` on the other side of an
+`.npz` file is the only caller.
 
 Three constraints the header encodes, each of which is load-bearing:
 

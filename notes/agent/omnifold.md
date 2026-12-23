@@ -33,19 +33,12 @@ documented — pyrefly and ty excuse only `**/*_worker.py`'s missing imports, an
 Its absence is translated into a readable message rather than a
 `FileNotFoundError` from inside `subprocess`, because the fix is an install.
 
-**The worker runs under `PYTHONSAFEPATH=1`, and must.** A script's own directory
-goes on `sys.path[0]`, and the worker's directory is `src/deconvolve/baselines/` —
-which contains `omnifold.py`. So the worker's
-`from omnifold import MLP, DataLoader, MultiFold` resolved to the _host half_
-rather than to the installed package, and died on its `from .. import timing`
-with "attempted relative import with no known parent package": an error naming
-neither the collision nor the file that caused it. `PYTHONSAFEPATH` stops the
-interpreter prepending that directory, which is exactly the shadowing and
-nothing else — the worker imports nothing local, so it loses nothing. Renaming
-this module would also have worked, at the cost of `deconvolve.baselines.omnifold` no
-longer being named after the thing it runs.
-`TestTheWorkerDoesNotImportThisPackage` reproduces the collision with a poisoned
-sibling.
+**No file beside the worker may share a name with one of its imports.** A script's
+own directory goes on `sys.path[0]`. The host half used to be called `omnifold.py`,
+so the worker's `from omnifold import MLP, DataLoader, MultiFold` found it instead
+of the installed package, and died with "attempted relative import with no known
+parent package". That is why it is `omnifold_host.py`;
+`TestNothingShadowsTheWorkersImports` stops the collision coming back.
 
 **The worker environment is not in `uv.lock`.** uv resolves the PEP 723 header
 on first use, which needs outbound network, and compute nodes generally have

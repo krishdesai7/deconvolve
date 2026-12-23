@@ -12,6 +12,7 @@ Every test here substitutes a stub worker for the real one, which is why the
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
-from deconvolve.baselines import omnifold
+from deconvolve.baselines import omnifold_host
 from deconvolve.coretypes import ZXY, DatasetSplits, Events
 from deconvolve.data import ArrayDataset
 from deconvolve.instrumentation import timing
@@ -123,7 +124,7 @@ class TestQuarantine:
         TensorFlow has no wheels, and the failure would be a resolution error
         far from this file.
         """
-        with omnifold.worker_script() as script:
+        with omnifold_host.worker_script() as script:
             header: str = script.read_text()
         assert "# /// script" in header
         assert 'requires-python = ">=3.12,<3.15"' in header
@@ -132,7 +133,7 @@ class TestQuarantine:
 
     def test_the_packaged_worker_is_reachable(self) -> None:
         """`importlib.resources` must find the worker in an installed package."""
-        with omnifold.worker_script() as script:
+        with omnifold_host.worker_script() as script:
             assert script.is_file()
             assert script.name == "_omnifold_worker.py"
 
@@ -143,7 +144,7 @@ class TestQuarantine:
         target is right for it. Running the suite on 3.12 is what catches newer
         syntax, such as PEP 758's unparenthesized `except A, B:`.
         """
-        with omnifold.worker_script() as script:
+        with omnifold_host.worker_script() as script:
             _ = compile(script.read_text(), str(script), "exec")
 
 
@@ -154,7 +155,7 @@ class TestUnfold:
         self, stub_worker: Path, tmp_path: Path
     ) -> None:
         z_target: EventArray = np.linspace(0.0, 1.0, 32, dtype=np.single).reshape(16, 2)
-        weights: EventArray = omnifold.unfold(
+        weights: EventArray = omnifold_host.unfold(
             x_data=np.zeros((8, 2), dtype=np.single),
             x_sim=np.zeros((8, 2), dtype=np.single),
             z_gen=np.zeros((8, 2), dtype=np.single),
@@ -185,8 +186,8 @@ class TestUnfold:
         )
         # The device is reported at INFO, which the logger's effective level
         # discards before any handler runs -- hence `at_level`, not a bare handler.
-        with caplog.at_level(logging.INFO, logger=omnifold.logger.name):
-            _ = omnifold.unfold(
+        with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):
+            _ = omnifold_host.unfold(
                 x_data=np.zeros((4, 1), dtype=np.single),
                 x_sim=np.zeros((4, 1), dtype=np.single),
                 z_gen=np.zeros((4, 1), dtype=np.single),
@@ -208,7 +209,7 @@ class TestUnfold:
             "raise SystemExit(3)\n"
         )
         with pytest.raises(RuntimeError, match="the CUDA thing went wrong"):
-            _ = omnifold.unfold(
+            _ = omnifold_host.unfold(
                 x_data=np.zeros((4, 1), dtype=np.single),
                 x_sim=np.zeros((4, 1), dtype=np.single),
                 z_gen=np.zeros((4, 1), dtype=np.single),
@@ -227,7 +228,7 @@ class TestUnfold:
 
         monkeypatch.setattr(subprocess, "run", _no_uv)
         with pytest.raises(RuntimeError, match="uv` was not found on PATH"):
-            _ = omnifold.unfold(
+            _ = omnifold_host.unfold(
                 x_data=np.zeros((4, 1), dtype=np.single),
                 x_sim=np.zeros((4, 1), dtype=np.single),
                 z_gen=np.zeros((4, 1), dtype=np.single),
@@ -247,20 +248,20 @@ class TestCpuFallbackIsReported:
     """
 
     def test_a_cpu_device_warns(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING, logger=omnifold.logger.name):
-            omnifold._warn_if_on_cpu("/physical_device:CPU:0")
+        with caplog.at_level(logging.WARNING, logger=omnifold_host.logger.name):
+            omnifold_host._warn_if_on_cpu("/physical_device:CPU:0")
         assert any(r.levelno == logging.WARNING for r in caplog.records)
         assert "cudatoolkit/12.9" in caplog.text
 
     def test_a_gpu_device_does_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.INFO, logger=omnifold.logger.name):
-            omnifold._warn_if_on_cpu("/physical_device:GPU:0")
+        with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):
+            omnifold_host._warn_if_on_cpu("/physical_device:GPU:0")
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
     def test_an_unknown_device_warns(self, caplog: pytest.LogCaptureFixture) -> None:
         """Absent information is treated as the bad case, not the good one."""
-        with caplog.at_level(logging.WARNING, logger=omnifold.logger.name):
-            omnifold._warn_if_on_cpu("unknown")
+        with caplog.at_level(logging.WARNING, logger=omnifold_host.logger.name):
+            omnifold_host._warn_if_on_cpu("unknown")
         assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 
@@ -285,8 +286,8 @@ class TestEvaluateSingle:
             assert isinstance(target, np.ndarray)
             return np.ones(len(target), dtype=np.single)
 
-        monkeypatch.setattr(omnifold, "unfold", _stub_unfold)
-        metrics = omnifold.evaluate_single(run_dir)
+        monkeypatch.setattr(omnifold_host, "unfold", _stub_unfold)
+        metrics = omnifold_host.evaluate_single(run_dir)
 
         artifacts: Path = run_dir / "artifacts"
         assert (artifacts / "metrics_omnifold.json").is_file()
@@ -304,71 +305,35 @@ class TestEvaluateSingle:
         def _explode(**_kwargs: object) -> EventArray:
             raise AssertionError("evaluate_single did not use the cached metrics")
 
-        monkeypatch.setattr(omnifold, "unfold", _explode)
-        again = omnifold.evaluate_single(run_dir)
+        monkeypatch.setattr(omnifold_host, "unfold", _explode)
+        again = omnifold_host.evaluate_single(run_dir)
         assert again == metrics
 
 
-class TestTheWorkerDoesNotImportThisPackage:
-    """The worker's `import omnifold` must find the package, not this module.
+class TestNothingShadowsTheWorkersImports:
+    """No module beside the worker may share a name with one it imports.
 
-    `_omnifold_worker.py` sits in the same directory as `omnifold.py`, and a
-    script's own directory goes on `sys.path[0]`. So the worker's
-    `from omnifold import MLP, DataLoader, MultiFold` resolved to the host half
-    instead of the installed package, and died on its `from .. import timing`
-    with "attempted relative import with no known parent package" -- an error
-    naming neither the collision nor the file that caused it.
-
-    Reproduced here with the same *shape* rather than the same names: a worker
-    whose directory contains a module it is about to import.
+    A script's own directory goes on `sys.path[0]`, so a sibling called
+    `omnifold.py` would be imported in place of the installed `omnifold`. The
+    host half had that name once, and is `omnifold_host.py` because of it.
     """
 
-    @staticmethod
-    def _shadowed(tmp_path: Path) -> Path:
-        """A worker with a poisoned sibling it must not be able to import."""
-        _ = (tmp_path / "omnifold.py").write_text(
-            "raise RuntimeError('the sibling was imported')\n"
-        )
-        worker = tmp_path / "shadow_worker.py"
-        _ = worker.write_text(
-            "import sys\n"
-            "import numpy as np\n"
-            "try:\n"
-            "    import omnifold\n"
-            "except ImportError:\n"
-            "    shadowed = 'no'\n"
-            "else:\n"
-            "    shadowed = 'yes'\n"
-            "with np.load(sys.argv[1], allow_pickle=False) as p:\n"
-            "    np.savez(\n"
-            "        sys.argv[2],\n"
-            "        weights=np.ones(len(p['z_target']), dtype=np.single),\n"
-            "        device=np.array('GPU shadowed=' + shadowed),\n"
-            "    )\n"
-        )
-        return worker
+    def test_no_sibling_has_the_name_of_an_import(self) -> None:
+        with omnifold_host.worker_script() as script:
+            tree: ast.Module = ast.parse(script.read_text())
+            siblings: set[str] = {
+                path.stem if path.is_file() else path.name
+                for path in script.parent.iterdir()
+            }
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name.partition(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.partition(".")[0])
 
-    def test_the_workers_directory_is_not_on_sys_path(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        with caplog.at_level(logging.INFO, logger=omnifold.logger.name):
-            _ = omnifold.unfold(
-                x_data=np.zeros((4, 1), dtype=np.single),
-                x_sim=np.zeros((4, 1), dtype=np.single),
-                z_gen=np.zeros((4, 1), dtype=np.single),
-                z_target=np.zeros((4, 1), dtype=np.single),
-                out_dir=tmp_path / "artifacts",
-                worker=self._shadowed(tmp_path),
-            )
-
-        assert "shadowed=no" in caplog.text, (
-            "the worker imported a module from its own directory; "
-            "PYTHONSAFEPATH is not reaching it"
-        )
-
-    def test_the_env_sets_safepath(self) -> None:
-        """The mechanism itself, so a removal is not silent."""
-        assert omnifold._worker_env()["PYTHONSAFEPATH"] == "1"
+        assert "omnifold" in imported
+        assert not imported & siblings
 
 
 class TestWorkerTimings:
@@ -402,7 +367,7 @@ class TestWorkerTimings:
         timing.enable(True)
         try:
             with timing.phase("omnifold"):
-                _ = omnifold.unfold(
+                _ = omnifold_host.unfold(
                     x_data=np.zeros((4, 1), dtype=np.single),
                     x_sim=np.zeros((4, 1), dtype=np.single),
                     z_gen=np.zeros((4, 1), dtype=np.single),
@@ -454,7 +419,7 @@ class TestWorkerTimings:
         timing.enable(True)
         try:
             with timing.phase("omnifold"):
-                _ = omnifold.unfold(
+                _ = omnifold_host.unfold(
                     x_data=np.zeros((4, 1), dtype=np.single),
                     x_sim=np.zeros((4, 1), dtype=np.single),
                     z_gen=np.zeros((4, 1), dtype=np.single),

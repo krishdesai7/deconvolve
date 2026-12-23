@@ -292,7 +292,7 @@ Deconvolve/
 │   ├── baselines/
 │   │   ├── _shared.py            Run config and populations a baseline needs, minus the unfolder
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
-│   │   ├── omnifold.py           OmniFold baseline, host half
+│   │   ├── omnifold_host.py      OmniFold baseline, host half
 │   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
 │   ├── uncertainty/
 │   │   ├── design.py             Bootstrap x seed grid: resampling, one cell, loading
