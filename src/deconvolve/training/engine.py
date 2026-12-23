@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import Logger
     from pathlib import Path
-    from typing import Any, Final
+    from typing import Final
 
     from jax._src.pjit import JitWrapped
     from jax.stages import Compiled
@@ -171,7 +171,7 @@ class TrainResult(NamedTuple):
     params: EpochParams = EpochParams(
         g_trainable=[], g_non_trainable=[], d_trainable=[], d_non_trainable=[]
     )
-    mmd_test: float = float("nan")
+    mmd_test: float | None = None
     sigmas: tuple[float, ...] = ()
 
 
@@ -204,16 +204,14 @@ def save_params(run_dir: Path, params: EpochParams, /) -> Path:
     ~27 MB for 100 epochs of both networks at 3x128, uncompressed for the same
     reason the dataset caches are: these are incompressible floats.
     """
-    flat: dict[str, NDArray[Any]] = {
+    flat: dict[str, NDArray[np.single]] = {
         f"{field}:{i}": np.asarray(a)
         for field, arrays in params._asdict().items()
         for i, a in enumerate(iterable=arrays)
     }
     path: Path = artifacts_dir(run_dir) / PARAMS_FILE
-    # Same unpack-into-savez suppression `workflows.train._save_run` carries: a
-    # str-keyed dict could in principle hold "allow_pickle", which is declared
-    # bool. These keys are all `field:index`, so it cannot.
-    np.savez(file=path, **flat)  # ty:ignore[invalid-argument-type]
+    # `allow_pickle` is explicit for the reason given in `deconvolve.baselines.ibu`.
+    np.savez(file=path, allow_pickle=False, **flat)
     return path
 
 
@@ -867,7 +865,13 @@ def _run(
     """Drive the epoch loop, either inside XLA or from Python."""
     steps: Int[Array, " epochs"] = jnp.arange(start=n_epochs, dtype=jnp.int32)
     if fused:
-        run: JitWrapped = jax.jit(lambda c, xs: lax.scan(epoch, c, xs))  # pyrefly: ignore[unknown-argument-type]
+
+        def scan_epochs(
+            c: RunCarry, xs: Array
+        ) -> tuple[RunCarry, tuple[Array, EpochParams]]:
+            return lax.scan(epoch, c, xs)
+
+        run: JitWrapped = jax.jit(scan_epochs)
         if is_enabled():
             # Ahead-of-time, so the timer can see where compile ends and
             # execution begins. `lower().compile()` then calling the compiled
@@ -878,9 +882,11 @@ def _run(
             with phase("compile") as timer:
                 compiled: Compiled = timer.block(run.lower(carry, steps).compile())
             with phase("epochs") as timer:
-                carry, (rows, params) = cast(
-                    typ="tuple[RunCarry, tuple[Array, EpochParams]]",
-                    val=timer.block(compiled(carry, steps)),  # pyrefly: ignore[unknown-argument-type]
+                carry, (rows, params) = timer.block(
+                    cast(
+                        typ="tuple[RunCarry, tuple[Array, EpochParams]]",
+                        val=compiled(carry, steps),
+                    )
                 )
             return carry, rows, params
         carry, (rows, params) = cast(
@@ -895,9 +901,13 @@ def _run(
         carry, (row, params) = step(carry, steps[i])
         rows_out.append(row)
         params_out.append(params)
+
+    def stack(*leaves: Array) -> Array:
+        return jnp.stack(arrays=leaves)
+
     stacked: EpochParams = cast(
         typ="EpochParams",
-        val=jax.tree.map(lambda *leaves: jnp.stack(arrays=leaves), *params_out),
+        val=jax.tree.map(stack, *params_out),
     )
     return carry, jnp.stack(arrays=rows_out), stacked
 
@@ -1060,7 +1070,7 @@ def _use_compilation_cache() -> None:
 
 
 def _unpack_history(history: Float[Array, "epochs metrics"]) -> dict[str, list[float]]:
-    rows: NDArray[Any] = np.asarray(a=history)
+    rows: NDArray[np.single] = np.asarray(a=history)
     return {key: rows[:, i].tolist() for i, key in enumerate(iterable=_HISTORY_KEYS)}
 
 

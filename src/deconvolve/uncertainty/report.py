@@ -32,14 +32,15 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 import matplotlib as mpl
+import msgspec
 import numpy as np
 from matplotlib.backends.backend_pdf import FigureCanvasPdf
 from matplotlib.figure import Figure
 from rich.console import Console
 from rich.table import Table
 
-from ..coretypes import DatasetName
-from ..data import gaussian_config_from_run_config
+from ..coretypes import DatasetName, GaussianParams
+from ..data import gaussian_config_from_params
 from .design import DesignSpec, base_populations, load_cells
 from .variance import (
     binned_spectra,
@@ -132,7 +133,7 @@ def _evaluation_events(design: Design, /) -> EventArray:
         data_seed=meta["data_seed"],
         variables=tuple(meta["variables"]),
         params=(
-            gaussian_config_from_run_config(params=raw, dim=meta["dim"])
+            gaussian_config_from_params(msgspec.convert(raw, type=GaussianParams))
             if raw is not None
             else None
         ),
@@ -230,7 +231,7 @@ def _plot_correlations(
     """One heatmap per observable of the bootstrap bin-to-bin correlation."""
     figure = Figure(figsize=(4.0 * min(len(names), 3), 3.6 * ((len(names) + 2) // 3)))
     figure.canvas = FigureCanvasPdf(figure)
-    axes: NDArray[Any] = figure.subplots(
+    axes: NDArray[np.object_] = figure.subplots(
         nrows=(len(names) + 2) // 3, ncols=min(len(names), 3), squeeze=False
     )
     flat_axes: Sequence[Axes] = cast(typ="Sequence[Axes]", val=list(axes.ravel()))
@@ -296,9 +297,8 @@ def collect(
             f"{name}_corr_data": correlations[name],
         }
 
-    # See deconvolve.baselines.ibu: unpacking a str-keyed dict into savez means a key
-    # could in principle be "allow_pickle", which is declared bool.
-    np.savez(file=design_dir / "variance.npz", **saved)  # pyrefly: ignore[bad-argument-type]  # ty:ignore[invalid-argument-type]
+    # `allow_pickle` is explicit for the reason given in `deconvolve.baselines.ibu`.
+    np.savez(file=design_dir / "variance.npz", allow_pickle=False, **saved)
     _ = (design_dir / "variance.json").write_text(
         data=json.dumps(
             obj={

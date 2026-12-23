@@ -24,14 +24,13 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from ..coretypes import JOINT_METRICS_KEY, artifacts_dir
+from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
 from ..evaluation import apply_to_runs, render_metrics, warn_if_no_joint
 from ..instrumentation import timing
 from ._shared import (
     evaluate_dimension,
     evaluate_joint,
     load_populations,
-    parse_run_config,
 )
 
 if TYPE_CHECKING:
@@ -184,16 +183,14 @@ def unfold(
             )
             _invoke(script, in_path, out_path)
             with np.load(file=out_path, allow_pickle=False) as handle:
-                # Same narrowing `data/jets.py` uses: an NpzFile's `__getitem__`
-                # carries no element type, and every reader here needs one.
-                result: Mapping[str, NDArray[Any]] = cast(
-                    typ="Mapping[str, NDArray[Any]]", val=handle
-                )
-                weights: EventArray = np.asarray(a=result["weights"])
+                weights: EventArray = handle["weights"]
                 device: str = (
-                    str(object=result["device"]) if "device" in handle else "unknown"
+                    str(object=handle["device"]) if "device" in handle else "unknown"
                 )
-                _record_worker_timings(result)
+                # Only the timing entries are read through this view.
+                _record_worker_timings(
+                    cast(typ="Mapping[str, NDArray[np.double]]", val=handle)
+                )
 
     _warn_if_on_cpu(device)
     return weights
@@ -207,7 +204,7 @@ _WORKER_PHASES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _record_worker_timings(result: Mapping[str, NDArray[Any]], /) -> None:
+def _record_worker_timings(result: Mapping[str, NDArray[np.double]], /) -> None:
     """Fold the worker's breakdown into this run's timing tree.
 
     These were measured in another interpreter, so `timing.record` enters
@@ -230,7 +227,7 @@ def _record_worker_timings(result: Mapping[str, NDArray[Any]], /) -> None:
         logger.info("OmniFold worker timings: %s", ", ".join(logged))
 
 
-def _record_iteration_timings(result: Mapping[str, NDArray[Any]], /) -> None:
+def _record_iteration_timings(result: Mapping[str, NDArray[np.double]], /) -> None:
     """One row per MultiFold iteration per step, siblings of `unfold`.
 
     `timing`'s tree is one level deep in practice,
@@ -286,8 +283,7 @@ def evaluate_single(
         return existing
 
     with timing.phase("parse_config"):
-        raw_config: object = json.loads(s=(run_dir / "config.json").read_text())
-        config: RunConfig = parse_run_config(raw_config)
+        config: RunConfig = load_run_config(run_dir)
 
     logger.info(
         "%s: running OmniFold (niter=%d, epochs=%d)...",

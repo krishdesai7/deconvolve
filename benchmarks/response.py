@@ -43,8 +43,6 @@ Run from the repository root:
     uv run benchmarks/response.py --n-samples 200000 --x-var m
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- argparse Namespace and numpy elementwise/boolean-index results are Any
 from __future__ import annotations
 
 import os
@@ -70,14 +68,14 @@ except ModuleNotFoundError:  # Direct execution puts benchmarks/ on sys.path.
     from ceiling import _fit_classifier, _labelled  # pyrefly: ignore[missing-import]
 
 if TYPE_CHECKING:
-    import keras
     from deconvolve.coretypes import (
         DatasetSplits,
-        DeconvolveModel,
         EventArray,
         Populations,
     )
     from numpy.typing import NDArray
+
+    from benchmarks._types import KerasModel
 
 
 LOG2: float = math.log(2.0)
@@ -263,7 +261,7 @@ def _fit(
     include_x: bool,
     label: str,
     fit_kwargs: dict[str, Any],
-) -> DeconvolveModel:
+) -> KerasModel:
     train = _balanced(train)
     val = _balanced(val)
     return _fit_classifier(
@@ -276,10 +274,8 @@ def _fit(
     ).model
 
 
-def _probability(model: DeconvolveModel, inputs: NDArray[np.floating]) -> EventArray:
-    # `DeconvolveModel` is a narrow protocol; the classifier built here is a full
-    # `keras.Model` and `.predict` is what the batched forward pass needs.
-    predicted = cast("keras.Model", model).predict(inputs, batch_size=8192, verbose=0)
+def _probability(model: KerasModel, inputs: NDArray[np.floating]) -> EventArray:
+    predicted = model.predict(inputs, batch_size=8192, verbose=0)
     return cast("EventArray", np.asarray(predicted).ravel().astype(np.double))
 
 

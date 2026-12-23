@@ -21,7 +21,14 @@ The evidence, because this is the kind of decision that gets re-litigated:
 - 320 paired seeds put float32 and float64 within 3.5 sigma of each other on
   unfolding improvement — indistinguishable, and the seed-to-seed spread
   within either precision is larger than the gap between them. See
-  `benchmarks/precision.py` and `benchmarks/compare_precision.py`.
+  `benchmarks/precision.py` and `benchmarks/compare_precision.py`. Two caveats:
+  - The arms share a seed but not their initial weights, because JAX draws
+    different random numbers at each dtype. The comparison is unbiased, but
+    pairing cancels less seed-to-seed variation than it could.
+  - Between 2026-08-23 and 2026-12-22, `data/device.py` cast events to
+    `EVENT_DTYPE` even in the float64 arm. A float64 run from that window that
+    completed had float64 weights but float32 events. When the 320 seeds ran
+    is not recorded here, so check before citing them as float64 end to end.
 
 The pin is enforced twice. The type checkers enforce `EventArray` at author
 time, and `Populations.__post_init__` checks at run time that all four arrays

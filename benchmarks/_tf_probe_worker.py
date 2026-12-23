@@ -49,12 +49,12 @@ os.environ["KERAS_BACKEND"] = "tensorflow"
 # missing GPU must not silence the explanation. The cost is nothing: TF logs to
 # stderr and this script's protocol is one line of JSON on stdout, so the driver
 # can keep the noise and still parse the result.
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "0")
+_ = os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "0")
 # `Cannot dlopen some GPU libraries ... mentioned above` is TF's summary; the
 # line naming the library is emitted by dso_loader at VLOG(1), which
 # TF_CPP_MIN_LOG_LEVEL does not reach. Scoped to the one module so stderr stays
 # readable -- a global TF_CPP_MAX_VLOG_LEVEL buries it again.
-os.environ.setdefault("TF_CPP_VMODULE", "dso_loader=1")
+_ = os.environ.setdefault("TF_CPP_VMODULE", "dso_loader=1")
 
 # The size is chosen to need real memory (~3 x 512MB of float32) without being
 # a meaningful fraction of a 40GB card on its own: a failure here is a failure

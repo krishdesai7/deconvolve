@@ -19,6 +19,7 @@ from importlib import resources
 from itertools import starmap
 from typing import TYPE_CHECKING, cast
 
+import msgspec
 import numpy as np
 
 from ..coretypes import (
@@ -30,6 +31,7 @@ from ..coretypes import (
     artifacts_dir,
     display_order,
     figure_pages,
+    load_run_config,
 )
 from ..instrumentation import SHARED_TIMINGS_FILE
 
@@ -38,6 +40,8 @@ if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
+
+    from ..coretypes import RunConfig
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -115,6 +119,8 @@ _WIDE_KEYS: Final[frozenset[str]] = frozenset(
 def _scalar_cell(value: object, /) -> str:
     r"""One `\ConfigPair` cell for a scalar config value."""
     match value:
+        case None:
+            return _DASH
         case bool():
             return latex_text(str(object=value))
         case int():
@@ -589,14 +595,6 @@ def _read(path: Path, /) -> dict[str, Any] | None:
         return None
 
 
-def _variables(config: Mapping[str, Any], /) -> tuple[str, ...]:
-    """The run's column names: recorded for a jet run, positional otherwise."""
-    recorded: object = config.get("variables")
-    if recorded:
-        return tuple(cast(typ="Sequence[str]", val=recorded))
-    return tuple(f"dim_{i}" for i in range(int(config["dim"])))
-
-
 def _table(
     level: str,
     metric: str,
@@ -653,13 +651,7 @@ def _figure_pages(artifacts: Path, stem: str, dim: int, /) -> str:
 
 def render(run_dir: Path, /) -> str:
     """The fully substituted LaTeX source for one run directory."""
-    # There is no run without a config
-    config_path: Path = run_dir / "config.json"
-    config: dict[str, Any] | None = _read(config_path)
-    if config is None:
-        state: str = "is unreadable" if config_path.exists() else "does not exist"
-        msg: str = f"{config_path} {state}: not a run directory"
-        raise FileNotFoundError(msg)
+    config: RunConfig = load_run_config(run_dir)
 
     artifacts: Path = run_dir / ARTIFACTS_DIR
     deconvolve: dict[str, Any] | None = _read(artifacts / "metrics.json")
@@ -672,7 +664,7 @@ def render(run_dir: Path, /) -> str:
         if (recorded := _read(artifacts / filename)) is not None
     ]
     skipped: frozenset[str] = skipped_variables(run_dir, ibu)
-    variables: tuple[str, ...] = _variables(config)
+    variables: tuple[str, ...] = config.variable_names
     has_particle: bool = bool(
         deconvolve and any(k.startswith("particle_") for k in deconvolve)
     )
@@ -681,7 +673,7 @@ def render(run_dir: Path, /) -> str:
     source: str = load_template()
     for token, value in (
         ("<<RUN_NAME>>", run_dir.name),
-        ("<<CONFIG_ROWS>>", config_rows(config, timings)),
+        ("<<CONFIG_ROWS>>", config_rows(msgspec.to_builtins(config), timings)),
         ("<<TIMINGS_ROWS>>", timings_body(timed) if timed else ""),
         *(
             (

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from itertools import starmap
 from pathlib import (
@@ -8,11 +7,17 @@ from pathlib import (
 )
 from typing import TYPE_CHECKING, Annotated, NamedTuple, cast
 
+import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before keras loads
 import jax.numpy as jnp
 import keras
 import numpy as np
 import typer
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split, artifacts_dir
+from deconvolve.coretypes import (
+    SUBSTRUCTURE_VARIABLES,
+    Split,
+    artifacts_dir,
+    load_run_config,
+)
 from deconvolve.data import load_jet_dataset
 from deconvolve.evaluation.evaluate import _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
@@ -39,16 +44,33 @@ from jax import Array
 
 if TYPE_CHECKING:
     from logging import Logger
-    from typing import Any, Final
+    from typing import Final, Unpack
 
     from deconvolve.coretypes import (
         DatasetSplits,
         DeconvolveModel,
         EventArray,
         Populations,
+        RunConfig,
     )
     from deconvolve.training.mmd import MMDCache
     from numpy.typing import NDArray
+    from typing_extensions import TypedDict
+
+    from benchmarks._types import KerasModel
+
+    # `closed` (PEP 728) because these are splatted into `_fit_classifier`: an
+    # open TypedDict may carry extra keys, and `train_w` is one it would accept.
+    class FitKwargs(TypedDict, closed=True):
+        """The classifier settings every diagnostic forwards to `_fit_classifier`."""
+
+        hidden_units: int
+        n_layers: int
+        epochs: int
+        batch_size: int
+        lr: float
+        patience: int
+
 
 LOG2: Final[np.double] = np.log(2.0)
 
@@ -59,7 +81,7 @@ logger: Logger = logging.getLogger(name="deconvolve.ceiling")
 
 
 class Fit(NamedTuple):
-    model: keras.Model
+    model: KerasModel
     val_bce: float
     epochs_run: int
 
@@ -109,15 +131,12 @@ def _fit_classifier(
     # `deconvolve.training.engine.weighted_bce` does. The two are the same
     # quantity, so a sample-weighted fit here early-stops on the same number C
     # then scores.
-    fit_w: dict[str, NDArray[np.single]] | None = (
-        None if train_w is None else {"sample_weight": train_w}
-    )
     val_data: tuple[NDArray[np.single], ...] = (
         (x_val, y_val) if val_w is None else (x_val, y_val, val_w)
     )
 
-    model: keras.Model = cast(
-        typ=keras.Model,
+    model: KerasModel = cast(
+        typ="KerasModel",
         val=build_discriminator(
             dim=x_train.shape[1], hidden_units=hidden_units, n_layers=n_layers
         ),
@@ -133,7 +152,7 @@ def _fit_classifier(
         batch_size=batch_size,
         shuffle=True,
         verbose=0,
-        **(fit_w or {}),
+        sample_weight=train_w,
         callbacks=[
             keras.callbacks.EarlyStopping(
                 monitor="val_loss",
@@ -155,7 +174,7 @@ def _fit_classifier(
     return fit
 
 
-def _likelihood_ratio(model: keras.Model, z: EventArray, /) -> NDArray[np.double]:
+def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]:
     """`p / (1 - p)` from a calibrated classifier, normalized to preserve count.
 
     The normalization matches `train.normalize_weights` so the weights entering
@@ -231,7 +250,7 @@ def diagnostic_a(
     train_pop: Populations,
     val_pop: Populations,
     /,
-    **kwargs: dict[str, Any],
+    **kwargs: Unpack[FitKwargs],
 ) -> Fit:
     """How much detector-level signal is there for `d` to find?
 
@@ -247,7 +266,7 @@ def diagnostic_a(
         val_pop.data,
         val_pop.mc.x,
         label="d*(x): x_data vs x_sim",
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
 
 
@@ -257,7 +276,7 @@ def diagnostic_b(
     test_pop: Populations,
     variables: tuple[str, ...],
     /,
-    **kwargs: dict[str, Any],
+    **kwargs: Unpack[FitKwargs],
 ) -> EventArray:
     """Does the weight function that fixes particle level also fix detector level?"""
     logger.info(msg="")
@@ -273,7 +292,7 @@ def diagnostic_b(
         val_pop.require_truth(),
         val_pop.mc.z,
         label="w*(z): z_true vs z_gen",
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
     w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(dtype=np.single)
     _weight_stats(w)
@@ -286,7 +305,7 @@ def diagnostic_b(
 
 
 def _generator_at(
-    run_dir: Path, config: dict[str, Any], epoch: int | None, /
+    run_dir: Path, config: RunConfig, epoch: int | None, /
 ) -> DeconvolveModel:
     """The run's generator, either as saved or rebuilt at an arbitrary epoch.
 
@@ -301,14 +320,14 @@ def _generator_at(
         typer.echo(
             message=f"{run_dir} predates per-epoch parameter saving, so only its"
             f"{run_dir} predates per-epoch parameter saving, so only its "
-            f"selected epoch ({config['best_epoch']}) can be audited. "
+            f"selected epoch ({config.best_epoch}) can be audited. "
             "Re-run training to get params.npz, or drop --epoch.",
         )
         raise typer.Exit(code=-1)
     g: DeconvolveModel = build_generator(
-        dim=int(config["dim"]),
-        hidden_units=int(config["hidden_units"]),
-        n_layers=int(config["n_layers"]),
+        dim=config.dim,
+        hidden_units=config.hidden_units,
+        n_layers=config.n_layers,
     )
     for var, stacked in zip(
         g.trainable_variables, load_params(run_dir).g_trainable, strict=True
@@ -322,7 +341,7 @@ def _run_weights(
     pop: Populations,
     /,
     *,
-    config: dict[str, Any],
+    config: RunConfig,
     epoch: int | None = None,
 ) -> tuple[EventArray, EventArray, EventArray]:
     """`(x, y, w)` for one split, weighted by a saved run's generator.
@@ -331,7 +350,7 @@ def _run_weights(
     weights come back through `deconvolve.training.engine.normalize_weights` -- the same
     normalization the training loop applies, rather than a re-derivation of it.
     """
-    g: keras.Model = cast(typ=keras.Model, val=_generator_at(run_dir, config, epoch))
+    g: KerasModel = cast(typ="KerasModel", val=_generator_at(run_dir, config, epoch))
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()
@@ -349,7 +368,7 @@ def _run_weights(
 
 def _check_run_matches(
     run_dir: Path, variables: tuple[str, ...], n_samples: int, data_seed: int, /
-) -> dict[str, Any]:
+) -> RunConfig:
     """Refuse to score a generator against a sample it was not trained on.
 
     Column order is the sharp edge here: `variables` indexes columns, so a
@@ -357,13 +376,13 @@ def _check_run_matches(
     consume and report nonsense about. `n_samples` matters too, because
     standardization is fitted on the sample.
     """
-    config: dict[str, Any] = json.loads((run_dir / "config.json").read_text())
+    config: RunConfig = load_run_config(run_dir)
     mismatches: list[str] = [
         f"{key}: run has {have!r}, this sample is {want!r}"
         for key, have, want in (
-            ("variables", tuple(config.get("variables", ())), variables),
-            ("n_samples", config.get("n_samples"), n_samples),
-            ("data_seed", config.get("data_seed"), data_seed),
+            ("variables", config.variable_names, variables),
+            ("n_samples", config.n_samples, n_samples),
+            ("data_seed", config.data_seed, data_seed),
         )
         if have != want
     ]
@@ -387,7 +406,7 @@ def diagnostic_c(
     /,
     *,
     epoch: int | None = None,
-    **kwargs: dict[str, Any],
+    **kwargs: Unpack[FitKwargs],
 ) -> None:
     """Did `g` really match detector level, or was deconvolve's `d` just too weak?"""
     logger.info(msg="")
@@ -395,9 +414,7 @@ def diagnostic_c(
     logger.info(
         "   %s, epoch %s", run_dir, "best (as saved)" if epoch is None else epoch
     )
-    config: dict[str, Any] = _check_run_matches(
-        run_dir, variables, n_samples, data_seed
-    )
+    config: RunConfig = _check_run_matches(run_dir, variables, n_samples, data_seed)
 
     _, _, w_tr = _run_weights(run_dir, train_pop, config=config, epoch=epoch)
     x_va, y_va, w_va = _run_weights(run_dir, val_pop, config=config, epoch=epoch)
@@ -414,7 +431,7 @@ def diagnostic_c(
         label="fresh d(x): x_data vs w*x_sim",
         train_w=w_tr,
         val_w=w_va,
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
@@ -434,7 +451,7 @@ def diagnostic_c(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
         dtype=np.double,
     )
-    best_epoch: int = int(config["best_epoch"]) if epoch is None else epoch
+    best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])
     logger.info(
         "  fresh d, scored as val_d   %.6f  (log2 - BCE = %+.6f)", bce, LOG2 - bce
@@ -469,8 +486,8 @@ def diagnostic_c(
     )
     logger.info(
         "  best_epoch %s, mmd_test %.3e",
-        config.get("best_epoch"),
-        config.get("mmd_test", float("nan")),
+        config.best_epoch,
+        float("nan") if config.mmd_test is None else config.mmd_test,
     )
 
 
@@ -535,7 +552,7 @@ def diagnostic_d(
         ("oracle w*(z)", oracle_w),
     ]
     if run_dir is not None:
-        config: dict[str, Any] = json.loads(s=(run_dir / "config.json").read_text())
+        config: RunConfig = load_run_config(run_dir)
         _, y, w = _run_weights(run_dir, test_pop, config=config)
         rows.append(
             (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=np.single))
@@ -625,7 +642,7 @@ def main(
     )
     logger.info("log 2 = %.6f", LOG2)
 
-    fit_kwargs: dict[str, Any] = {
+    fit_kwargs: FitKwargs = {
         "hidden_units": hidden_units,
         "n_layers": n_layers,
         "epochs": epochs,

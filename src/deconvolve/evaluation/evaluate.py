@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -38,18 +38,20 @@ from ..coretypes import (
     EVENT_DTYPE,
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
+    RUN_CONFIG_FILE,
     RUN_DIR,
     DatasetName,
     artifacts_dir,
+    load_run_config,
 )
 from ..data import (
     DeconvolveDataset,
-    gaussian_config_from_run_config,
+    gaussian_config_from_params,
     load_jet_dataset,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Mapping
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
@@ -62,9 +64,9 @@ if TYPE_CHECKING:
         DatasetSplits,
         DeconvolveModel,
         EventArray,
-        GaussianConfig,
         JointMetricRecord,
         Populations,
+        RunConfig,
     )
     from ..data import ArrayDataset
 
@@ -84,12 +86,12 @@ def apply_to_runs(
     as a parent directory of runs. In the multi-run case one failure is logged
     and skipped rather than abandoning the remaining runs.
     """
-    if (run_dir / "config.json").exists():
+    if (run_dir / RUN_CONFIG_FILE).exists():
         _ = evaluate_one(run_dir)
         return
 
     run_dirs: list[Path] = sorted(
-        d for d in run_dir.iterdir() if d.is_dir() and (d / "config.json").exists()
+        d for d in run_dir.iterdir() if d.is_dir() and (d / RUN_CONFIG_FILE).exists()
     )
     log.info("Found %d runs to %s", len(run_dirs), description)
     for d in run_dirs:
@@ -99,50 +101,24 @@ def apply_to_runs(
             log.warning("%s: failed", d.name, exc_info=True)
 
 
-def _load_splits(config: dict[str, Any]) -> DatasetSplits:
-    dataset: DatasetName = DatasetName(
-        value=str(object=config.get("dataset", DatasetName.gaussian.value))
+def _load_splits(config: RunConfig) -> DatasetSplits:
+    """Rebuild exactly the dataset the run trained on."""
+    logger.info("Loading dataset: %s", config.dataset)
+    if config.dataset == DatasetName.gaussian:
+        return DeconvolveDataset(
+            config.batch_size, config.data_seed
+        ).generate_gaussian_dataset(
+            params=gaussian_config_from_params(config.require_gaussian_params()),
+            n_samples=config.n_samples,
+        )
+    splits, _, _ = load_jet_dataset(
+        config.n_samples,
+        config.batch_size,
+        # In the recorded order: a permuted list is a different dataset.
+        variables=config.variable_names,
+        seed=config.data_seed,
     )
-    n_samples: int = config["n_samples"]
-    batch_size: int = config["batch_size"]
-    dim: int = config["dim"]
-    data_seed: int = config.get("data_seed", 42)
-
-    logger.info("Loading dataset: %s", dataset)
-    if dataset == DatasetName.gaussian:
-        if "gaussian_params" in config:
-            params: GaussianConfig = gaussian_config_from_run_config(
-                cast(typ="Mapping[str, Any]", val=config["gaussian_params"]), dim
-            )
-        else:
-            # Legacy config format: hardcoded mu/sigma, only smearing varied.
-            # Raw sigmas, so they go through the same promotion.
-            params: GaussianConfig = gaussian_config_from_run_config(
-                {
-                    "mu_gen": [0.5] * dim,
-                    "mu_true": [0.0] * dim,
-                    "sigma_gen": 0.9,
-                    "sigma_true": 1.0,
-                    "sigma_detector": config.get("smearing", 0.5),
-                },
-                dim,
-            )
-        return DeconvolveDataset(batch_size, data_seed).generate_gaussian_dataset(
-            params=params,
-            n_samples=n_samples,
-        )
-    if dataset == DatasetName.jets:
-        splits, _, _ = load_jet_dataset(
-            n_samples,
-            batch_size,
-            # The recorded list, in the recorded order -- a `set` here would
-            # mismatch these columns against `var_names` below, and against
-            # the generator's own training.
-            variables=cast(typ="Sequence[str]", val=config["variables"]),
-            seed=data_seed,
-        )
-        return splits
-    raise ValueError(f"Unknown dataset: {dataset!r}")
+    return splits
 
 
 def _collect_test_data(test_ds: ArrayDataset) -> ZXY:
@@ -151,7 +127,7 @@ def _collect_test_data(test_ds: ArrayDataset) -> ZXY:
 
 
 def _generator_weights(
-    g: DeconvolveModel, z_gen: NDArray[Any], chunk_size: int = 10_000
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
 ) -> JaxArray:
     """Normalized generator weights, mean 1, left on device.
 
@@ -171,7 +147,7 @@ def _generator_weights(
 
 
 def _get_weights(
-    g: DeconvolveModel, z_gen: NDArray[Any], chunk_size: int = 10_000
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
 ) -> EventArray:
     """`_generator_weights`, copied back to the host.
 
@@ -183,7 +159,7 @@ def _get_weights(
     return np.asarray(a=_generator_weights(g, z_gen, chunk_size))
 
 
-def _dim(x: NDArray[Any], /) -> int:
+def _dim(x: EventArray, /) -> int:
     return x.shape[1] if x.ndim > 1 else 1
 
 
@@ -243,7 +219,9 @@ def _bin_edges(
     hi: NDArray[np.single] = np.asarray(
         a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=EVENT_DTYPE
     )
-    edges: NDArray[Any] = np.linspace(start=lo, stop=hi, num=n_bins + 1, axis=-1)
+    edges: NDArray[np.floating] = np.linspace(
+        start=lo, stop=hi, num=n_bins + 1, axis=-1
+    )
     return edges.astype(EVENT_DTYPE)
 
 
@@ -685,7 +663,7 @@ def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
     # import.
     from ..training.models import load_model
 
-    config: dict[str, Any] = json.loads((run_dir / "config.json").read_text())
+    config: RunConfig = load_run_config(run_dir)
     logger.info("%s: loading model and data...", run_dir.name)
     g: DeconvolveModel = load_model(artifacts_dir(run_dir) / "generator.keras")
 
@@ -695,12 +673,7 @@ def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
     # crosses back is the handful of numbers per dimension they reduce to.
     w: JaxArray = _generator_weights(g, z_gen=test.mc.z)
 
-    dataset: str = config.get("dataset", "gaussian")
-    dim: int = config["dim"]
-    if dataset == "jets":
-        var_names: list[str] = config["variables"]
-    else:
-        var_names = [f"dim_{i}" for i in range(dim)]
+    var_names: list[str] = list(config.variable_names)
 
     metrics: dict[str, Any] = {}
     joint: dict[str, JointMetricRecord] = {}

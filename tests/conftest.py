@@ -10,12 +10,15 @@ import os
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- `uv cache dir` probe
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import deconvolve  # ruff: ignore[unused-import]  -- imported for its backend bootstrap
 import matplotlib as mpl
+import msgspec
 import pytest
-from deconvolve.coretypes import constants
+from deconvolve.coretypes import RunConfig, constants
+
+from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -196,22 +199,13 @@ def _build_reference_run(
     run_dir: Path, /, config: dict[str, Any] | None = None
 ) -> Path:
     """A minimal but complete run directory: `config.json` plus `artifacts/`."""
-    names: object = (config or {}).get("variables") or _REFERENCE_VARIABLES
-    variables: tuple[str, ...] = tuple(cast("Sequence[str]", names))
     if config is None:
-        config = {
-            "batch_size": 1024,
-            "n_samples": 4096,
-            "dim": len(variables),
-            "dataset": "jets",
-            "seed": 7,
-            "data_seed": 42,
-            "n_epochs": 3,
-            "lr_g": 3e-05,
-            "best_epoch": 2,
-            "mmd_sigmas_detector": [1.5 * s for s in (0.5, 2**-0.5, 1.0, 2**0.5, 2.0)],
-            "variables": list(variables),
-        }
+        config = run_config_dict(
+            dataset="jets",
+            dim=len(_REFERENCE_VARIABLES),
+            variables=list(_REFERENCE_VARIABLES),
+        )
+    variables: tuple[str, ...] = msgspec.convert(config, type=RunConfig).variable_names
 
     artifacts = run_dir / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)

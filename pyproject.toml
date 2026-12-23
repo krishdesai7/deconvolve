@@ -13,7 +13,8 @@
     "jaxtyping>=0.2.36,<=0.3.11",
     "keras>=3.5.0,<=3.16",
     "matplotlib>=3.8.4,<=3.11.2",
-    "numpy>=2.0.0,<=2.5.5",
+    "msgspec>=0.20.0,<=0.23.0",
+    "numpy>=2.2.0,<=2.5.5",
     "pyyaml>=6.0.1,<=6.0.5",
     "typer>=0.16.0,<=0.29.5",
   ]
@@ -36,7 +37,7 @@
 
 # Each floor is the oldest release compatible with this project.
 #   complexipy    8.0.0  first to honour `cache-dir`; 5.x-7.x score the same but write `.complexipy_cache/` into the repo root
-#   prek          0.4.0  first to read `prek.toml`; 0.3.13 reads it but sees only the first repo, and 0.3.0 and older want `.pre-commit-config.yaml`
+#   prek          0.6.0  first to read `[tool.prek]` from `pyproject.toml`
 #   pyrefly       1.3.0  1.2.x reports 5 diagnostics, 1.0/1.1 reject the config outright
 #   ruff          0.17.7 first to know the renamed rules `cast-with-unquoted-type` and `hardcoded-password-argument`; 0.17.6 and older reject those selectors
 #   rust-just     1.35.0 oldest on PyPI; the recipes use nothing newer
@@ -46,7 +47,7 @@
   dev = [
     "complexipy>=8.0.0,<=9",
     "ipykernel>=6.29.5,<=7.4.0",
-    "prek>=0.4.0,<=0.6.2",
+    "prek>=0.6.0,<=0.6.2",
     "pyrefly>=1.3.0,<=1.5.3",
     "ruff>=0.17.7,<=0.17.8",
     "rust-just>=1.35.0,<=1.60",
@@ -90,32 +91,83 @@
   cache-dir              = ".cache/complexipy"
 
 
-[tool.pyrefly]
-  python-interpreter-path   = ".venv/bin/python"
-  search-path               = ["src", "."]
-  site-package-path         = []
-  check-unannotated-defs    = true
-  infer-return-types        = "checked"
-  preset                    = "all"
-  treat-all-caps-as-final   = true
-  permissive-ignores        = true
-  strict-callable-subtyping = true
-  strict-partial-subtyping  = true
-  project-excludes          = [
-    "legacy",
-    "benchmarks",
-    # The quarantined TensorFlow workers import packages that cannot exist in this project's environment. That impossibility is the whole point. Type-checking them here can only ever report missing-import.
-    "**/*_worker.py",
+[[tool.prek.repos]]
+  repo  = "https://github.com/astral-sh/uv-pre-commit"
+  rev   = "0.13.15"
+  hooks = [{ id = "uv-lock" }]
+
+
+[[tool.prek.repos]]
+  repo  = "https://github.com/astral-sh/ruff-pre-commit"
+  rev   = "v0.17.7"
+  hooks = [
+    { id = "ruff-check", args = ["--fix"] },
+    { id = "ruff-format" },
   ]
 
 
+[[tool.prek.repos]]
+  repo  = "https://github.com/facebook/pyrefly-pre-commit"
+  rev   = "1.5.3"
+  hooks = [{ id = "pyrefly-check", name = "Pyrefly (type checking)", pass_filenames = false }]
+
+
+[[tool.prek.repos]]
+  repo  = "https://github.com/astral-sh/ty-pre-commit"
+  rev   = "v1.4.0"
+  hooks = [{ id = "ty" }]
+
+
+[[tool.prek.repos]]
+  repo  = "https://github.com/rohaquinlop/complexipy-pre-commit"
+  rev   = "v9.0.0"
+  hooks = [{ id = "complexipy" }]
+
+
+[[tool.prek.repos]]
+  repo  = "https://github.com/tombi-toml/tombi-pre-commit"
+  rev   = "v1.12.0"
+  hooks = [
+    # uv rejects a reformatted lockfile under `--locked`.
+    { id = "tombi-format", exclude = "^uv\\.lock$" },
+    { id = "tombi-lint" },
+  ]
+
+
+[tool.pyrefly]
+  python-interpreter-path = ".venv/bin/python"
+  search-path             = ["src", "."]
+  preset                  = "all"
+  treat-all-caps-as-final = true
+  project-excludes        = ["legacy"]
+
+
   [tool.pyrefly.errors]
-    explicit-any           = false  # npt.NDArray[T] is an alias for np.ndarray[tuple[Any, ...], T]
-    implicit-bool          = false  # complaints about np.bool to python bool conversions
-    implicit-any-lambda    = false  # Python does not allow lambda with type hints
+    explicit-any           = false  # Hand-written `Any`, nearly all of it JSON and YAML payloads (`dict[str, Any]`) and `NDArray[Any]`
+    implicit-bool          = false  # Bans `if some_list:` and `if np.any(...):` alike; both are idiomatic here
     # Both fire wherever a third-party `Any` flows into our code: NumPy's own stubs (`np.array`, `np.ones`, `.astype`, `.mean`, ...), `json.load`, `yaml.safe_load`, `np.load`, h5py, matplotlib, Keras. Of the ~1,800 reports when `preset = "all"` turned them on, essentially none were in our own annotations, and the only fixes were `cast`s or per-line ignores that hide nothing.
     explicit-any-use       = false
     partially-unknown-type = false
+
+
+  # The quarantined TensorFlow workers import packages that cannot exist in this project's environment. Everything else in them is still checked.
+  [[tool.pyrefly.sub-config]]
+    matches                  = "**/*_worker.py"
+    replace-imports-with-any = ["nvidia", "omnifold.*", "tensorflow.*"]
+
+
+    # Pyrefly still types an import replaced this way as an error, so every use of one would be reported.
+    [tool.pyrefly.sub-config.errors]
+      unknown-from-error = false
+
+
+  # A monkeypatched stub is a lambda whose parameters nothing can infer and Python gives no way to annotate.
+  [[tool.pyrefly.sub-config]]
+    matches = "tests/**"
+
+
+    [tool.pyrefly.sub-config.errors]
+      implicit-any-lambda = false
 
 
 [tool.pytest.ini_options]
@@ -202,6 +254,11 @@
       # jaxtyping puts the shape spec in a string subscript, e.g. `Float[Array, " n d"]`, which F722 reads as a broken forward annotation.
       "forward-annotation-syntax-error",
     ]
+
+
+    [tool.ruff.lint.flake8-type-checking]
+      # msgspec evaluates a Struct's annotations when it builds the class, so their imports have to exist at runtime.
+      runtime-evaluated-base-classes = ["msgspec.Struct"]
 
 
     [tool.ruff.lint.per-file-ignores]

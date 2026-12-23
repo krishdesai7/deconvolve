@@ -9,8 +9,8 @@ Two independent randomness axes, deliberately kept separate:
 
 `engine.train(seed=None)` draws one from system entropy and **returns the value used**,
 so a run stays reproducible after the fact without deciding up front that it is
-worth reproducing. Both seeds are recorded in `config.json`; configs predating
-this default to `data_seed=42`, which is what those runs actually used.
+worth reproducing. Both seeds are recorded in `config.json`, and
+a config missing either one is refused (see [data-model.md](data-model.md)).
 
 The HEP ensemble — rerun on the same inputs with fresh initializations and take
 the variance as the model uncertainty — is a loop over `--seed` at fixed

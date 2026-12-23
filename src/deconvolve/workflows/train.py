@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,19 +8,21 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from ..baselines._shared import parse_run_config
 from ..coretypes import (
     JET_OBS,
     LAMBDA_GP,
+    RUN_CONFIG_FILE,
     DatasetName,
-    GaussianConfig,
     Objective,
+    RunConfig,
     VarInfo,
     artifacts_dir,
+    load_run_config,
+    write_run_config,
 )
 from ..data import (
     DeconvolveDataset,
-    gaussian_config_from_run_config,
+    gaussian_config_from_params,
     load_jet_dataset,
     parse_gaussian_config,
 )
@@ -59,29 +59,14 @@ if TYPE_CHECKING:
         DatasetSplits,
         DeconvolveModel,
         EventArray,
+        GaussianConfig,
+        GaussianParams,
         Populations,
-        RunConfig,
     )
-    from ..training import EpochParams, TrainResult
+    from ..training import TrainResult
 
 
 logger: Logger = logging.getLogger(name=__name__)
-
-# `json.dump(indent=2)` has no way to keep one array inline, and a twelve-name
-# variable list costs fourteen lines of a config a person is meant to read.
-_VARIABLES_ARRAY: re.Pattern[str] = re.compile(
-    pattern=r'("variables": )\[[^\]]*\]', flags=re.DOTALL
-)
-
-
-def _compact_variables(text: str, /) -> str:
-    """Re-render the `variables` array of a dumped config on a single line."""
-
-    def _one_line(match: re.Match[str]) -> str:
-        names: list[str] = json.loads(s=match.group(0).split(sep=": ", maxsplit=1)[1])
-        return match.group(1) + json.dumps(obj=names)
-
-    return _VARIABLES_ARRAY.sub(repl=_one_line, string=text)
 
 
 def _prepare_gaussian(
@@ -157,7 +142,7 @@ def _new_run_dir(explicit: Path | None) -> Path:
     to tell afterwards which arm had gone missing.
     """
     if explicit is not None:
-        if (explicit / "config.json").exists():
+        if (explicit / RUN_CONFIG_FILE).exists():
             raise FileExistsError(f"{explicit} already holds a finished run")
         explicit.mkdir(parents=True, exist_ok=True)
         return explicit
@@ -189,115 +174,37 @@ def _reject_conflicting_outputs(load_run: Path | None, run_dir: Path | None) -> 
 
 
 def _save_run(
-    g: DeconvolveModel,
-    d: DeconvolveModel,
+    result: TrainResult,
     history: dict[str, list[float]],
-    params: EpochParams,
+    config: RunConfig,
     *,
-    batch_size: int,
-    n_samples: int,
-    dim: int,
-    dataset: str,
-    init_seed: int,
-    data_seed: int,
-    gaussian_params: GaussianConfig | None,
-    variables: tuple[str, ...],
-    hyperparameters: dict[str, Any],
     run_dir: Path | None = None,
-    origins: dict[str, str] | None = None,
 ) -> Path:
     """Write models, history and config to a run directory.
 
     A fresh timestamped one unless `run_dir` names it. Gaussian params are
     stored as covariance matrices so runs are self-contained and reloadable
-    without the original YAML. `init_seed` is the resolved weight-init seed,
-    never None, so a run drawn from entropy is still reproducible via `--seed`
-    after the fact.
+    without the original YAML.
     """
     with phase("save"):
-        return _write_run_dir(
-            g,
-            d,
-            history,
-            params,
-            batch_size=batch_size,
-            n_samples=n_samples,
-            dim=dim,
-            dataset=dataset,
-            init_seed=init_seed,
-            data_seed=data_seed,
-            gaussian_params=gaussian_params,
-            variables=variables,
-            hyperparameters=hyperparameters,
-            run_dir=run_dir,
-            origins=origins,
+        run_dir = _new_run_dir(explicit=run_dir)
+        artifacts: Path = artifacts_dir(run_dir)
+        result.g.save(filepath=artifacts / "generator.keras")
+        result.d.save(filepath=artifacts / "discriminator.keras")
+        # Every epoch's parameters, not just the selected one's. `scan` already
+        # emitted the stack, so dropping it on the floor would make re-scoring a
+        # run under a different criterion cost a full retrain.
+        _ = save_params(run_dir, result.params)
+        np.savez(
+            file=artifacts / "history.npz",
+            # Explicit for the reason given in `deconvolve.baselines.ibu`.
+            allow_pickle=False,
+            **{k: np.array(object=v) for k, v in history.items()},
         )
-
-
-def _write_run_dir(
-    g: DeconvolveModel,
-    d: DeconvolveModel,
-    history: dict[str, list[float]],
-    params: EpochParams,
-    *,
-    batch_size: int,
-    n_samples: int,
-    dim: int,
-    dataset: str,
-    init_seed: int,
-    data_seed: int,
-    gaussian_params: GaussianConfig | None,
-    variables: tuple[str, ...],
-    hyperparameters: dict[str, Any],
-    run_dir: Path | None,
-    origins: dict[str, str] | None = None,
-) -> Path:
-    """Everything `_save_run` puts on disk. Split out only so the timer wraps a
-    call rather than an indented body."""
-    run_dir = _new_run_dir(explicit=run_dir)
-
-    artifacts: Path = artifacts_dir(run_dir)
-    g.save(filepath=artifacts / "generator.keras")
-    d.save(filepath=artifacts / "discriminator.keras")
-    # Every epoch's parameters, not just the selected one's. `scan` already
-    # emitted the stack, so dropping it on the floor would make re-scoring a
-    # run under a different criterion cost a full retrain.
-    _ = save_params(run_dir, params)
-    np.savez(
-        file=artifacts / "history.npz",
-        # See deconvolve.baselines.ibu: unpacking a str-keyed dict into savez means a
-        # key could in principle be "allow_pickle", which is declared bool.
-        **{k: np.array(object=v) for k, v in history.items()},  # pyrefly: ignore[bad-argument-type]  # ty:ignore[invalid-argument-type]
-    )
-
-    # Every knob that distinguishes one run from another goes in here. A sweep
-    # arm that is not recorded is not a measurement: `hidden_units`, `n_layers`
-    # and `patience` were all absent from earlier configs despite changing the
-    # run substantially.
-    config_out: dict[str, Any] = {
-        "batch_size": batch_size,
-        "n_samples": n_samples,
-        "dim": dim,
-        "dataset": dataset,
-        "seed": init_seed,
-        "data_seed": data_seed,
-        **hyperparameters,
-    }
-    if dataset == "gaussian" and gaussian_params is not None:
-        config_out["gaussian_params"] = gaussian_params.model_dump()
-    else:
-        config_out["variables"] = list(variables)
-    if origins:
-        # Leading underscore: metadata *about* the run, not a parameter *of*
-        # it. `baselines/_shared.py:parse_run_config` reads known keys by name
-        # and keeps the rest in `source`, so older readers are unaffected and
-        # older run dirs simply have no `_origin`.
-        config_out["_origin"] = origins
-    _ = (run_dir / "config.json").write_text(
-        data=_compact_variables(json.dumps(obj=config_out, indent=2))
-    )
-    logger.info("Saved run to %s", run_dir)
-    return run_dir
+        # Last, because `config.json` is what marks the directory as a run.
+        _ = write_run_config(run_dir, config)
+        logger.info("Saved run to %s", run_dir)
+        return run_dir
 
 
 def _load_artifacts(run_dir: Path) -> tuple[DeconvolveModel, dict[str, list[float]]]:
@@ -454,8 +361,8 @@ def _finish_run(
     splits: DatasetSplits,
     result: TrainResult,
     /,
-) -> tuple[dict[str, list[float]], dict[str, Any]]:
-    """Merge the particle diagnostic in, and assemble what gets recorded."""
+) -> tuple[dict[str, list[float]], tuple[float, ...]]:
+    """The history with the particle diagnostic merged in, and its bandwidths."""
     history: dict[str, list[float]] = dict(result.history)
     particle: tuple[list[float], tuple[float, ...]] | None = _particle_curve(
         splits, result
@@ -463,13 +370,7 @@ def _finish_run(
     sigmas_particle: tuple[float, ...] = ()
     if particle is not None:
         history["val_mmd_particle"], sigmas_particle = particle
-    return history, {
-        "mmd_subsample": MMD_SUBSAMPLE,
-        "mmd_sigmas_detector": list(result.sigmas),
-        "mmd_sigmas_particle": list(sigmas_particle),
-        "mmd_test": result.mmd_test,
-        "best_epoch": result.best_epoch,
-    }
+    return history, sigmas_particle
 
 
 def run(
@@ -577,7 +478,8 @@ def _pipeline(
     """The run itself, returning the directory its artifacts landed in."""
     # Each dataset fills in only its own metadata, but the plots and the saved
     # config are handed both, so the other one has to exist as None.
-    gaussian_params: GaussianConfig | None = None
+    gaussian_params: GaussianParams | None = None
+    recorded_variables: tuple[str, ...] | None = None
     var_info: list[VarInfo] | None = None
 
     # When loading a saved run, read config from that run and rebuild the
@@ -585,48 +487,42 @@ def _pipeline(
     # may not even be passed, or may have since changed on disk).
     saved_gaussian_config: GaussianConfig | None = None
     # No `TrainResult` on the reload path, so `best_epoch` has to come from
-    # what training recorded. Absent on a run saved before this branch, same
-    # as `val_mmd`/`val_ess` themselves.
+    # what training recorded.
     saved_best_epoch: int = -1
     if load_run is not None:
         run_dir = Path(load_run)
-        # parse_run_config validates an already-decoded JSON object, not text --
-        # the IBU baseline that also calls it json.loads first.
-        saved_config: RunConfig = parse_run_config(
-            raw=json.loads(s=(run_dir / "config.json").read_text())
-        )
+        saved_config: RunConfig = load_run_config(run_dir)
         dataset: DatasetName = saved_config.dataset
         n_samples: int = saved_config.n_samples
         batch_size: int = saved_config.batch_size
         dim: int = saved_config.dim
-        # Runs predating seed recording used the then-hardcoded default of 42.
         data_seed: int = saved_config.data_seed
-        saved_best_epoch = saved_config.source.get("best_epoch", -1)
-        # Absent on a run saved before the Wasserstein objective existed,
-        # which is to say a BCE run.
-        objective = Objective(saved_config.source.get("objective", Objective.bce))
+        saved_best_epoch = saved_config.best_epoch
+        objective = saved_config.objective
         if dataset == DatasetName.jets:
-            variables = tuple(saved_config.variable_names)
+            variables = saved_config.variable_names
         else:
-            saved_gaussian_config = gaussian_config_from_run_config(
-                saved_config.source["gaussian_params"], dim
+            saved_gaussian_config = gaussian_config_from_params(
+                saved_config.require_gaussian_params()
             )
 
     with phase("data"):
         # Which branch this took --- cache hit, generated, downloaded --- is
         # filled in from inside the loaders, which know and this does not.
         if dataset == DatasetName.gaussian:
-            splits, dim, gaussian_params = _prepare_gaussian(
+            splits, dim, parsed = _prepare_gaussian(
                 config,
                 saved_gaussian_config,
                 batch_size,
                 n_samples,
                 data_seed,
             )
+            gaussian_params = parsed.to_params()
         elif dataset == DatasetName.jets:
             splits, dim, var_info = _prepare_jets(
                 n_samples, batch_size, variables, data_seed
             )
+            recorded_variables = variables
         else:
             raise ValueError(f"Unknown dataset: {dataset!r}")
 
@@ -654,34 +550,36 @@ def _pipeline(
         g: DeconvolveModel = result.g
         best_epoch = result.best_epoch
         with phase("particle_mmd"):
-            history, mmd_record = _finish_run(splits, result)
+            history, sigmas_particle = _finish_run(splits, result)
         run_dir = _save_run(
-            result.g,
-            result.d,
+            result,
             history,
-            result.params,
-            batch_size=batch_size,
-            n_samples=n_samples,
-            dim=dim,
-            dataset=dataset,
-            init_seed=result.seed,
-            data_seed=data_seed,
-            gaussian_params=gaussian_params,
-            variables=variables,
-            hyperparameters={
-                "hidden_units": hidden_units,
-                "n_layers": n_layers,
-                "n_epochs": n_epochs,
-                "n_disc_steps": n_disc_steps,
-                "lr_g": lr_g,
-                "lr_d": lr_d,
-                "lambda_dispersion": lambda_dispersion,
-                "objective": str(objective),
-                "lambda_gp": LAMBDA_GP,
-                **mmd_record,
-            },
+            RunConfig(
+                batch_size=batch_size,
+                n_samples=n_samples,
+                dim=dim,
+                dataset=dataset,
+                seed=result.seed,
+                data_seed=data_seed,
+                hidden_units=hidden_units,
+                n_layers=n_layers,
+                n_epochs=n_epochs,
+                n_disc_steps=n_disc_steps,
+                lr_g=lr_g,
+                lr_d=lr_d,
+                lambda_dispersion=lambda_dispersion,
+                objective=objective,
+                lambda_gp=LAMBDA_GP,
+                mmd_subsample=MMD_SUBSAMPLE,
+                mmd_sigmas_detector=result.sigmas,
+                mmd_sigmas_particle=sigmas_particle,
+                mmd_test=result.mmd_test,
+                best_epoch=result.best_epoch,
+                gaussian_params=gaussian_params,
+                variables=recorded_variables,
+                origins=origins,
+            ),
             run_dir=run_dir,
-            origins=origins,
         )
 
     with phase("plots"):

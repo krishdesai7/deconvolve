@@ -69,3 +69,25 @@ Two rules follow, both enforced rather than documented: `load_jet_dataset` raise
 `cli._canonical_variables` sorts `--var` into `SUBSTRUCTURE_VARIABLES` order,
 so `--var w --var m` and `--var m --var w` describe the same run — same
 columns, same cache key, same `config.json`.
+
+## The run config
+
+`coretypes/configs.py` defines `RunConfig`, a `msgspec.Struct` that is the whole
+schema of a run's `config.json`. Read one with `load_run_config(run_dir)` and
+write one with `write_run_config(run_dir, config)`; nothing else, in `src/` or
+`benchmarks/`, should open the file and index a dict.
+
+- **Every setting is required, and unknown keys are refused.** `deconvolve train`
+  is the only writer, so a missing key means a different version wrote the file,
+  and filling in a default would describe a run that may not have happened.
+  Users never fill this file in: their defaults come from the CLI and the config
+  layers ([configuration.md](configuration.md)).
+- **There is no support for older files.** Adding, renaming or removing a field
+  makes existing run directories unreadable. That is accepted, but it is a
+  breaking change: say so in the pull request and label it `breaking`.
+- `gaussian_params` is present exactly for Gaussian runs, and `variables` exactly
+  for jet runs. `_origin` is omitted when nothing recorded one.
+- `mmd_test` is `null`, never `NaN`, when there is no number. `NaN` is not JSON.
+- A `Struct`'s annotations are evaluated at runtime, so their imports cannot sit
+  under `TYPE_CHECKING`. `runtime-evaluated-base-classes` in `pyproject.toml`
+  tells ruff so.

@@ -38,27 +38,25 @@ uv run benchmarks/averaging.py --run-dir runs/2026-08-29T213609Z --floor 1e-3
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- run config is JSON (dict[str, Any]); numpy stubs return Any for elementwise ops
 from __future__ import annotations
 
 import os
 
 os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unused-call-result]
 
-import json
 import logging
 from itertools import starmap
+from pathlib import (
+    Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
+)
 from typing import TYPE_CHECKING, Annotated, NamedTuple
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import jax.numpy as jnp
 import numpy as np
 import typer
-from deconvolve.coretypes import Split, artifacts_dir
-from deconvolve.data import DeconvolveDataset, load_jet_dataset
-from deconvolve.data.config import gaussian_config_from_run_config
-from deconvolve.evaluation.evaluate import _improvement, _wd_per_dim
+from deconvolve.coretypes import Split, artifacts_dir, load_run_config
+from deconvolve.evaluation.evaluate import _improvement, _load_splits, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
 from deconvolve.training.mmd import (
@@ -73,14 +71,13 @@ from deconvolve.training.models import build_generator
 if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import Logger
-    from pathlib import Path
-    from typing import Any
 
     from deconvolve.coretypes import (
         DatasetSplits,
         DeconvolveModel,
         EventArray,
         Populations,
+        RunConfig,
     )
     from numpy.typing import NDArray
 
@@ -217,34 +214,6 @@ def _report(
     return means[0], means[1]
 
 
-def _load_splits(config: dict[str, Any], /) -> tuple[DatasetSplits, tuple[str, ...]]:
-    """Rebuild exactly the dataset the run trained on."""
-    if config["dataset"] == "jets":
-        variables: tuple[str, ...] = tuple(config["variables"])
-        splits, _dim, _std = load_jet_dataset(
-            n_samples=config["n_samples"],
-            batch_size=config["batch_size"],
-            variables=variables,
-            seed=config["data_seed"],
-        )
-        return splits, variables
-    # `_save_run` records the *parsed* config, not the path it came from, so
-    # the run reproduces even if the YAML has since moved or changed. Rebuilt
-    # through the same helper `deconvolve evaluate` uses: `model_dump` turns the
-    # covariance arrays into lists, and the constructor does not coerce them
-    # back, so `GaussianConfig(**dumped)` yields a config whose fields are
-    # lists and fails on the first `.tolist()`.
-    splits: DatasetSplits = DeconvolveDataset(
-        batch_size=config["batch_size"], seed=config["data_seed"]
-    ).generate_gaussian_dataset(
-        params=gaussian_config_from_run_config(
-            config["gaussian_params"], config["dim"]
-        ),
-        n_samples=config["n_samples"],
-    )
-    return splits, tuple(f"z{i}" for i in range(config["dim"]))
-
-
 def main(
     path: Annotated[Path, typer.Argument(help="The run directory")],
     floor: Annotated[
@@ -254,16 +223,17 @@ def main(
 ) -> None:
     configure_logging(level="info")
 
-    config: dict[str, Any] = json.loads((path / "config.json").read_text())
+    config: RunConfig = load_run_config(path)
     history: np.lib.npyio.NpzFile = np.load(file=artifacts_dir(path) / "history.npz")
-    splits, variables = _load_splits(config)
+    splits: DatasetSplits = _load_splits(config)
+    variables: tuple[str, ...] = config.variable_names
     test_pop: Populations = splits.select(Split.TEST).partition()
 
     # The architecture only; `load_params` supplies every epoch's values.
     generator: DeconvolveModel = build_generator(
-        dim=config["dim"],
-        hidden_units=config["hidden_units"],
-        n_layers=config["n_layers"],
+        dim=config.dim,
+        hidden_units=config.hidden_units,
+        n_layers=config.n_layers,
     )
     per_epoch: NDArray[np.double] = np.asarray(
         a=_weights_per_epoch(generator, load_params(path), test_pop.mc.z),
@@ -284,11 +254,9 @@ def main(
     )
     logger.info(msg="")
     logger.info(msg="Scored on the test split, weights averaged over the tied set")
-    mmd: Callable[[EventArray], float] = _mmd_scorer(test_pop, config["data_seed"])
+    mmd: Callable[[EventArray], float] = _mmd_scorer(test_pop, config.data_seed)
     results: dict[str, tuple[float, float]] = {}
-    for strategy in _strategies(
-        per_epoch, val_mmd, particle, int(config["best_epoch"]), floor
-    ):
+    for strategy in _strategies(per_epoch, val_mmd, particle, config.best_epoch, floor):
         results[strategy.name] = _report(strategy, test_pop, variables, mmd)
 
     logger.info(msg="")

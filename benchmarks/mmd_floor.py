@@ -31,8 +31,6 @@ uv run benchmarks/mmd_floor.py --side sim                   # split the MC side 
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- numpy stubs return Any for elementwise ops and boolean indexing
 from __future__ import annotations
 
 import os

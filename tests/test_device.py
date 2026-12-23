@@ -177,9 +177,8 @@ class TestDtypeIsPinnedAtTheBoundary:
         """`_toy`, but float64 on host: the shape of the leak.
 
         Both checkers reject the `Events` call below, which is the contract
-        working as designed -- and is how this would have been caught in `src`.
-        `benchmarks/**` is excluded from both, which is exactly why
-        `benchmarks/boundary.py` got to make this mistake unchallenged.
+        working as designed. `benchmarks/boundary.py` once made this mistake
+        unchallenged, because `benchmarks/**` was not type-checked then.
         """
         z = np.arange(2 * n, dtype=np.double).reshape(-1, 1)
         y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])

@@ -5,6 +5,10 @@ Split script: `benchmarks/dispersion_split.py`.
 
 **Status: done. Verdict: don't ship residual mode (see the end).**
 
+**Where the runs are.** None of the jet runs cited below is in `runs/` on the main line of development, so don't read a missing directory as a mistake in this note.
+- `2026-10-30T203443Z` (total, λ=0.015) was deleted in `398b349` (2026-12-22). Its `config.json` predates the `objective` key, which `RunConfig` has required since `fd3ddcd`, so `load_run_config` refuses it. The numbers here are unaffected. To inspect its files: `git checkout 398b349^ -- runs/2026-10-30T203443Z`. To use it with current code, retrain it; don't patch the config or add a fallback, because dropping old formats was deliberate.
+- The other `2026-10-31T*` runs were only ever committed on `feat/residual-dispersion`, along with the `--dispersion-mode` option that made them. Read them there, with that branch's code.
+
 ## 1D Gaussian (`params/1d_default.yaml`, seed 446727034)
 
 All three arms use the same seed and data. Variances are on the MC test split, with `E[w|x]` fit by the split script's MLP.

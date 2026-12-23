@@ -5,6 +5,8 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from tests._run_config import run_config_dict
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
@@ -65,7 +67,7 @@ def test_evaluation_records_metrics_artifact_completion(
 
     run_dir: Path = tmp_path / "sample-run"
     run_dir.mkdir()
-    _ = (run_dir / "config.json").write_text('{"dataset": "gaussian", "dim": 1}')
+    _ = (run_dir / "config.json").write_text(json.dumps(run_config_dict(dim=1)))
     (run_dir / "artifacts").mkdir()
     (run_dir / "artifacts" / "generator.keras").touch()
     z = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=np.single)
@@ -123,7 +125,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     run_dir: Path = tmp_path / "sample-run"
     run_dir.mkdir()
     _ = (run_dir / "config.json").write_text(
-        '{"dim": 2, "n_samples": 2, "batch_size": 1}'
+        json.dumps(run_config_dict(n_samples=2, batch_size=1))
     )
 
     metric_record: shared.MetricRecord = {

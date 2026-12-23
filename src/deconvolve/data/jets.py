@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from logging import Logger
     from pathlib import Path
-    from typing import Any
 
     from numpy.typing import NDArray
 
@@ -122,8 +121,8 @@ def load_jet_dataset(
 
     with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
         n_avail: int = min(
-            len(cast(typ="NDArray[Any]", val=f["z_true"])),
-            len(cast(typ="NDArray[Any]", val=f["z_gen"])),
+            len(cast(typ="NDArray[np.floating]", val=f["z_true"])),
+            len(cast(typ="NDArray[np.floating]", val=f["z_gen"])),
         )
     if n_samples > n_avail:
         raise ValueError(f"Requested {n_samples} samples but only {n_avail} available")
@@ -136,8 +135,8 @@ def load_jet_dataset(
     std_params: dict[str, tuple[np.single, np.single]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
-            col: Mapping[str, NDArray[Any]] = cast(
-                typ="Mapping[str, NDArray[Any]]", val=f
+            col: Mapping[str, NDArray[np.floating]] = cast(
+                typ="Mapping[str, NDArray[np.floating]]", val=f
             )
             z_true[:, i] = col["z_true"][:n_samples]
             x_data[:, i] = col["x_data"][:n_samples]

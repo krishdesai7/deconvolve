@@ -1,4 +1,3 @@
-# pyrefly: ignore-errors[unknown-argument-type]
 # -- numpy stubs return Any for elementwise operations
 """Tests for the JAX training internals.
 
@@ -55,7 +54,6 @@ from deconvolve.training.models import (
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
-    from typing import Any
 
     from deconvolve.coretypes import (
         DatasetSplits,
@@ -336,7 +334,7 @@ class TestTrainSteps:
     """One real disc/gen update each, on tiny models."""
 
     @staticmethod
-    def _setup(
+    def toy_steps(
         dim: int = 2,
         n: int = 64,
         lambda_dispersion: float = 0.0,
@@ -394,7 +392,7 @@ class TestTrainSteps:
 
     @pytest.mark.slow
     def test_disc_step_updates_only_the_discriminator(self) -> None:
-        (disc_step, _, _), state, batch = self._setup()
+        (disc_step, _, _), state, batch = self.toy_steps()
         new, loss = disc_step(state, *batch)
         assert np.isfinite(float(loss))
         for before, after in zip(state.d_trainable, new.d_trainable, strict=False):
@@ -406,7 +404,7 @@ class TestTrainSteps:
 
     @pytest.mark.slow
     def test_gen_step_updates_only_the_generator(self) -> None:
-        (_, gen_step, _), state, batch = self._setup()
+        (_, gen_step, _), state, batch = self.toy_steps()
         new, loss = gen_step(state, *batch)
         assert np.isfinite(float(loss))
         for before, after in zip(state.g_trainable, new.g_trainable, strict=False):
@@ -417,7 +415,7 @@ class TestTrainSteps:
             )
 
     def test_gen_and_disc_losses_are_opposite(self) -> None:
-        (disc_step, gen_step, _eval_step), state, batch = self._setup()
+        (disc_step, gen_step, _eval_step), state, batch = self.toy_steps()
         _, d_loss = disc_step(state, *batch)
         _, g_loss = gen_step(state, *batch)
         np.testing.assert_allclose(
@@ -425,7 +423,7 @@ class TestTrainSteps:
         )
 
     def test_eval_step_leaves_state_untouched_and_matches_disc_loss(self) -> None:
-        (disc_step, _, eval_step), state, batch = self._setup()
+        (disc_step, _, eval_step), state, batch = self.toy_steps()
         _, d_loss = disc_step(state, *batch)
         # eval_step hands back the two halves unreduced, so a scan can add them
         # up across batches and divide once.
@@ -520,7 +518,7 @@ class TestWassersteinSteps:
     def _setup(
         lambda_gp: float = 10.0,
     ) -> tuple[tuple[TrainStep, TrainStep, EvalStep], TrainState, tuple[Array, ...]]:
-        return TestTrainSteps._setup(  # pyrefly: ignore[protected-access]
+        return TestTrainSteps.toy_steps(
             objective=Objective.wasserstein, lambda_gp=lambda_gp
         )
 
@@ -791,6 +789,7 @@ class TestMMDSelection:
         result: TrainResult = train(
             self._splits(), dim=1, n_epochs=5, hidden_units=8, n_layers=1, seed=9
         )
+        assert result.mmd_test is not None
         assert np.isfinite(result.mmd_test)
         assert result.mmd_test != min(result.history["val_mmd"])
 
@@ -1140,7 +1139,7 @@ class TestTrainingNeverSeesTheTestSplit:
         return splits
 
     @staticmethod
-    def _variables(result: TrainResult) -> list[NDArray[Any]]:
+    def _variables(result: TrainResult) -> list[NDArray[np.single]]:
         """Every array `train` writes back, generator and discriminator alike.
 
         `trainable_variables` rather than `get_weights()`: it is what the

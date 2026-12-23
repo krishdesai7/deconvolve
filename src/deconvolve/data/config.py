@@ -22,11 +22,12 @@ import yaml
 from ..coretypes import REQUIRED_KEYS, GaussianConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
     from typing import Any
 
     from numpy.typing import ArrayLike, NDArray
+
+    from ..coretypes import GaussianParams
 
 
 def _check_dim(dim: int, /) -> None:
@@ -70,7 +71,7 @@ def _full_covariance(arr: NDArray[np.double], dim: int, /) -> NDArray[np.double]
     one that can arrive without it. The factorization is called for its side
     effect -- `LinAlgError` on a non-PD matrix.
 
-    This is also the `cov_*` reader for `gaussian_config_from_run_config`, which
+    This is also the `cov_*` reader for `gaussian_config_from_params`, which
     calls it directly rather than through `sigma_to_covariance`. That matters:
     what arrives here is an already-squared covariance, so it is passed through
     untouched, where the same numbers reaching `sigma_to_covariance` would be
@@ -111,56 +112,25 @@ def sigma_to_covariance(
     )
 
 
-def gaussian_config_from_run_config(
-    params: Mapping[str, Any], dim: int
-) -> GaussianConfig:
-    """Rebuild a `GaussianConfig` from a run's `config.json` `gaussian_params`.
+def gaussian_config_from_params(params: GaussianParams, /) -> GaussianConfig:
+    """Rebuild the arrays a run's `config.json` recorded in `gaussian_params`."""
+    dim: int = params.dim
 
-    Accepts every format `runs/` has ever held -- two deprecated formats and
-    one current format. Two share their key names:
+    def _mean(name: str, values: list[float], /) -> NDArray[np.double]:
+        if len(values) != dim:
+            raise ValueError(f"{name} has length {len(values)}, expected {dim = }")
+        return np.asarray(a=values, dtype=np.double)
 
-    - `cov_gen`: covariance matrices, written since the type refactor.
-    - `sigma_gen` (2-D): covariance matrices under the old name -- master's
-      `__main__` stored `cov_gen` as `sigma_gen`.
-    - `sigma_gen` (scalar or vector): a raw sigma, from before that, needing
-      promotion.
-
-    A 2-D `sigma_*` is taken as an already-formed matrix (checked for shape,
-    symmetry and positive-definiteness); anything else goes through
-    `sigma_to_covariance`, so a raw scalar promotes to σ²I and a vector to
-    diag(σ²). The `cov_*` spelling needs no promotion at all.
-    """
-    missing: set[str] = {"mu_gen", "mu_true"} - params.keys()
-    if missing:
-        raise ValueError(f"gaussian_params missing required keys: {missing}")
-
-    def _covariance(name: str, /) -> NDArray[np.double]:
-        if f"cov_{name}" in params:
-            return _full_covariance(
-                np.asarray(a=params[f"cov_{name}"], dtype=np.double), dim
-            )
-        if f"sigma_{name}" in params:
-            raw: NDArray[np.double] = np.asarray(
-                a=params[f"sigma_{name}"], dtype=np.double
-            )
-            # master's `__main__` wrote covariances under the `sigma_*` names,
-            # and 2-D-ness is the only thing that tells the two apart. That rule
-            # lives here rather than in `sigma_to_covariance`, where a single
-            # element is now a sigma however deeply nested -- without this, a
-            # reloaded 1D master-era run would have its `[[0.81]]` squared a
-            # second time and quietly regenerate a different dataset.
-            if raw.ndim == 2:
-                return _full_covariance(raw, dim)
-            return sigma_to_covariance(raw, dim)
-        raise ValueError(f"gaussian_params has neither cov_{name} nor sigma_{name}")
+    def _covariance(values: list[list[float]], /) -> NDArray[np.double]:
+        return _full_covariance(np.asarray(a=values, dtype=np.double), dim)
 
     return GaussianConfig(
         dim,
-        mu_gen=np.asarray(a=params["mu_gen"], dtype=np.double).ravel(),
-        mu_true=np.asarray(a=params["mu_true"], dtype=np.double).ravel(),
-        cov_gen=_covariance("gen"),
-        cov_true=_covariance("true"),
-        cov_detector=_covariance("detector"),
+        mu_gen=_mean("mu_gen", params.mu_gen),
+        mu_true=_mean("mu_true", params.mu_true),
+        cov_gen=_covariance(params.cov_gen),
+        cov_true=_covariance(params.cov_true),
+        cov_detector=_covariance(params.cov_detector),
     )
 
 

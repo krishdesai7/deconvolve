@@ -17,6 +17,7 @@
 - Matplotlib for publication-quality plots; `pdflatex` (TeX Live, with
   siunitx, booktabs and pdflscape) for `deconvolve report`, and only for that
 - scipy for evaluation metrics (Wasserstein distance, Jensen-Shannon divergence)
+- msgspec for `config.json`: `RunConfig` is a `msgspec.Struct`, validated on load
 - jaxtyping + beartype for shape/dtype checking on the training loop's array seams
 - ruff (lint + format), pyrefly (types, `--min-severity info`) + `ty check`, complexipy (max 10)
 - TensorFlow is not a dependency, direct or transitive. JAX is the only array

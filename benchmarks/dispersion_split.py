@@ -35,19 +35,22 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
 import keras
 import numpy as np
+from deconvolve.coretypes import load_run_config
 from deconvolve.evaluation.evaluate import _generator_weights, _load_splits
 from deconvolve.training.models import load_model, set_random_seed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from deconvolve.coretypes.events import Populations
+    from deconvolve.coretypes import Populations, RunConfig
+
+    from benchmarks._types import KerasModel
 
 SHARED_KEYS = (
     "dataset",
@@ -59,24 +62,24 @@ SHARED_KEYS = (
 )
 
 
-def _mlp(dim: int, out_activation: str, width: int, depth: int) -> keras.Model:
+def _mlp(dim: int, out_activation: str, width: int, depth: int) -> KerasModel:
     inputs: keras.KerasTensor = keras.Input(shape=(dim,))  # pyrefly: ignore[unknown-attribute-access]
     h: keras.KerasTensor = inputs
     for _ in range(depth):
         h = keras.layers.Dense(width, activation="relu")(h)
     out: keras.KerasTensor = keras.layers.Dense(1, activation=out_activation)(h)
-    return keras.Model(inputs, out)
+    return cast("KerasModel", keras.Model(inputs, out))
 
 
 def _fit(
-    model: keras.Model,
+    model: KerasModel,
     x: np.ndarray,
     t: np.ndarray,
     loss: str,
     args: argparse.Namespace,
-) -> keras.Model:
+) -> KerasModel:
     model.compile(optimizer=keras.optimizers.Adam(args.lr), loss=loss)
-    model.fit(
+    _ = model.fit(
         x,
         t,
         batch_size=args.batch_size,
@@ -92,7 +95,7 @@ def _fit(
     return model
 
 
-def _predict(model: keras.Model, x: np.ndarray, batch_size: int) -> np.ndarray:
+def _predict(model: KerasModel, x: np.ndarray, batch_size: int) -> np.ndarray:
     return np.asarray(
         model.predict(x, batch_size=batch_size, verbose=0), dtype=np.float64
     ).ravel()
@@ -121,7 +124,7 @@ def _ratio(
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
     model = _mlp(x.shape[1], "sigmoid", args.width, args.depth)
     model.compile(optimizer=keras.optimizers.Adam(args.lr), loss="binary_crossentropy")
-    model.fit(
+    _ = model.fit(
         x,
         y,
         sample_weight=sw.astype(np.float32),
@@ -181,7 +184,7 @@ def _split(
     return out
 
 
-def _populations(config: dict[str, Any]) -> tuple[Populations, Populations]:
+def _populations(config: RunConfig) -> tuple[Populations, Populations]:
     splits = _load_splits(config)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
@@ -205,10 +208,10 @@ def _parse_args() -> argparse.Namespace:
     return ap.parse_args()
 
 
-def _load_configs(runs: list[Path]) -> list[dict[str, Any]]:
-    configs = [json.loads((r / "config.json").read_text()) for r in runs]
+def _load_configs(runs: list[Path]) -> list[RunConfig]:
+    configs = [load_run_config(r) for r in runs]
     for r, c in zip(runs[1:], configs[1:], strict=False):
-        diff = [k for k in SHARED_KEYS if c.get(k) != configs[0].get(k)]
+        diff = [k for k in SHARED_KEYS if getattr(c, k) != getattr(configs[0], k)]
         if diff:
             raise SystemExit(
                 f"{r} differs from {runs[0]} in {diff}; pass them separately"
@@ -237,13 +240,13 @@ def _reference_rows(
 
 def _run_row(
     run: Path,
-    config: dict[str, Any],
+    config: RunConfig,
     train: Populations,
     test: Populations,
     omega_test: np.ndarray | None,
     args: argparse.Namespace,
 ) -> tuple[str, dict[str, float]]:
-    lam = config.get("lambda_dispersion")
+    lam = config.lambda_dispersion
     print(f"{run.name}: λ={lam} ...", flush=True)
     g = load_model(run / "artifacts" / "generator.keras")
     w_tr = np.asarray(_generator_weights(g, z_gen=train.mc.z), dtype=np.float64)
@@ -268,7 +271,7 @@ def main() -> None:
     set_random_seed(args.seed)
     configs = _load_configs(args.runs)
 
-    print(f"loading {configs[0]['dataset']} data ...", flush=True)
+    print(f"loading {configs[0].dataset} data ...", flush=True)
     train, test = _populations(configs[0])
 
     omega_test = None

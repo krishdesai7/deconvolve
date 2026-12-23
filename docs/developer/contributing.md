@@ -68,4 +68,4 @@ just docs-build
 - **Docstrings**: Formatted with `docstring-code-format = true`.
 - **Cyclomatic Complexity**: Functions must maintain cyclomatic complexity $\le 10$, enforced by `complexipy`.
 - **Strict Typing**: Type checking enforced by `pyrefly` with `treat-all-caps-as-final = true`.
-- **Pre-commit**: Managed with `prek` (`.prek.toml`).
+- **Pre-commit**: Managed with `prek` (`[tool.prek]` in `pyproject.toml`).

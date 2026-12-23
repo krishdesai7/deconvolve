@@ -10,12 +10,15 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import msgspec
 import numpy as np
 import pytest
 from deconvolve.data import parse_gaussian_config
 from deconvolve.instrumentation import timing
 from deconvolve.workflows import plot as plot_workflow
 from deconvolve.workflows import train as train_workflow
+
+from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,7 +50,7 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
         calls["loaded"].append(run_dir)
         return (lambda z: np.ones(shape=(len(z), 1))), {"train_d": [0.7]}
 
-    def fake_plot_levels(*_args: object, **kwargs: Any) -> None:
+    def fake_plot_levels(*_args: object, **kwargs: object) -> None:
         calls["levels"].append(kwargs)
 
     def fake_plot_losses(*_args: object, save_path: Path, **_kwargs: object) -> None:
@@ -68,15 +71,9 @@ def _write_run(root: Path, name: str = "2026-10-04T022859Z") -> Path:
     params: GaussianConfig = parse_gaussian_config(config_path=root / "cfg.yaml")
     run_dir: Path = root / "runs" / name
     (run_dir / "artifacts").mkdir(parents=True)
-    config: dict[str, Any] = {
-        "batch_size": 64,
-        "n_samples": 400,
-        "dim": 2,
-        "dataset": "gaussian",
-        "seed": 0,
-        "data_seed": 42,
-        "gaussian_params": params.model_dump(),
-    }
+    config: dict[str, Any] = run_config_dict(
+        gaussian_params=msgspec.to_builtins(params.to_params())
+    )
     _ = (run_dir / "config.json").write_text(data=json.dumps(obj=config))
     return run_dir
 

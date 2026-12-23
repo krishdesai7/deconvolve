@@ -60,8 +60,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import msgspec
 import numpy as np
-from deconvolve.coretypes import artifacts_dir
+from deconvolve.coretypes import RUN_CONFIG_FILE, artifacts_dir, load_run_config
 from deconvolve.instrumentation.logging_config import configure_logging
 from rich.console import Console
 from rich.table import Table
@@ -206,7 +207,7 @@ def load_records(root: Path) -> list[RunRecord]:
     """
     records: list[RunRecord] = []
     for run_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        config_path = run_dir / "config.json"
+        config_path = run_dir / RUN_CONFIG_FILE
         metrics_path = artifacts_dir(run_dir) / "metrics.json"
         if not (config_path.exists() and metrics_path.exists()):
             logger.warning("%s: incomplete, skipping", run_dir.name)
@@ -215,7 +216,9 @@ def load_records(root: Path) -> list[RunRecord]:
         if not particle:
             logger.warning("%s: no particle-level metrics, skipping", run_dir.name)
             continue
-        config = json.loads(config_path.read_text())
+        config: dict[str, Any] = msgspec.to_builtins(load_run_config(run_dir))
+        # Where each setting came from is not itself a setting to compare arms by.
+        _ = config.pop("_origin", None)
         records.append(
             RunRecord(
                 name=run_dir.name,
@@ -325,7 +328,12 @@ def summarize_arm(
         # jet mass from the score is not a reason to stop looking at it.
         ess=_nanmean([r.ess for r in records]),
         mmd_test=_nanmean(
-            [float(r.config.get("mmd_test", float("nan"))) for r in records]
+            [
+                float("nan")
+                if (mmd := r.config.get("mmd_test")) is None
+                else float(mmd)
+                for r in records
+            ]
         ),
         per_observable={
             name: float(

@@ -24,7 +24,7 @@ The worker is inside the package but is not part of it. Nothing imports it and
 nothing may: its module-level `KERAS_BACKEND=tensorflow` would race the
 package's `jax` pin. Three mechanisms keep it that way, all enforced rather than
 documented — `pyproject.toml` pins `[tool.ruff.per-file-target-version]` for
-`**/*_worker.py` to `py313`, pyrefly excludes the same glob, and
+`**/*_worker.py` to `py313`, pyrefly and ty excuse only the same glob's missing imports, and
 `tests/test_omnifold.py::TestQuarantine` asserts the module is absent from
 `sys.modules` and that TensorFlow is not importable at all.
 

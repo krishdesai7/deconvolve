@@ -45,8 +45,6 @@ uv run benchmarks/sliced.py --run-dir runs/… --subsample 50000
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- run config is JSON (dict[str, Any]); numpy stubs return Any for elementwise ops
 from __future__ import annotations
 
 import os
@@ -54,27 +52,24 @@ import os
 os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unused-call-result]
 
 import argparse
-import json
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins the backend and the dtype
-import keras
 import numpy as np
-from deconvolve.coretypes import Split, artifacts_dir
-from deconvolve.data import DeconvolveDataset, load_jet_dataset
-from deconvolve.data.config import gaussian_config_from_run_config
+from deconvolve.coretypes import Split, artifacts_dir, load_run_config
+from deconvolve.evaluation.evaluate import _load_splits
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.models import load_model
 from rich.console import Console
 from rich.table import Table
 
 if TYPE_CHECKING:
-    from typing import Any
-
-    from deconvolve.coretypes import DatasetSplits, Populations
+    from deconvolve.coretypes import DatasetSplits, Populations, RunConfig
     from numpy.typing import NDArray
+
+    from benchmarks._types import KerasModel
 
 logger: logging.Logger = logging.getLogger("deconvolve.sliced")
 
@@ -280,32 +275,6 @@ def null_floors(
     )
 
 
-def _load_splits(config: dict[str, Any], /) -> tuple[DatasetSplits, tuple[str, ...]]:
-    """Rebuild exactly the dataset the run trained on."""
-    if config["dataset"] == "jets":
-        variables: tuple[str, ...] = tuple(config["variables"])
-        splits, _dim, _std = load_jet_dataset(
-            n_samples=config["n_samples"],
-            batch_size=config["batch_size"],
-            variables=variables,
-            seed=config.get("data_seed", 42),
-        )
-        return splits, variables
-    splits = DeconvolveDataset(
-        # Runs predating seed recording used the then-hardcoded 42; see
-        # CLAUDE.md's Seeding section. `averaging.py` still indexes this
-        # directly and raises KeyError on those runs.
-        batch_size=config["batch_size"],
-        seed=config.get("data_seed", 42),
-    ).generate_gaussian_dataset(
-        params=gaussian_config_from_run_config(
-            params=config["gaussian_params"], dim=config["dim"]
-        ),
-        n_samples=config["n_samples"],
-    )
-    return splits, tuple(f"dim_{i}" for i in range(config["dim"]))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     _ = parser.add_argument("--run-dir", type=Path, required=True)
@@ -322,12 +291,13 @@ def main() -> None:
     configure_logging(level="info")
 
     run_dir: Path = args.run_dir
-    config: dict[str, Any] = json.loads((run_dir / "config.json").read_text())
-    splits, variables = _load_splits(config)
+    config: RunConfig = load_run_config(run_dir)
+    splits: DatasetSplits = _load_splits(config)
+    variables: tuple[str, ...] = config.variable_names
     pop: Populations = splits.select(Split.TEST).partition()
     # The `training=` keyword is `keras.Model`'s, not `DeconvolveModel`'s.
-    generator: keras.Model = cast(
-        typ=keras.Model, val=load_model(artifacts_dir(run_dir) / "generator.keras")
+    generator: KerasModel = cast(
+        typ="KerasModel", val=load_model(artifacts_dir(run_dir) / "generator.keras")
     )
 
     rng: np.random.Generator = np.random.default_rng(args.seed)
@@ -347,12 +317,12 @@ def main() -> None:
         args.repeats,
     )
 
-    levels: dict[str, tuple[Any, Any]] = {
+    levels: dict[str, tuple[NDArray[np.single], NDArray[np.single]]] = {
         "detector": (pop.data[i_data], pop.mc.x[i_mc]),
     }
     # The floor is drawn from the *full* reference population so both null
     # draws can be `n` -- the size of the comparison it calibrates.
-    floor_pools: dict[str, NDArray[Any]] = {"detector": pop.data}
+    floor_pools: dict[str, NDArray[np.single]] = {"detector": pop.data}
     if pop.has_truth:
         levels["particle"] = (pop.truth[i_data], pop.mc.z[i_mc])
         floor_pools["particle"] = pop.truth

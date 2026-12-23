@@ -1,4 +1,3 @@
-# pyrefly: ignore-errors[unused-call-result]
 """Deconvolve: Reweighting Adversarial Networks (RANs) for unfolding.
 
 A library for training and evaluating reweighting adversarial networks.
@@ -35,8 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Final
 
-os.environ.setdefault(key="KERAS_BACKEND", value="jax")
-os.environ.setdefault(key="JAX_ENABLE_X64", value="0")
+os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unused-call-result]
+os.environ.setdefault(key="JAX_ENABLE_X64", value="0")  # pyrefly: ignore[unused-call-result]
 
 from . import cli
 from .cli import (

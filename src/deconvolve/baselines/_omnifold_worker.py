@@ -13,20 +13,18 @@ This file is inside the package but is not part of it. Nothing imports it, and
 nothing can: it runs under Python 3.13 with Keras bound to the TensorFlow
 backend, and `deconvolve` binds Keras to JAX. Keras binds its backend once per
 interpreter, so those two facts are irreconcilable inside one interpreter --
-which is the whole reason OmniFold is a subprocess rather than a module. The
-project floor is `>=3.12` and so no longer excludes 3.13 on its own; the
-backend binding, and the rule that the project environment never holds
-TensorFlow, are what keep this file out of process. The PEP 723 header above
-is the quarantine; `uv run --no-project` provisions it, and
-`deconvolve.baselines.omnifold` on the other side of an `.npz` file is the only caller.
+hence OmniFold is a subprocess rather than a module. The project floor is `>=3.12`;
+nonetheless, the backend binding, and the rule that the project environment never holds
+TensorFlow keep this file out of process. `uv run --no-project` provisions PEP 723
+header above, and `deconvolve.baselines.omnifold` on the other side of an `.npz` file is
+the only caller.
 
 Three constraints the header encodes, each of which is load-bearing:
 
 * `requires-python = "==3.13.*"` because TensorFlow publishes no 3.14 wheels.
   Pinned rather than bounded so the environment cannot drift onto a version
   TensorFlow does not support.
-* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for
-  macOS and an unconditional marker makes the script unresolvable on a laptop.
+* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.
 
@@ -53,7 +51,7 @@ if TYPE_CHECKING:
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
-os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
+_ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
 
 
 def _as_2d(array: ArrayLike) -> NDArray[np.single]:
@@ -94,13 +92,13 @@ def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
     step2: list[float] = []
 
     for name, into in (("RunStep1", step1), ("RunStep2", step2)):
-        original: Callable | None = getattr(unfold, name, None)
+        original: Callable[[int], object] | None = getattr(unfold, name, None)
         if not callable(original):
             continue
 
         def timed(
             iteration: int,
-            _original: Callable = original,
+            _original: Callable[[int], object] = original,
             _into: list[float] = into,
         ) -> object:
             started: float = time.perf_counter()
@@ -121,9 +119,9 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
 
     # MultiFold saves and reloads its own checkpoints between iterations, and the
     # loss it compiled with is not in Keras's default custom-object scope.
-    keras.saving.get_custom_objects()["weighted_binary_crossentropy"] = (
-        weighted_binary_crossentropy
-    )
+    keras.saving.get_custom_objects()[  # pyrefly: ignore[unknown-attribute-access]
+        "weighted_binary_crossentropy"
+    ] = weighted_binary_crossentropy
 
     started: float = time.perf_counter()
     x_data: NDArray[np.single] = _as_2d(array=payload["x_data"])

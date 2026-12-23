@@ -1,4 +1,3 @@
-# pyrefly: ignore-errors[unknown-argument-type]
 # -- numpy stubs return Any for elementwise operations on arrays
 from __future__ import annotations
 
@@ -12,14 +11,15 @@ from deconvolve.data.download import _constituents, _get_var
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import Any
 
     from numpy.typing import NDArray
 
 MAX_CONSTITUENTS = 12
 
 
-def _raw(n: int = 64, dtype: type[np.floating] = np.double) -> dict[str, NDArray[Any]]:
+def _raw(
+    n: int = 64, dtype: type[np.floating] = np.double
+) -> dict[str, NDArray[np.floating]]:
     """One generator's raw arrays, with degenerate jets in known rows.
 
     Rows 0-2 are single-constituent jets (no width, no tau2) and rows 3-5 are
@@ -40,8 +40,10 @@ def _raw(n: int = 64, dtype: type[np.floating] = np.double) -> dict[str, NDArray
     particles: NDArray[np.double] = np.zeros(shape=(n, MAX_CONSTITUENTS, 4))
     lengths: NDArray[np.long] = rng.integers(low=1, high=MAX_CONSTITUENTS + 1, size=n)
     for row, length in enumerate(iterable=lengths):
-        particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=length)
-        particles[row, :length, 3] = rng.integers(low=0, high=16, size=length) / 10.0
+        particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=int(length))
+        particles[row, :length, 3] = (
+            rng.integers(low=0, high=16, size=int(length)) / 10.0
+        )
     particles[6] = 0.0
     return {
         "gen_widths": widths.astype(dtype),
@@ -71,7 +73,7 @@ class TestDegenerateJets:
         np.testing.assert_array_equal(actual=got[:3], desired=0.0)
 
     def test_tau21_is_the_plain_ratio_where_the_jet_has_width(self) -> None:
-        raw: dict[str, NDArray[Any]] = _raw()
+        raw: dict[str, NDArray[np.floating]] = _raw()
         got: NDArray[np.double] = _get_var(raw, "tau21", "gen")
         expected: NDArray[np.double] = raw["gen_tau2s"][3:] / raw["gen_widths"][3:]
         np.testing.assert_array_equal(actual=got[3:], desired=expected)
@@ -81,7 +83,7 @@ class TestDegenerateJets:
         np.testing.assert_array_equal(actual=got[3:6], desired=LOG_RHO_FLOOR)
 
     def test_sdm_is_the_plain_log_where_the_jet_has_groomed_mass(self) -> None:
-        raw: dict[str, NDArray[Any]] = _raw()
+        raw: dict[str, NDArray[np.floating]] = _raw()
         got: NDArray[np.double] = _get_var(raw, "sdm", "gen")
         rho_sq: NDArray[np.double] = (raw["gen_sdms"][6:] / raw["gen_jets"][6:, 0]) ** 2
         np.testing.assert_allclose(actual=got[6:], desired=np.log(rho_sq), rtol=1e-15)
@@ -203,17 +205,19 @@ class TestConstituentObservables:
 
 def _shard(
     rows: int, gen_width: int, sim_width: int, seed: int
-) -> dict[str, NDArray[Any]]:
+) -> dict[str, NDArray[np.floating]]:
     """One raw shard, padded to a different constituent count per level."""
     rng: np.random.Generator = np.random.default_rng(seed)
-    out: dict[str, NDArray[Any]] = {}
+    out: dict[str, NDArray[np.floating]] = {}
     for ptype, width in (("gen", gen_width), ("sim", sim_width)):
         particles: NDArray[np.double] = np.zeros(shape=(rows, width, 4))
         lengths: NDArray[np.long] = rng.integers(low=1, high=width + 1, size=rows)
         for row, length in enumerate(lengths):
-            particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=length)
+            particles[row, :length, 0] = rng.uniform(
+                low=0.5, high=40.0, size=int(length)
+            )
             particles[row, :length, 3] = (
-                rng.integers(low=0, high=16, size=length) / 10.0
+                rng.integers(low=0, high=16, size=int(length)) / 10.0
             )
         jets: NDArray[np.double] = np.zeros(shape=(rows, 4))
         jets[:, 0] = rng.uniform(low=200.0, high=400.0, size=rows)
@@ -252,9 +256,9 @@ def test_shards_padded_to_different_widths_still_concatenate(
         for i, (gen_w, sim_w) in enumerate(iterable=widths):
             np.savez(
                 tmp_path / f"{generator}_Zjet_pTZ-200GeV_{i}.npz",
-                # str-keyed dict unpacked into savez: a key could shadow
-                # `allow_pickle`, but these are all f"{ptype}_{name}".
-                **_shard(rows, gen_width=gen_w, sim_width=sim_w, seed=i),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+                # Explicit for the reason given in `deconvolve.baselines.ibu`.
+                allow_pickle=False,
+                **_shard(rows, gen_width=gen_w, sim_width=sim_w, seed=i),
             )
     monkeypatch.setattr(download, "N_FILES", n_files)
     download.download_jet_data(cache_dir=tmp_path)

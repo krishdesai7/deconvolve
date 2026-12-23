@@ -19,6 +19,8 @@ A directory is treated as a run if it contains a `config.json`. When `RUN_DIR` i
 
 Evaluation reloads the generator from `artifacts/generator.keras` and rebuilds the dataset from `config.json`. It uses the recorded `data_seed`, so the **test split** is the same one the run held out during training. Every metric is computed on that test split only.
 
+`config.json` is checked when it is read. If it was written by a version of <span style="font-variant: small-caps;">Deconvolve</span> that recorded different settings, the command stops and names the field that doesn't match. Retrain the run, or use the version that wrote it.
+
 The generator's weights \(w = g(z_\text{gen})\) are computed on the test split's Generation events and normalized to mean 1. Then, at each level:
 
 | Level | Reference (Nature) | Compared sample (MC) |

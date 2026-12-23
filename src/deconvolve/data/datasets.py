@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 import uuid
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -23,16 +23,15 @@ from ..instrumentation import note
 from .config import parse_gaussian_config
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from logging import Logger
     from pathlib import Path
-    from typing import Any, Final, LiteralString, SupportsFloat
+    from typing import Final, LiteralString, SupportsFloat
 
     from jax import Array
     from jaxtyping import Float
     from numpy.typing import NDArray
 
-    from ..coretypes import Nested
+    from ..coretypes import EventArray, Nested
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -48,7 +47,7 @@ _ONE_SOURCE_ONLY: Final[LiteralString] = (
 _RNG_VERSION: Final[LiteralString] = "jax-v2"
 
 
-def _savez_atomic(path: Path, /, **arrays: NDArray[Any]) -> None:
+def _savez_atomic(path: Path, /, **arrays: NDArray[np.single | np.ubyte]) -> None:
     """Write an `.npz` that a concurrent reader either misses or sees whole.
 
     `np.savez` streams into the destination it is handed, so a reader that
@@ -69,9 +68,9 @@ def _savez_atomic(path: Path, /, **arrays: NDArray[Any]) -> None:
     """
     tmp: Path = path.with_name(name=f"{path.name}.{uuid.uuid4().hex}.tmp.npz")
     try:
-        #  Checkers read `**arrays` as a candidate for savez's
-        # `allow_pickle: bool` keyword; every value here is an array.
-        np.savez(file=tmp, **arrays)  # ty: ignore[invalid-argument-type]
+        # `allow_pickle` is explicit for the reason given in
+        # `deconvolve.baselines.ibu`.
+        np.savez(file=tmp, allow_pickle=False, **arrays)
         _ = tmp.replace(target=path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -329,15 +328,12 @@ class DeconvolveDataset:
             note("gaussian cache hit", to="data")
             logger.info("Loading dataset from cache: %s", cache_path)
             with np.load(file=cache_path) as cached:
-                arrays: Mapping[str, NDArray[Any]] = cast(
-                    typ="Mapping[str, NDArray[Any]]", val=cached
-                )
+                z: EventArray = cached["z"]
+                x: EventArray = cached["x"]
+                y: NDArray[np.ubyte] = cached["y"]
                 data: ZXY = ZXY(
-                    Events(
-                        z=arrays["z"].astype(dtype=self.dtype),
-                        x=arrays["x"].astype(dtype=self.dtype),
-                    ),
-                    y=arrays["y"],
+                    Events(z=z.astype(dtype=self.dtype), x=x.astype(dtype=self.dtype)),
+                    y=y,
                 )
         else:
             note("gaussian generated", to="data")

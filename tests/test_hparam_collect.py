@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
+from tests._run_config import run_config_dict
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -41,7 +43,7 @@ def _write_run(
     run_dir: Path = root / name
     artifacts_dir: Path = run_dir / "artifacts"
     artifacts_dir.mkdir(parents=True)
-    _ = (run_dir / "config.json").write_text(json.dumps(config))
+    _ = (run_dir / "config.json").write_text(json.dumps(run_config_dict(**config)))
     metrics = {
         f"particle_{var}": {
             "wasserstein_improvement_pct": value,
@@ -200,7 +202,7 @@ class TestLoadRecords:
         _write_run(tmp_path, "good_seed00", {"lr_g": 1e-4, "seed": 0}, {"m": 22.5})
         crashed: Path = tmp_path / "crashed_seed01"
         crashed.mkdir()
-        _ = (crashed / "config.json").write_text(json.dumps({"lr_g": 1e-4, "seed": 1}))
+        _ = (crashed / "config.json").write_text(json.dumps(run_config_dict(seed=1)))
 
         records = load_records(tmp_path)
 
@@ -313,9 +315,7 @@ class TestEffectiveSampleSize:
         run: Path = tmp_path / "lam0_seed00"
         artifacts: Path = run / "artifacts"
         artifacts.mkdir(parents=True)
-        _ = (run / "config.json").write_text(
-            json.dumps({"lr_g": 3e-5, "seed": 0, "best_epoch": 2})
-        )
+        _ = (run / "config.json").write_text(json.dumps(run_config_dict(best_epoch=2)))
         _ = (artifacts / "metrics.json").write_text(
             json.dumps({"particle_m": {"wasserstein_improvement_pct": 22.5}})
         )
@@ -330,7 +330,7 @@ class TestEffectiveSampleSize:
         run: Path = tmp_path / "lam0_seed00"
         artifacts: Path = run / "artifacts"
         artifacts.mkdir(parents=True)
-        _ = (run / "config.json").write_text(json.dumps({"lr_g": 3e-5, "seed": 0}))
+        _ = (run / "config.json").write_text(json.dumps(run_config_dict()))
         _ = (artifacts / "metrics.json").write_text(
             json.dumps({"particle_m": {"wasserstein_improvement_pct": 22.5}})
         )

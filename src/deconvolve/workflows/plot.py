@@ -18,13 +18,11 @@ deconvolve plot runs                      # every run under runs/
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import TYPE_CHECKING
 
-from ..baselines._shared import parse_run_config
-from ..coretypes import DatasetName, Objective
-from ..data import gaussian_config_from_run_config
+from ..coretypes import DatasetName, load_run_config
+from ..data import gaussian_config_from_params
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
 from .train import (
@@ -66,9 +64,7 @@ def plot_run(run_dir: Path, /) -> None:
 
 def _plot_run(run_dir: Path, /) -> None:
     with timing.phase("parse_config"):
-        config: RunConfig = parse_run_config(
-            raw=json.loads(s=(run_dir / "config.json").read_text())
-        )
+        config: RunConfig = load_run_config(run_dir)
     var_info: list[VarInfo] | None = None
     with timing.phase("data"):
         if config.dataset == DatasetName.jets:
@@ -82,9 +78,7 @@ def _plot_run(run_dir: Path, /) -> None:
         else:
             splits, _, _ = _prepare_gaussian(
                 None,
-                gaussian_config_from_run_config(
-                    config.source["gaussian_params"], config.dim
-                ),
+                gaussian_config_from_params(config.require_gaussian_params()),
                 config.batch_size,
                 config.n_samples,
                 config.data_seed,
@@ -100,12 +94,10 @@ def _plot_run(run_dir: Path, /) -> None:
             history,
             config.dim,
             var_info,
-            # Absent on a run saved before selection was recorded: the same
-            # fallback `train --load-run` uses.
-            config.source.get("best_epoch", -1),
+            config.best_epoch,
             _display_variables(config.dataset, config.variable_names),
             plots=True,
-            objective=Objective(config.source.get("objective", Objective.bce)),
+            objective=config.objective,
         )
 
 

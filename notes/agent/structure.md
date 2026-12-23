@@ -14,19 +14,19 @@ src/deconvolve/                      Python package
 │   └── show.py                 `deconvolve config show` rendering (Rich)
 ├── coretypes/
 │   ├── events.py              Split, Events, ZXY, Populations, DatasetSplits
-│   ├── configs.py             GaussianConfig, RunConfig, REQUIRED_KEYS
+│   ├── configs.py             GaussianConfig, REQUIRED_KEYS, and RunConfig: config.json's only reader and writer
 │   ├── results.py             UnfoldingPopulations, VariableOutcome, IBUResult
 │   ├── constants.py           Zenodo record, cache layout, JET_OBS
 │   ├── enums.py                LogLevel, DatasetName (CLI choice enums)
 │   └── types.py                TypedDicts and array aliases (annotation-space only)
 ├── data/
-│   ├── config.py               YAML config parsing, sigma promotion, gaussian_config_from_run_config
+│   ├── config.py               YAML config parsing, sigma promotion, gaussian_config_from_params
 │   ├── datasets.py             ArrayDataset (host container), DatasetSplits, DeconvolveDataset, caching
 │   ├── jets.py                 Jet substructure loading, standardization (JET_OBS, load_jet_dataset)
 │   ├── device.py                Device-resident training form (TrainSplit/EvalSplit, batch order)
 │   └── download.py              One-time Zenodo download
 ├── baselines/
-│   ├── _shared.py              Run config + populations a baseline needs, minus the unfolder
+│   ├── _shared.py              The populations and scoring a baseline needs, minus the unfolder
 │   ├── ibu.py                   IBU (Iterative Bayesian Unfolding) baseline
 │   ├── omnifold.py              OmniFold baseline, host half (see omnifold.md)
 │   └── _omnifold_worker.py     PEP 723 script; 3.13 + TensorFlow, never imported
