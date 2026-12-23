@@ -122,11 +122,10 @@ def main() -> None:
         split: TrainSplit = TrainSplit.from_zxy(splits.train.as_arrays())
         jax.block_until_ready(x=split.z)
 
-    kw: dict[str, int] = {"dim": DIM, "hidden_units": 64, "n_layers": 2, "seed": 0}
     with phase("train(n_epochs=1)   [compile + 1 epoch]"):
-        train(splits, n_epochs=1, **kw)  # ty: ignore[invalid-argument-type]
+        train(splits, dim=DIM, hidden_units=64, n_layers=2, seed=0, n_epochs=1)
     with phase(f"train(n_epochs={EPOCHS}) [compile + {EPOCHS} epochs]"):
-        train(splits, n_epochs=EPOCHS, **kw)  # ty: ignore[invalid-argument-type]
+        train(splits, dim=DIM, hidden_units=64, n_layers=2, seed=0, n_epochs=EPOCHS)
 
     # --- host side: does NOT scale with the accelerator ---
     _time_metrics(test, weights)

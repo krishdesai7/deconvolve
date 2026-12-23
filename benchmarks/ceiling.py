@@ -6,7 +6,7 @@ from itertools import starmap
 from pathlib import (
     Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
 )
-from typing import TYPE_CHECKING, Annotated, NamedTuple, cast
+from typing import TYPE_CHECKING, Annotated, NamedTuple, TypedDict, Unpack, cast
 
 import jax.numpy as jnp
 import keras
@@ -62,6 +62,17 @@ class Fit(NamedTuple):
     model: keras.Model
     val_bce: float
     epochs_run: int
+
+
+class FitKwargs(TypedDict):
+    """The classifier settings every diagnostic forwards to `_fit_classifier`."""
+
+    hidden_units: int
+    n_layers: int
+    epochs: int
+    batch_size: int
+    lr: float
+    patience: int
 
 
 def _labelled(
@@ -231,7 +242,7 @@ def diagnostic_a(
     train_pop: Populations,
     val_pop: Populations,
     /,
-    **kwargs: Any,
+    **kwargs: Unpack[FitKwargs],
 ) -> Fit:
     """How much detector-level signal is there for `d` to find?
 
@@ -257,7 +268,7 @@ def diagnostic_b(
     test_pop: Populations,
     variables: tuple[str, ...],
     /,
-    **kwargs: Any,
+    **kwargs: Unpack[FitKwargs],
 ) -> EventArray:
     """Does the weight function that fixes particle level also fix detector level?"""
     logger.info(msg="")
@@ -387,7 +398,7 @@ def diagnostic_c(
     /,
     *,
     epoch: int | None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[FitKwargs],
 ) -> None:
     """Did `g` really match detector level, or was deconvolve's `d` just too weak?"""
     logger.info(msg="")
@@ -625,7 +636,7 @@ def main(
     )
     logger.info("log 2 = %.6f", LOG2)
 
-    fit_kwargs: dict[str, Any] = {
+    fit_kwargs: FitKwargs = {
         "hidden_units": hidden_units,
         "n_layers": n_layers,
         "epochs": epochs,
