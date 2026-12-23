@@ -25,8 +25,7 @@ Three constraints the header encodes, each of which is load-bearing:
 * `requires-python = "==3.13.*"` because TensorFlow publishes no 3.14 wheels.
   Pinned rather than bounded so the environment cannot drift onto a version
   TensorFlow does not support.
-* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for
-  macOS and an unconditional marker makes the script unresolvable on a laptop.
+* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.
 

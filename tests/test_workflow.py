@@ -398,6 +398,8 @@ def test_run_omits_val_mmd_particle_without_truth(
     """
     monkeypatch.chdir(tmp_path)
     splits: DatasetSplits = TestParticleCurve.truthless_splits(n=200)
+    _ = (tmp_path / "gaussian.yaml").write_text(data=_GAUSSIAN_CONFIG)
+    params: GaussianConfig = parse_gaussian_config(tmp_path / "gaussian.yaml")
 
     def fake_prepare_gaussian(
         config: GaussianConfig,
@@ -405,9 +407,9 @@ def test_run_omits_val_mmd_particle_without_truth(
         batch_size: int,
         n_samples: int,
         data_seed: int,
-    ) -> tuple[DatasetSplits, int, None]:
+    ) -> tuple[DatasetSplits, int, GaussianConfig]:
         del config, saved_config, batch_size, n_samples, data_seed
-        return splits, 1, None
+        return splits, 1, params
 
     monkeypatch.setattr(
         target=workflow, name="_prepare_gaussian", value=fake_prepare_gaussian
