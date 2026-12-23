@@ -69,7 +69,7 @@ def stub_heavy(monkeypatch: pytest.MonkeyPatch) -> Recorded:
         [NDArray[np.double]], tuple[NDArray[np.double], dict[str, list[float]]]
     ]:
         del run_dir
-        return lambda z: np.ones(shape=(len(z), 1)), {"train_d": [0.7]}  # ty: ignore[invalid-return-type]
+        return lambda z: np.ones(shape=(len(z), 1)), {"train_d": [0.7]}  # ty: ignore[invalid-explicit-return]
 
     def fake_plot(
         *args: tuple[Any, ...], save_path: Path | None = None, **kwargs: dict[str, Any]
@@ -439,7 +439,7 @@ def test_run_omits_val_mmd_particle_without_truth(
     directly -- to prove `run()`'s own no-truth path end to end.
     """
     monkeypatch.chdir(tmp_path)
-    splits: DatasetSplits = TestParticleCurve._truthless_splits(n=200)
+    splits: DatasetSplits = TestParticleCurve._truthless_splits(n=200)  # pyrefly: ignore[protected-access]
 
     def fake_prepare_gaussian(
         config: GaussianConfig,

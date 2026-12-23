@@ -282,7 +282,7 @@ def main() -> None:
         result: dict[str, object] = probe(dlopen)
     # The driver needs a reason on stdout, not a traceback on stderr: an
     # unparseable worker is indistinguishable from a crashed one.
-    except BaseException as exc:  # ruff: ignore[blind-except]
+    except BaseException as exc:  # ruff: ignore[catch-exception-or-base-exception]
         result = {
             "status": "error",
             "detail": f"{type(exc).__name__}: {exc}",

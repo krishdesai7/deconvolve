@@ -64,7 +64,7 @@ def _builders_at(dtype: str) -> tuple[ModelBuilder, ModelBuilder]:
         REPO_ROOT / "src" / "deconvolve" / "training" / "models.py"
     ).read_text()
     namespace: dict[str, Any] = {}
-    exec(  # ruff: ignore[exec-builtin] -- module's own source, recompiled with one literal changed
+    exec(  # ruff: ignore[exec] -- module's own source, recompiled with one literal changed
         compile(
             source=source.replace('"float32"', f'"{dtype}"'),
             filename="deconvolve/training/models.py",

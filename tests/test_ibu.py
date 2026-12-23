@@ -369,7 +369,7 @@ def testunfold_variable_reports_population_count_mismatch(
         counts = real_bin_counts(indices, n_bins)
         if call_count == corrupt_call:
             # numpy stubs type a scalar element access as Any
-            counts[-1] -= 1  # pyrefly: ignore[unknown-argument-type]
+            counts[-1] -= 1
         return counts
 
     monkeypatch.setattr(ibu, "_bin_counts", dropping_bin_counts)

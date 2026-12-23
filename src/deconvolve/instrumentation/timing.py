@@ -85,7 +85,7 @@ class _Open:
 
     def note(self, detail: str, /) -> None:
         """Annotate the phase, e.g. which branch of a cache check it took."""
-        self.detail: str = detail
+        self.detail = detail
 
     def block[T](self, value: T, /) -> T:
         """Wait for JAX to finish producing `value`, inside the clock.

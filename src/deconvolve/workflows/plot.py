@@ -59,7 +59,7 @@ def plot_run(run_dir: Path, /) -> None:
         timing.report()
         timing.write(
             run_dir,
-            pass_name="plot",  # ruff: ignore[hardcoded-password-func-arg]
+            pass_name="plot",  # ruff: ignore[hardcoded-password-argument]
             filename=SHARED_TIMINGS_FILE,
         )
 

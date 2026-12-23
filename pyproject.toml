@@ -1,21 +1,21 @@
 [project]
-  name            = "deconvolve"
+  name = "deconvolve"
 
   version = "0.3.2"
 
   description     = "Unbinned, full-phase-space unfolding by adversarial reweighting"
   readme          = "README.md"
-  requires-python = ">=3.12,<3.15" # Until H5PY releases a 3.15 wheel
+  requires-python = ">=3.12,<3.15"                                                             # Until H5PY releases a 3.15 wheel
   dependencies    = [
     "beartype>=0.19.0,<=0.23.1",
-    "jax>=0.7.0,<=0.12.0.1 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "jax[cuda13]>=0.7.0,<=0.12.0.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "jax>=0.7.0,<=0.12.2 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "jax[cuda13]>=0.7.0,<=0.12.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
     "jaxtyping>=0.2.36,<=0.3.11",
-    "keras>=3.5.0,<=3.15.1",
+    "keras>=3.5.0,<=3.16",
     "matplotlib>=3.8.4,<=3.11.2",
-    "numpy>=2.0.0,<=2.5.4",
-    "pyyaml>=6.0.1,<=6.0.3",
-    "typer>=0.16.0,<=0.27.3",
+    "numpy>=2.0.0,<=2.5.5",
+    "pyyaml>=6.0.1,<=6.0.5",
+    "typer>=0.16.0,<=0.29.5",
   ]
 
 
@@ -38,31 +38,31 @@
 #   complexipy    8.0.0  first to honour `cache-dir`; 5.x-7.x score the same but write `.complexipy_cache/` into the repo root
 #   prek          0.4.0  first to read `prek.toml`; 0.3.13 reads it but sees only the first repo, and 0.3.0 and older want `.pre-commit-config.yaml`
 #   pyrefly       1.3.0  1.2.x reports 5 diagnostics, 1.0/1.1 reject the config outright
-#   ruff          0.16.6 0.16.5 flags I001 on a file 0.16.6 accepts; 0.13-0.15 reject the `runtime-cast-value` selector and 0.12 and older reject `lint.future-annotations`
+#   ruff          0.17.7 first to know the renamed rules `cast-with-unquoted-type` and `hardcoded-password-argument`; 0.17.6 and older reject those selectors
 #   rust-just     1.35.0 oldest on PyPI; the recipes use nothing newer
 #   types-pyyaml  6.0.12 the whole dated 6.0.12.* line type-checks identically
 #   ipykernel     6.29.5 no coupling to this code at all
 [dependency-groups]
   dev = [
-    "complexipy>=8.0.0,<=8.3.0",
+    "complexipy>=8.0.0,<=9",
     "ipykernel>=6.29.5,<=7.4.0",
-    "prek>=0.4.0,<=0.5.9",
-    "pyrefly>=1.3.0,<=1.4",
-    "ruff>=0.16.6,<=0.17.3",
-    "rust-just>=1.35.0,<=1.59.0",
+    "prek>=0.4.0,<=0.6.2",
+    "pyrefly>=1.3.0,<=1.5.3",
+    "ruff>=0.17.7,<=0.17.8",
+    "rust-just>=1.35.0,<=1.60",
     "tombi>=1.5.7",
-    "types-pyyaml>=6.0.12,<=6.0.12.20261030",
+    "ty>=1.4.0",
+    "types-pyyaml>=6.0.12,<=6.0.12.20261220",
     { include-group = "test" },
   ]
 
 
   docs    = [
-    "mkdocstrings-python>=2.0.9,<=2.0.10",
-    # Capped: Zensical is pre-1.0 and its MkDocs-plugin compatibility layer (mkdocstrings, literate-nav) is still moving between releases.
-    "zensical>=0.0.65,<=0.0.73",
+    "mkdocstrings-python>=2.0.9,<=2.0.12",
+    "zensical>=0.0.65,<=0.1.7",
   ]
   # Pinned because 0.1.0 is the only alternative and it does not import: its unbounded `hishel` dependency resolves to a version where `hishel.Controller` no longer exists.
-  release = ["rooster==0.1.1"]
+  release = ["rooster>=0.1.1,<=0.2.0"]
   # Running tests, benchmarks or legacy code requires this dependency group
   test    = [
     "pytest>=9.0.2,<=9.2",
@@ -70,7 +70,7 @@
     "pytest-env>=1.7.1",
     "pytest-xdist>=3.8.0",
     "scipy>=1.13.0,<=1.18.1",
-    "scipy-stubs>=1.14.1.1,<=1.18.1.1",
+    "scipy-stubs>=1.14.1.1,<=1.18.1.2",
   ]
 
 
@@ -103,15 +103,19 @@
   strict-partial-subtyping  = true
   project-excludes          = [
     "legacy",
+    "benchmarks",
     # The quarantined TensorFlow workers import packages that cannot exist in this project's environment. That impossibility is the whole point. Type-checking them here can only ever report missing-import.
     "**/*_worker.py",
   ]
 
 
   [tool.pyrefly.errors]
-    explicit-any        = false  # npt.NDArray[T] is an alias for np.ndarray[tuple[Any, ...], T]
-    implicit-bool       = false  # complaints about np.bool to python bool conversions
-    implicit-any-lambda = false  # Python does not allow lambda with type hints
+    explicit-any           = false  # npt.NDArray[T] is an alias for np.ndarray[tuple[Any, ...], T]
+    implicit-bool          = false  # complaints about np.bool to python bool conversions
+    implicit-any-lambda    = false  # Python does not allow lambda with type hints
+    # Both fire wherever a third-party `Any` flows into our code: NumPy's own stubs (`np.array`, `np.ones`, `.astype`, `.mean`, ...), `json.load`, `yaml.safe_load`, `np.load`, h5py, matplotlib, Keras. Of the ~1,800 reports when `preset = "all"` turned them on, essentially none were in our own annotations, and the only fixes were `cast`s or per-line ignores that hide nothing.
+    explicit-any-use       = false
+    partially-unknown-type = false
 
 
 [tool.pytest.ini_options]
@@ -194,7 +198,7 @@
       "TC",                                # (flake8-type-checking): Automatically moves type-only imports behind if TYPE_CHECKING: blocks to reduce runtime import overhead.
     ]
     ignore              = [
-      "runtime-cast-value",
+      "cast-with-unquoted-type",
       # jaxtyping puts the shape spec in a string subscript, e.g. `Float[Array, " n d"]`, which F722 reads as a broken forward annotation.
       "forward-annotation-syntax-error",
     ]
@@ -203,7 +207,7 @@
     [tool.ruff.lint.per-file-ignores]
       "tests/**.py"                = ["assert"]
       # `pass_name` is a `timing.write` parameter naming which pipeline pass produced a phase record ("train" / "load"), not a credential; bandit's hardcoded-password check matches on the "pass" substring in the arg name.
-      "tests/test_timing.py"       = ["hardcoded-password-func-arg", "hardcoded-password-string"]
+      "tests/test_timing.py"       = ["hardcoded-password-argument", "hardcoded-password-string"]
       # Benchmarks report to a terminal and are read by a human running them by hand; routing that through the logging config would bury the numbers. They also shell out to developer tools by bare name (`uv`, `nvidia-smi`): the absolute path differs per machine and per driver package, and resolving on PATH is the behaviour wanted, not an oversight.
       "benchmarks/**.py"           = ["T20", "start-process-with-partial-path"]
       # package __init__ is the backend bootstrap: must set KERAS_BACKEND and JAX_ENABLE_X64 before anything imports jax or keras. See module docstring.
@@ -216,6 +220,8 @@
 
 
   [tool.ruff.format]
+    # Preview mode also formats code blocks in Markdown, which rewrites deliberate fragments in the docs and notes.
+    exclude               = ["*.md"]
     quote-style           = "double"
     indent-style          = "space"
     docstring-code-format = true
@@ -242,15 +248,33 @@
   src.exclude = ["legacy"]
 
 
+  # The quarantined TensorFlow workers import packages that cannot exist in this project's environment. Everything else in them is still checked.
+  [[tool.ty.overrides]]
+    include                = ["**/*_worker.py"]
+    rules.import-not-found = "ignore"
+
+
+  [tool.ty.analysis]
+    return-type-inference = "always"
+
+
 [tool.uv]
   required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
   ]
-  # `uv check` (the ty wrapper `just typecheck` and CI both run) does not exist before 0.12.0, and 0.12.0-0.12.2 fail it with a spurious `invalid uv workspace metadata JSON` diagnostic. 0.12.3 is the first release where every command this project uses passes.
+  # Floor dates from when type checking went through `uv check`, which first worked here in 0.12.3. ty and ruff are now run directly as locked dev dependencies, so a lower floor may also work; it has not been tested.
   required-version      = ">=0.12.3"
   preview-features      = true
+  # Safeguard against malicious updates to the project's dependencies.
+  exclude-newer         = "7 days"
   cache-keys            = [{ file = "pyproject.toml" }]
+
+
+  [tool.uv.audit]
+    # Pillow ImageMath integer overflow (DoS only). Affects every release before 13.1.0, so pinning lower does not help. Nothing here uses ImageMath. Remove once Pillow >=13.1.0 is locked.
+    ignore-until-fixed = ["CVE-2026-137940"]
+    malware-check      = true
 
 
   [tool.uv.build-backend]

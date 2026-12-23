@@ -520,7 +520,7 @@ class TestWassersteinSteps:
     def _setup(
         lambda_gp: float = 10.0,
     ) -> tuple[tuple[TrainStep, TrainStep, EvalStep], TrainState, tuple[Array, ...]]:
-        return TestTrainSteps._setup(
+        return TestTrainSteps._setup(  # pyrefly: ignore[protected-access]
             objective=Objective.wasserstein, lambda_gp=lambda_gp
         )
 
