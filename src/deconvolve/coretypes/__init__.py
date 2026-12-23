@@ -9,7 +9,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import configs, constants, enums, events, results, types
-from .configs import REQUIRED_KEYS, GaussianConfig, RunConfig
+from .configs import (
+    REQUIRED_KEYS,
+    RUN_CONFIG_FILE,
+    GaussianConfig,
+    GaussianParams,
+    RunConfig,
+    load_run_config,
+    write_run_config,
+)
 from .constants import (
     ARTIFACTS_DIR,
     CACHE_DIR,
@@ -90,6 +98,7 @@ __all__: Final[Sequence[str]] = (
     "PANEL_WIDTH_INCHES",
     "POISON_SENTINEL",
     "REQUIRED_KEYS",
+    "RUN_CONFIG_FILE",
     "RUN_DIR",
     "SUBSTRUCTURE_VARIABLES",
     "TRUTH_SENTINEL",
@@ -103,6 +112,7 @@ __all__: Final[Sequence[str]] = (
     "EventArray",
     "Events",
     "GaussianConfig",
+    "GaussianParams",
     "GenGradFn",
     "GradsAndAux",
     "IBUResult",
@@ -130,6 +140,8 @@ __all__: Final[Sequence[str]] = (
     "enums",
     "events",
     "figure_pages",
+    "load_run_config",
     "results",
     "types",
+    "write_run_config",
 )

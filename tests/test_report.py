@@ -10,9 +10,12 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from pathlib import Path
 from typing import Any, Protocol
 
+import msgspec
 import pytest
 from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES
 from deconvolve.reporting import report
+
+from tests._run_config import run_config_dict
 
 
 def test_the_template_ships_with_the_package() -> None:
@@ -69,6 +72,11 @@ def test_a_non_finite_value_renders_as_a_dash_rather_than_killing_the_compile(
     Reachable through `*_improvement_pct` whenever a `before` is 0.0.
     """
     assert report.decimal(value) == r"\multicolumn{1}{c}{---}"
+
+
+def test_a_null_config_value_is_a_dash() -> None:
+    """`mmd_test` is null when training produced no number."""
+    assert r"\multicolumn{1}{c}{---}" in report.config_rows({"mmd_test": None}, None)
 
 
 def test_a_non_finite_config_value_replaces_its_siunitx_wrapper() -> None:
@@ -555,16 +563,11 @@ def test_a_gaussian_run_renders(
 
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
-        config={
-            "dataset": "gaussian",
-            "dim": 2,
-            "n_samples": 4096,
-            "seed": 7,
-            "variables": ["dim_0", "dim_1"],
-            "gaussian_params": parse_gaussian_config(
-                Path("params/2d_correlated.yaml")
-            ).model_dump(),
-        },
+        config=run_config_dict(
+            gaussian_params=msgspec.to_builtins(
+                parse_gaussian_config(Path("params/2d_correlated.yaml")).to_params()
+            )
+        ),
     )
 
     source: str = report.render(run_dir)
@@ -694,16 +697,11 @@ def test_a_gaussian_run_compiles(
 
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
-        config={
-            "dataset": "gaussian",
-            "dim": 2,
-            "n_samples": 4096,
-            "seed": 7,
-            "variables": ["dim_0", "dim_1"],
-            "gaussian_params": parse_gaussian_config(
-                Path("params/2d_correlated.yaml")
-            ).model_dump(),
-        },
+        config=run_config_dict(
+            gaussian_params=msgspec.to_builtins(
+                parse_gaussian_config(Path("params/2d_correlated.yaml")).to_params()
+            )
+        ),
     )
 
     assert report.build_report(run_dir).stat().st_size > 0

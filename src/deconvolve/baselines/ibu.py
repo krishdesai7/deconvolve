@@ -27,6 +27,7 @@ from ..coretypes import (
     IBUResult,
     VariableOutcome,
     artifacts_dir,
+    load_run_config,
 )
 from ..evaluation import apply_to_runs, render_metrics, warn_if_no_joint
 from ..instrumentation import timing
@@ -35,7 +36,6 @@ from ._shared import (
     evaluate_dimension,
     evaluate_joint,
     load_populations,
-    parse_run_config,
 )
 
 if TYPE_CHECKING:
@@ -538,8 +538,7 @@ def evaluate_single(
         return existing
 
     with timing.phase("parse_config"):
-        raw_config: object = json.loads(s=(run_dir / "config.json").read_text())
-        config: RunConfig = parse_run_config(raw_config)
+        config: RunConfig = load_run_config(run_dir)
     if out_path.exists() and not outcomes_path.exists():
         logger.info(
             "%s: metrics_ibu.json exists but ibu_outcomes.json is missing, "

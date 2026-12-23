@@ -35,19 +35,20 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
 import keras
 import numpy as np
+from deconvolve.coretypes import load_run_config
 from deconvolve.evaluation.evaluate import _generator_weights, _load_splits
 from deconvolve.training.models import load_model, set_random_seed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from deconvolve.coretypes.events import Populations
+    from deconvolve.coretypes import Populations, RunConfig
 
     from benchmarks._types import KerasModel
 
@@ -183,7 +184,7 @@ def _split(
     return out
 
 
-def _populations(config: dict[str, Any]) -> tuple[Populations, Populations]:
+def _populations(config: RunConfig) -> tuple[Populations, Populations]:
     splits = _load_splits(config)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
@@ -207,10 +208,10 @@ def _parse_args() -> argparse.Namespace:
     return ap.parse_args()
 
 
-def _load_configs(runs: list[Path]) -> list[dict[str, Any]]:
-    configs = [json.loads((r / "config.json").read_text()) for r in runs]
+def _load_configs(runs: list[Path]) -> list[RunConfig]:
+    configs = [load_run_config(r) for r in runs]
     for r, c in zip(runs[1:], configs[1:], strict=False):
-        diff = [k for k in SHARED_KEYS if c.get(k) != configs[0].get(k)]
+        diff = [k for k in SHARED_KEYS if getattr(c, k) != getattr(configs[0], k)]
         if diff:
             raise SystemExit(
                 f"{r} differs from {runs[0]} in {diff}; pass them separately"
@@ -239,13 +240,13 @@ def _reference_rows(
 
 def _run_row(
     run: Path,
-    config: dict[str, Any],
+    config: RunConfig,
     train: Populations,
     test: Populations,
     omega_test: np.ndarray | None,
     args: argparse.Namespace,
 ) -> tuple[str, dict[str, float]]:
-    lam = config.get("lambda_dispersion")
+    lam = config.lambda_dispersion
     print(f"{run.name}: λ={lam} ...", flush=True)
     g = load_model(run / "artifacts" / "generator.keras")
     w_tr = np.asarray(_generator_weights(g, z_gen=train.mc.z), dtype=np.float64)
@@ -270,7 +271,7 @@ def main() -> None:
     set_random_seed(args.seed)
     configs = _load_configs(args.runs)
 
-    print(f"loading {configs[0]['dataset']} data ...", flush=True)
+    print(f"loading {configs[0].dataset} data ...", flush=True)
     train, test = _populations(configs[0])
 
     omega_test = None

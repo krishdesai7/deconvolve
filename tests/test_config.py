@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 import yaml
 from deconvolve.data import (
-    gaussian_config_from_run_config,
     parse_gaussian_config,
     sigma_to_covariance,
 )
@@ -107,7 +106,7 @@ class TestParseGaussianConfig:
     `sigma_*` keys in any of the three accepted forms -- which is what a
     params/*.yaml file holds. `parse_gaussian_config` promotes them to the
     covariance matrices of a `GaussianConfig`; that is its output, not its
-    input, so it never round-trips through `GaussianConfig.model_dump()`.
+    input, so it never round-trips through `GaussianConfig.to_params()`.
     """
 
     def _write_yaml(self, data: dict[str, Any], tmp_path: Path) -> Path:
@@ -166,115 +165,3 @@ class TestParseGaussianConfig:
         path = self._write_yaml(cfg, tmp_path)
         with pytest.raises(ValueError, match="dim"):
             _ = parse_gaussian_config(path)
-
-
-class TestGaussianConfigFromRunConfig:
-    """Reading the `gaussian_params` block back out of a run's config.json.
-
-    Three formats exist in runs/ and two share their key names, so this is the
-    one place that has to get the disambiguation right. A `--load-run` replot
-    and `deconvolve evaluate` both go through here; when they read it independently
-    they drifted, and metrics on every Gaussian run died with KeyError.
-    """
-
-    def test_current_format_uses_covariances_as_written(self) -> None:
-        params = gaussian_config_from_run_config(
-            {
-                "dim": 2,
-                "mu_gen": [0.0, 1.0],
-                "mu_true": [0.2, 0.8],
-                "cov_gen": [[1.0, 0.5], [0.5, 2.25]],
-                "cov_true": [[0.81, -0.5], [-0.5, 1.69]],
-                "cov_detector": [[0.25, 0.0], [0.0, 0.64]],
-            },
-            dim=2,
-        )
-        assert params.dim == 2
-        np.testing.assert_array_almost_equal(params.cov_gen, [[1.0, 0.5], [0.5, 2.25]])
-        np.testing.assert_array_almost_equal(
-            params.cov_detector, [[0.25, 0.0], [0.0, 0.64]]
-        )
-
-    def test_master_era_sigma_keys_holding_a_covariance_pass_through(self) -> None:
-        """master's __main__ stored cov_* under the name sigma_*.
-
-        A full matrix must survive unchanged -- squaring it again would quietly
-        change the dataset every reloaded run regenerates.
-        """
-        params = gaussian_config_from_run_config(
-            {
-                "mu_gen": [0.0, 1.0],
-                "mu_true": [0.2, 0.8],
-                "sigma_gen": [[1.0, 0.5], [0.5, 2.25]],
-                "sigma_true": [[0.81, -0.5], [-0.5, 1.69]],
-                "sigma_detector": [[0.25, 0.0], [0.0, 0.64]],
-            },
-            dim=2,
-        )
-        np.testing.assert_array_almost_equal(params.cov_gen, [[1.0, 0.5], [0.5, 2.25]])
-
-    def test_master_era_1x1_sigma_key_is_still_a_covariance(self) -> None:
-        """The 1D case of the format above, which the size-1 rule nearly broke.
-
-        `sigma_to_covariance` reads `[[0.81]]` as one sigma and squares it. A
-        master-era `sigma_gen` holding a 1x1 *covariance* must not be squared,
-        so the reader keeps the 2-D rule rather than delegating that call.
-        """
-        params = gaussian_config_from_run_config(
-            {
-                "mu_gen": [0.5],
-                "mu_true": [0.0],
-                "sigma_gen": [[0.81]],
-                "sigma_true": [[1.0]],
-                "sigma_detector": [[0.25]],
-            },
-            dim=1,
-        )
-        np.testing.assert_array_almost_equal(params.cov_gen, [[0.81]])
-        np.testing.assert_array_almost_equal(params.cov_detector, [[0.25]])
-
-    def test_ancient_scalar_sigma_is_promoted(self) -> None:
-        """The oldest runs stored a raw sigma, which still needs squaring."""
-        params = gaussian_config_from_run_config(
-            {
-                "mu_gen": [0.5] * 4,
-                "mu_true": [0.0] * 4,
-                "sigma_gen": 0.9,
-                "sigma_true": 1.0,
-                "sigma_detector": 0.5,
-            },
-            dim=4,
-        )
-        np.testing.assert_array_almost_equal(params.cov_gen, 0.81 * np.eye(4))
-        np.testing.assert_array_almost_equal(params.cov_detector, 0.25 * np.eye(4))
-
-    def test_round_trips_through_model_dump(self) -> None:
-        """What `_save_run` writes must be what this reads back."""
-        source = {
-            "dim": 2,
-            "mu_gen": [0.0, 1.0],
-            "mu_true": [0.2, 0.8],
-            "cov_gen": [[1.0, 0.5], [0.5, 2.25]],
-            "cov_true": [[0.81, -0.5], [-0.5, 1.69]],
-            "cov_detector": [[0.25, 0.0], [0.0, 0.64]],
-        }
-        first = gaussian_config_from_run_config(source, dim=2)
-        second = gaussian_config_from_run_config(first.model_dump(), dim=2)
-        for a, b in zip(first, second, strict=True):
-            np.testing.assert_array_almost_equal(np.asarray(a), np.asarray(b))
-
-    def test_missing_covariance_key_is_named(self) -> None:
-        with pytest.raises(ValueError, match="cov_detector"):
-            _ = gaussian_config_from_run_config(
-                {
-                    "mu_gen": [0.0],
-                    "mu_true": [0.5],
-                    "sigma_gen": 1.0,
-                    "sigma_true": 0.9,
-                },
-                dim=1,
-            )
-
-    def test_missing_mu_is_reported_as_missing(self) -> None:
-        with pytest.raises(ValueError, match="missing"):
-            _ = gaussian_config_from_run_config({"sigma_gen": 1.0}, dim=1)

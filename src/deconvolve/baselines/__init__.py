@@ -37,10 +37,9 @@ from .omnifold import evaluate_single as omnifold_evaluate_single
 from .omnifold import unfold as omnifold_unfold
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Final
 
-__all__: Final[Sequence[str]] = (
+__all__: Final = (
     "DEFAULT_BATCH_SIZE",
     "DEFAULT_N_EPOCHS",
     "DEFAULT_N_ITERATIONS",

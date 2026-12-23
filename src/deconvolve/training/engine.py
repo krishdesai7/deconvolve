@@ -171,7 +171,7 @@ class TrainResult(NamedTuple):
     params: EpochParams = EpochParams(
         g_trainable=[], g_non_trainable=[], d_trainable=[], d_non_trainable=[]
     )
-    mmd_test: float = float("nan")
+    mmd_test: float | None = None
     sigmas: tuple[float, ...] = ()
 
 

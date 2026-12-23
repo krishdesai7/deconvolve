@@ -32,14 +32,15 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 import matplotlib as mpl
+import msgspec
 import numpy as np
 from matplotlib.backends.backend_pdf import FigureCanvasPdf
 from matplotlib.figure import Figure
 from rich.console import Console
 from rich.table import Table
 
-from ..coretypes import DatasetName
-from ..data import gaussian_config_from_run_config
+from ..coretypes import DatasetName, GaussianParams
+from ..data import gaussian_config_from_params
 from .design import DesignSpec, base_populations, load_cells
 from .variance import (
     binned_spectra,
@@ -132,7 +133,7 @@ def _evaluation_events(design: Design, /) -> EventArray:
         data_seed=meta["data_seed"],
         variables=tuple(meta["variables"]),
         params=(
-            gaussian_config_from_run_config(params=raw, dim=meta["dim"])
+            gaussian_config_from_params(msgspec.convert(raw, type=GaussianParams))
             if raw is not None
             else None
         ),

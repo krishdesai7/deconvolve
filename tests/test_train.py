@@ -789,6 +789,7 @@ class TestMMDSelection:
         result: TrainResult = train(
             self._splits(), dim=1, n_epochs=5, hidden_units=8, n_layers=1, seed=9
         )
+        assert result.mmd_test is not None
         assert np.isfinite(result.mmd_test)
         assert result.mmd_test != min(result.history["val_mmd"])
 

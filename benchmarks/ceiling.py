@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from itertools import starmap
 from pathlib import (
@@ -13,7 +12,12 @@ import jax.numpy as jnp
 import keras
 import numpy as np
 import typer
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split, artifacts_dir
+from deconvolve.coretypes import (
+    SUBSTRUCTURE_VARIABLES,
+    Split,
+    artifacts_dir,
+    load_run_config,
+)
 from deconvolve.data import load_jet_dataset
 from deconvolve.evaluation.evaluate import _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
@@ -40,13 +44,14 @@ from jax import Array
 
 if TYPE_CHECKING:
     from logging import Logger
-    from typing import Any, Final, Unpack
+    from typing import Final, Unpack
 
     from deconvolve.coretypes import (
         DatasetSplits,
         DeconvolveModel,
         EventArray,
         Populations,
+        RunConfig,
     )
     from deconvolve.training.mmd import MMDCache
     from numpy.typing import NDArray
@@ -300,7 +305,7 @@ def diagnostic_b(
 
 
 def _generator_at(
-    run_dir: Path, config: dict[str, Any], epoch: int | None, /
+    run_dir: Path, config: RunConfig, epoch: int | None, /
 ) -> DeconvolveModel:
     """The run's generator, either as saved or rebuilt at an arbitrary epoch.
 
@@ -315,14 +320,14 @@ def _generator_at(
         typer.echo(
             message=f"{run_dir} predates per-epoch parameter saving, so only its"
             f"{run_dir} predates per-epoch parameter saving, so only its "
-            f"selected epoch ({config['best_epoch']}) can be audited. "
+            f"selected epoch ({config.best_epoch}) can be audited. "
             "Re-run training to get params.npz, or drop --epoch.",
         )
         raise typer.Exit(code=-1)
     g: DeconvolveModel = build_generator(
-        dim=int(config["dim"]),
-        hidden_units=int(config["hidden_units"]),
-        n_layers=int(config["n_layers"]),
+        dim=config.dim,
+        hidden_units=config.hidden_units,
+        n_layers=config.n_layers,
     )
     for var, stacked in zip(
         g.trainable_variables, load_params(run_dir).g_trainable, strict=True
@@ -336,7 +341,7 @@ def _run_weights(
     pop: Populations,
     /,
     *,
-    config: dict[str, Any],
+    config: RunConfig,
     epoch: int | None = None,
 ) -> tuple[EventArray, EventArray, EventArray]:
     """`(x, y, w)` for one split, weighted by a saved run's generator.
@@ -363,7 +368,7 @@ def _run_weights(
 
 def _check_run_matches(
     run_dir: Path, variables: tuple[str, ...], n_samples: int, data_seed: int, /
-) -> dict[str, Any]:
+) -> RunConfig:
     """Refuse to score a generator against a sample it was not trained on.
 
     Column order is the sharp edge here: `variables` indexes columns, so a
@@ -371,13 +376,13 @@ def _check_run_matches(
     consume and report nonsense about. `n_samples` matters too, because
     standardization is fitted on the sample.
     """
-    config: dict[str, Any] = json.loads((run_dir / "config.json").read_text())
+    config: RunConfig = load_run_config(run_dir)
     mismatches: list[str] = [
         f"{key}: run has {have!r}, this sample is {want!r}"
         for key, have, want in (
-            ("variables", tuple(config.get("variables", ())), variables),
-            ("n_samples", config.get("n_samples"), n_samples),
-            ("data_seed", config.get("data_seed"), data_seed),
+            ("variables", config.variable_names, variables),
+            ("n_samples", config.n_samples, n_samples),
+            ("data_seed", config.data_seed, data_seed),
         )
         if have != want
     ]
@@ -409,9 +414,7 @@ def diagnostic_c(
     logger.info(
         "   %s, epoch %s", run_dir, "best (as saved)" if epoch is None else epoch
     )
-    config: dict[str, Any] = _check_run_matches(
-        run_dir, variables, n_samples, data_seed
-    )
+    config: RunConfig = _check_run_matches(run_dir, variables, n_samples, data_seed)
 
     _, _, w_tr = _run_weights(run_dir, train_pop, config=config, epoch=epoch)
     x_va, y_va, w_va = _run_weights(run_dir, val_pop, config=config, epoch=epoch)
@@ -448,7 +451,7 @@ def diagnostic_c(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
         dtype=np.double,
     )
-    best_epoch: int = int(config["best_epoch"]) if epoch is None else epoch
+    best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])
     logger.info(
         "  fresh d, scored as val_d   %.6f  (log2 - BCE = %+.6f)", bce, LOG2 - bce
@@ -483,8 +486,8 @@ def diagnostic_c(
     )
     logger.info(
         "  best_epoch %s, mmd_test %.3e",
-        config.get("best_epoch"),
-        config.get("mmd_test", float("nan")),
+        config.best_epoch,
+        float("nan") if config.mmd_test is None else config.mmd_test,
     )
 
 
@@ -549,7 +552,7 @@ def diagnostic_d(
         ("oracle w*(z)", oracle_w),
     ]
     if run_dir is not None:
-        config: dict[str, Any] = json.loads(s=(run_dir / "config.json").read_text())
+        config: RunConfig = load_run_config(run_dir)
         _, y, w = _run_weights(run_dir, test_pop, config=config)
         rows.append(
             (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=np.single))

@@ -3,15 +3,25 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
+import msgspec
 import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import ibu
-from deconvolve.coretypes import ZXY, DatasetSplits, Events, Populations, artifacts_dir
+from deconvolve.coretypes import (
+    ZXY,
+    DatasetSplits,
+    Events,
+    Populations,
+    RunConfig,
+    artifacts_dir,
+)
 from deconvolve.data import ArrayDataset, DeconvolveDataset
 from deconvolve.evaluation import evaluate
 from deconvolve.instrumentation import timing
 from deconvolve.training.models import build_generator
+
+from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,66 +57,8 @@ def _splits() -> DatasetSplits:
     )
 
 
-def _config(**overrides: object) -> dict[str, object]:
-    config: dict[str, object] = {
-        "dataset": "gaussian",
-        "dim": 2,
-        "n_samples": 100,
-        "batch_size": 16,
-        "data_seed": 7,
-    }
-    config.update(overrides)
-    return config
-
-
-def test_parse_config_builds_gaussian_variable_names() -> None:
-    parsed = shared.parse_run_config(_config())
-
-    assert parsed.dataset == "gaussian"
-    assert parsed.variable_names == ("dim_0", "dim_1")
-    assert parsed.dim == 2
-    assert parsed.data_seed == 7
-
-
-def test_parse_config_requires_a_json_object() -> None:
-    with pytest.raises(ValueError, match="JSON object"):
-        _ = shared.parse_run_config(["not", "a", "mapping"])
-
-
-def test_parse_config_validates_jet_variable_count() -> None:
-    with pytest.raises(ValueError, match=r"variables.*dim"):
-        _ = shared.parse_run_config(_config(dataset="jets", variables=["mass"], dim=2))
-
-
-@pytest.mark.parametrize("key", ["dim", "n_samples", "batch_size"])
-def test_parse_config_requires_positive_integer_fields(key: str) -> None:
-    with pytest.raises(ValueError, match=key):
-        _ = shared.parse_run_config(_config(**{key: 0}))
-
-
-def test_parse_config_reports_missing_required_field() -> None:
-    config = _config()
-    del config["n_samples"]
-
-    with pytest.raises(ValueError, match="n_samples"):
-        _ = shared.parse_run_config(config)
-
-
-def test_parse_config_rejects_non_integer_data_seed() -> None:
-    with pytest.raises(TypeError, match="data_seed"):
-        _ = shared.parse_run_config(_config(data_seed="seven"))
-
-
-def test_parse_config_rejects_unknown_dataset() -> None:
-    with pytest.raises(ValueError, match="Unknown dataset"):
-        _ = shared.parse_run_config(_config(dataset="other"))
-
-
-def test_parse_config_rejects_non_string_jet_variable() -> None:
-    with pytest.raises(ValueError, match=r"variables.*strings"):
-        _ = shared.parse_run_config(
-            _config(dataset="jets", variables=["mass", 4], dim=2)
-        )
+def _config(**overrides: Any) -> RunConfig:
+    return msgspec.convert(run_config_dict(**overrides), type=RunConfig)
 
 
 def test_assign_bins_saturates_underflow_and_overflow() -> None:
@@ -415,7 +367,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
         "_purity_bins",
         lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=np.single),
     )
-    config = shared.parse_run_config(_config(dim=1, gaussian_params={"dim": 1}))
+    config = _config(dim=1)
 
     result = ibu._run_and_evaluate(config, n_iterations=2)
 
@@ -454,7 +406,7 @@ def test_run_and_evaluate_validates_controls_before_loading_data(
         "_load_splits",
         lambda **_kwargs: pytest.fail("loaded data before validating controls"),
     )
-    config = shared.parse_run_config(_config())
+    config = _config()
 
     with pytest.raises(ValueError, match=message):
         _ = ibu._run_and_evaluate(
@@ -528,14 +480,14 @@ def _run_with_ibu(
     monkeypatch.setattr(shared, "_load_splits", lambda *_a, **_k: splits)
 
     run_dir: Path = tmp_path / "run"
-    config: dict[str, Any] = {
-        "dataset": "jets",
-        "dim": dim,
-        "variables": list(variables),
-        "n_samples": 64,
-        "batch_size": 8,
-        "data_seed": 51,
-    }
+    config: dict[str, Any] = run_config_dict(
+        dataset="jets",
+        dim=dim,
+        variables=list(variables),
+        n_samples=64,
+        batch_size=8,
+        data_seed=51,
+    )
     run_dir.mkdir(parents=True, exist_ok=True)
     _ = (run_dir / "config.json").write_text(data=json.dumps(config))
 

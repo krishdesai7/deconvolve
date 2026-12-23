@@ -3,9 +3,8 @@
 This path had two independent breaks that the suite never saw, both found by a
 cluster smoke run rather than by CI:
 
-  - `run()` handed `parse_run_config` the raw text of config.json, but that
-    function validates an already-decoded object, so every reload raised
-    "run config must be a JSON object";
+  - `run()` handed the config parser the raw text of config.json where it wanted
+    a decoded object, so every reload raised;
   - the Gaussian params were then read with the wrong key spelling.
 
 Nothing here trains. The reload path does not call `train` at all, and the
@@ -19,6 +18,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, override
 
+import msgspec
 import numpy as np
 import pytest
 from deconvolve.coretypes import ZXY, DatasetName, Events, Objective, Populations
@@ -26,7 +26,8 @@ from deconvolve.coretypes.events import DatasetSplits
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
 from deconvolve.training.engine import TrainResult, train
 from deconvolve.workflows import train as workflow
-from deconvolve.workflows.train import _compact_variables
+
+from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -134,39 +135,9 @@ def _write_run(
 ) -> Path:
     run_dir = tmp_path / "runs" / "2026-08-06T000000Z"
     run_dir.mkdir(parents=True)
-    config = {
-        "batch_size": 64,
-        "n_samples": 400,
-        "dim": 2,
-        "dataset": "gaussian",
-        "seed": 0,
-        "data_seed": 42,
-        "gaussian_params": gaussian_params,
-        **overrides,
-    }
+    config = run_config_dict(gaussian_params=gaussian_params, **overrides)
     _ = (run_dir / "config.json").write_text(data=json.dumps(obj=config))
     return run_dir
-
-
-def test_config_json_renders_the_variable_list_on_one_line() -> None:
-    """Twelve one-line strings should not cost twelve lines of a config file."""
-    dumped: str = json.dumps(
-        {"dim": 12, "variables": ["m", "M", "w"], "seed": 3}, indent=2
-    )
-
-    compacted: str = _compact_variables(dumped)
-
-    assert '"variables": ["m", "M", "w"]' in compacted
-    assert json.loads(compacted) == json.loads(dumped)
-
-
-def test_compacting_leaves_a_config_without_variables_alone() -> None:
-    """The Gaussian path records `gaussian_params` and no `variables` key."""
-    dumped: str = json.dumps(
-        {"dim": 2, "gaussian_params": {"mu_gen": [0, 0]}}, indent=2
-    )
-
-    assert _compact_variables(dumped) == dumped
 
 
 @pytest.mark.writes_default_cache
@@ -177,35 +148,14 @@ def test_load_run_reads_a_config_written_by_save_run(
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(tmp_path, gaussian_params=params.model_dump())
-
-    _reload(run_dir)
-
-    assert len(stub_heavy.plots) == 3
-    assert stub_heavy.evaluated == (run_dir, False)
-
-
-@pytest.mark.writes_default_cache
-def test_load_run_reads_master_era_sigma_keys(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_heavy: Recorded
-) -> None:
-    """Runs written before the type refactor stored covariances as sigma_*."""
-    monkeypatch.chdir(tmp_path)
     run_dir: Path = _write_run(
-        tmp_path,
-        gaussian_params={
-            "dim": 2,
-            "mu_gen": [0.0, 1.0],
-            "mu_true": [0.2, 0.8],
-            "sigma_gen": [[1.0, -0.9], [-0.9, 2.25]],
-            "sigma_true": [[0.81, -0.702], [-0.702, 1.69]],
-            "sigma_detector": [[0.25, 0.0], [0.0, 0.64]],
-        },
+        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
     )
 
     _reload(run_dir)
 
     assert len(stub_heavy.plots) == 3
+    assert stub_heavy.evaluated == (run_dir, False)
 
 
 @pytest.mark.writes_default_cache
@@ -223,7 +173,7 @@ def test_load_run_forwards_recorded_seed_and_size(
     params = parse_gaussian_config(tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=params.model_dump(),
+        gaussian_params=msgspec.to_builtins(params.to_params()),
         data_seed=7,
         n_samples=600,
     )
@@ -645,33 +595,19 @@ def test_reload_sources_best_epoch_from_recorded_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """R15: on `--load-run` there is no `TrainResult`, so `best_epoch` comes
-    from `config.json` (`RunConfig.source`), not from a training result.
+    from `config.json` (`RunConfig.best_epoch`), not from a training result.
     """
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=params.model_dump(),
+        gaussian_params=msgspec.to_builtins(params.to_params()),
         best_epoch=7,
     )
 
     seen: dict[str, int] = _stub_best_epoch_reload(tmp_path, monkeypatch, run_dir)
 
     assert seen["best_epoch"] == 7
-
-
-@pytest.mark.writes_default_cache
-def test_reload_defaults_best_epoch_for_a_legacy_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A config.json written before this branch has no `best_epoch` key."""
-    _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(tmp_path, gaussian_params=params.model_dump())
-
-    seen: dict[str, int] = _stub_best_epoch_reload(tmp_path, monkeypatch, run_dir)
-
-    assert seen["best_epoch"] == -1
 
 
 class TestNewRunDir:
@@ -770,7 +706,9 @@ def test_timing_writes_a_phase_breakdown_into_the_run_dir(
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(tmp_path, gaussian_params=params.model_dump())
+    run_dir: Path = _write_run(
+        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
+    )
 
     timing.enable(True)
     try:
@@ -802,7 +740,9 @@ def test_no_timings_file_when_timing_is_off(
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(tmp_path, gaussian_params=params.model_dump())
+    run_dir: Path = _write_run(
+        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
+    )
 
     was_enabled: bool = timing.is_enabled()
     timing.enable(False)

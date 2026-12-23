@@ -56,6 +56,7 @@ import json
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
+import msgspec
 import numpy as np
 
 from ..coretypes import (
@@ -367,7 +368,9 @@ def run_cell(
                     "dim": dim,
                     "dataset": dataset.value,
                     "variables": list(variables),
-                    "gaussian_params": params.model_dump() if params else None,
+                    "gaussian_params": (
+                        msgspec.to_builtins(params.to_params()) if params else None
+                    ),
                     "hidden_units": hidden_units,
                     "n_layers": n_layers,
                     "n_epochs": n_epochs,
@@ -385,7 +388,7 @@ def run_cell(
         index,
         b,
         s,
-        result.mmd_test,
+        float("nan") if result.mmd_test is None else result.mmd_test,
         out,
     )
     return out

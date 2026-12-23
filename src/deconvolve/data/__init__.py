@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from . import config, datasets, device, download, jets
 from .config import (
-    gaussian_config_from_run_config,
+    gaussian_config_from_params,
     parse_gaussian_config,
     sigma_to_covariance,
 )
@@ -50,7 +50,7 @@ __all__: Final[Sequence[str]] = (
     "download",
     "download_jet_data",
     "gather",
-    "gaussian_config_from_run_config",
+    "gaussian_config_from_params",
     "grouping",
     "jets",
     "load_jet_dataset",

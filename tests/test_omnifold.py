@@ -26,6 +26,8 @@ from deconvolve.coretypes import ZXY, DatasetSplits, Events
 from deconvolve.data import ArrayDataset
 from deconvolve.instrumentation import timing
 
+from tests._run_config import run_config_dict
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -277,15 +279,7 @@ class TestEvaluateSingle:
         dim: int = 2
         n: int = 8
         _ = (run_dir / "config.json").write_text(
-            json.dumps(
-                {
-                    "dataset": "gaussian",
-                    "dim": dim,
-                    "n_samples": n,
-                    "batch_size": 8,
-                    "data_seed": 42,
-                }
-            )
+            json.dumps(run_config_dict(dim=dim, n_samples=n, batch_size=8))
         )
 
         monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
