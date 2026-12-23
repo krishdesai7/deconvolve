@@ -265,9 +265,9 @@ def _write_run_dir(
     _ = save_params(run_dir, params)
     np.savez(
         file=artifacts / "history.npz",
-        # See deconvolve.baselines.ibu: unpacking a str-keyed dict into savez means a
-        # key could in principle be "allow_pickle", which is declared bool.
-        **{k: np.array(object=v) for k, v in history.items()},  # pyrefly: ignore[bad-argument-type]  # ty:ignore[invalid-argument-type]
+        # Explicit for the reason given in `deconvolve.baselines.ibu`.
+        allow_pickle=False,
+        **{k: np.array(object=v) for k, v in history.items()},
     )
 
     # Every knob that distinguishes one run from another goes in here. A sweep

@@ -252,9 +252,9 @@ def test_shards_padded_to_different_widths_still_concatenate(
         for i, (gen_w, sim_w) in enumerate(iterable=widths):
             np.savez(
                 tmp_path / f"{generator}_Zjet_pTZ-200GeV_{i}.npz",
-                # str-keyed dict unpacked into savez: a key could shadow
-                # `allow_pickle`, but these are all f"{ptype}_{name}".
-                **_shard(rows, gen_width=gen_w, sim_width=sim_w, seed=i),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+                # Explicit for the reason given in `deconvolve.baselines.ibu`.
+                allow_pickle=False,
+                **_shard(rows, gen_width=gen_w, sim_width=sim_w, seed=i),
             )
     monkeypatch.setattr(download, "N_FILES", n_files)
     download.download_jet_data(cache_dir=tmp_path)

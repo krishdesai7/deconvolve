@@ -69,9 +69,9 @@ def _savez_atomic(path: Path, /, **arrays: NDArray[Any]) -> None:
     """
     tmp: Path = path.with_name(name=f"{path.name}.{uuid.uuid4().hex}.tmp.npz")
     try:
-        #  Checkers read `**arrays` as a candidate for savez's
-        # `allow_pickle: bool` keyword; every value here is an array.
-        np.savez(file=tmp, **arrays)  # ty: ignore[invalid-argument-type]
+        # `allow_pickle` is explicit for the reason given in
+        # `deconvolve.baselines.ibu`.
+        np.savez(file=tmp, allow_pickle=False, **arrays)
         _ = tmp.replace(target=path)
     finally:
         tmp.unlink(missing_ok=True)

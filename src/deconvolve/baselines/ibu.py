@@ -571,9 +571,14 @@ def evaluate_single(
     weights_path: Path = artifacts_dir(run_dir) / "ibu_weights.npz"
     np.savez(
         file=weights_path,
+        # Passed explicitly wherever a dict is unpacked into savez: otherwise the
+        # checkers match the dict's arrays against this bool. It also makes an
+        # object array an error instead of a silent pickle. Needs NumPy 2.2; older
+        # versions would save it as an array named "allow_pickle".
+        allow_pickle=False,
         **{
             f"weights_{i}": weights for i, weights in enumerate(iterable=result.weights)
-        },  # ty: ignore[invalid-argument-type]
+        },
     )
     logger.info(
         "%s: saved IBU metrics to %s and weights to %s",

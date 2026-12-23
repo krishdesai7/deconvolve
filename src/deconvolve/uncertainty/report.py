@@ -296,9 +296,8 @@ def collect(
             f"{name}_corr_data": correlations[name],
         }
 
-    # See deconvolve.baselines.ibu: unpacking a str-keyed dict into savez means a key
-    # could in principle be "allow_pickle", which is declared bool.
-    np.savez(file=design_dir / "variance.npz", **saved)  # pyrefly: ignore[bad-argument-type]  # ty:ignore[invalid-argument-type]
+    # `allow_pickle` is explicit for the reason given in `deconvolve.baselines.ibu`.
+    np.savez(file=design_dir / "variance.npz", allow_pickle=False, **saved)
     _ = (design_dir / "variance.json").write_text(
         data=json.dumps(
             obj={
