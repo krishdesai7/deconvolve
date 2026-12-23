@@ -254,6 +254,10 @@
     rules.import-not-found = "ignore"
 
 
+  [tool.ty.analysis]
+    return-type-inference = "always"
+
+
 [tool.uv]
   required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -263,6 +267,12 @@
   required-version      = ">=0.12.3"
   preview-features      = true
   cache-keys            = [{ file = "pyproject.toml" }]
+
+
+  [tool.uv.audit]
+    # Pillow ImageMath integer overflow (DoS only). Affects every release before 13.1.0, so pinning lower does not help. Nothing here uses ImageMath. Remove once Pillow >=13.1.0 is locked.
+    ignore-until-fixed = ["CVE-2026-137940"]
+    malware-check      = true
 
 
   [tool.uv.build-backend]
