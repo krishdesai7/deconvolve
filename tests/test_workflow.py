@@ -65,23 +65,21 @@ def stub_heavy(monkeypatch: pytest.MonkeyPatch) -> Recorded:
 
     def fake_load_artifacts(
         run_dir: Path,
-    ) -> Callable[
-        [NDArray[np.double]], tuple[NDArray[np.double], dict[str, list[float]]]
+    ) -> tuple[
+        Callable[[NDArray[np.double]], NDArray[np.double]], dict[str, list[float]]
     ]:
         del run_dir
-        return lambda z: np.ones(shape=(len(z), 1)), {"train_d": [0.7]}  # ty: ignore[invalid-explicit-return]
+        return lambda z: np.ones(shape=(len(z), 1)), {"train_d": [0.7]}
 
-    def fake_plot(
-        *args: tuple[Any, ...], save_path: Path | None = None, **kwargs: dict[str, Any]
-    ) -> None:
+    def fake_plot(*args: Any, save_path: Path | None = None, **kwargs: Any) -> None:
         del args, kwargs
         recorded.plots.append(save_path)
 
     def fake_plot_levels(
-        *args: tuple[Any, ...],
+        *args: Any,
         detector_path: Path,
         particle_path: Path,
-        **kwargs: dict[str, Any],
+        **kwargs: Any,
     ) -> None:
         del args, kwargs
         recorded.plots.extend((detector_path, particle_path))
@@ -130,7 +128,7 @@ def _reload(run_dir: Path) -> None:
 
 
 def _write_run(
-    tmp_path: Path, gaussian_params: dict[str, Any], **overrides: dict[str, Any]
+    tmp_path: Path, gaussian_params: dict[str, Any], **overrides: Any
 ) -> Path:
     run_dir = tmp_path / "runs" / "2026-08-06T000000Z"
     run_dir.mkdir(parents=True)
@@ -224,17 +222,17 @@ def test_load_run_forwards_recorded_seed_and_size(
     run_dir: Path = _write_run(
         tmp_path,
         gaussian_params=params.model_dump(),
-        data_seed=7,  # ty: ignore[invalid-argument-type] -- kwargs
-        n_samples=600,  # ty: ignore[invalid-argument-type]
+        data_seed=7,
+        n_samples=600,
     )
 
     seen: dict[str, object] = {}
     real: type[DeconvolveDataset] = workflow.DeconvolveDataset
 
     class Recording(real):
-        def __init__(self, *args: tuple[Any, ...], **kwargs: dict[str, Any]) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             seen["seed"] = kwargs.get("seed")
-            super().__init__(*args, **kwargs)  # ty: ignore[invalid-argument-type] -- *args
+            super().__init__(*args, **kwargs)
 
         @override
         def generate_gaussian_dataset(self, *args, **kwargs) -> DatasetSplits:  # pyrefly: ignore[implicit-any-parameter] -- args, kwargs
@@ -644,7 +642,7 @@ def test_reload_sources_best_epoch_from_recorded_config(
     run_dir: Path = _write_run(
         tmp_path,
         gaussian_params=params.model_dump(),
-        best_epoch=7,  # ty: ignore[invalid-argument-type] -- kwargs
+        best_epoch=7,
     )
 
     seen: dict[str, int] = _stub_best_epoch_reload(tmp_path, monkeypatch, run_dir)

@@ -762,7 +762,7 @@ class TestRunCell:
             _units: int,
             _layers: int,
             seed: int,
-            **kwargs: dict[str, Any],
+            **kwargs: Any,
         ) -> TrainResult:
             seen.append(
                 {

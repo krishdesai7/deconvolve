@@ -231,7 +231,7 @@ def diagnostic_a(
     train_pop: Populations,
     val_pop: Populations,
     /,
-    **kwargs: dict[str, Any],
+    **kwargs: Any,
 ) -> Fit:
     """How much detector-level signal is there for `d` to find?
 
@@ -247,7 +247,7 @@ def diagnostic_a(
         val_pop.data,
         val_pop.mc.x,
         label="d*(x): x_data vs x_sim",
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
 
 
@@ -257,7 +257,7 @@ def diagnostic_b(
     test_pop: Populations,
     variables: tuple[str, ...],
     /,
-    **kwargs: dict[str, Any],
+    **kwargs: Any,
 ) -> EventArray:
     """Does the weight function that fixes particle level also fix detector level?"""
     logger.info(msg="")
@@ -273,7 +273,7 @@ def diagnostic_b(
         val_pop.require_truth(),
         val_pop.mc.z,
         label="w*(z): z_true vs z_gen",
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
     w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(dtype=np.single)
     _weight_stats(w)
@@ -387,7 +387,7 @@ def diagnostic_c(
     /,
     *,
     epoch: int | None = None,
-    **kwargs: dict[str, Any],
+    **kwargs: Any,
 ) -> None:
     """Did `g` really match detector level, or was deconvolve's `d` just too weak?"""
     logger.info(msg="")
@@ -414,7 +414,7 @@ def diagnostic_c(
         label="fresh d(x): x_data vs w*x_sim",
         train_w=w_tr,
         val_w=w_va,
-        **kwargs,  # ty: ignore[invalid-argument-type]
+        **kwargs,
     )
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
