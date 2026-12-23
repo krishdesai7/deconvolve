@@ -6,7 +6,7 @@ default:
     @printf '  %-26s %s\n' '      validate'     '# Run all local, read-only validation.'
     @printf '  %-26s %s\n' '        format *args' '# Check formatting without modifying files.'
     @printf '  %-26s %s\n' '        lint'        '# Run Ruff lint checks.'
-    @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly type checks.'
+    @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly and ty type checks.'
     @printf '  %-26s %s\n' '        complexity'   '# Run complexity checks.'
     @printf '  %-26s %s\n' '        test *args'  '# Run tests, optionally forwarding arguments to pytest.'
     @printf '  %-26s %s\n' '      audit'        '# Audit locked dependencies for known vulnerabilities.'
@@ -21,16 +21,16 @@ default:
 
 # Check formatting without modifying files.
 format *args:
-    uv format --check {{ args }}
+    uv run --locked ruff format --check {{ args }}
 
 # Run Ruff lint checks.
 lint:
     uv run --locked ruff check
 
-# Run Pyrefly type checks.
+# Run Pyrefly and ty type checks.
 typecheck:
     uv run --locked pyrefly check --min-severity info --remove-unused-ignores=all
-    uv check --locked
+    uv run --locked ty check
 
 # Run complexity checks.
 complexity:
@@ -87,19 +87,19 @@ doc-stop:
 lint-fix:
     uv sync
     uv run ruff check --fix
-    uv format
+    uv run ruff format
 
 # Apply unsafe lint fixes, then format.
 lint-fix-unsafe:
     uv sync
     uv run ruff check --fix --unsafe-fixes
-    uv format
+    uv run ruff format
 
 # Infer annotations and imports, then apply safe fixes.
 infer:
     uv sync
     uv run pyrefly infer --return-types --parameter-types --imports --containers
-    uv check --fix
+    uv run ty check --fix
     just lint-fix
 
 # Upgrade all locked dependencies and synchronise the environment.

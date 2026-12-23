@@ -27,9 +27,9 @@ just ci
 
 Individual checks:
 
-- **Format check**: `just format` (`uv format --check`)
+- **Format check**: `just format` (`uv run --locked ruff format --check`)
 - **Lint check**: `just lint` (`uv run --locked ruff check`)
-- **Type check**: `just typecheck` (`uv run --locked pyrefly check`)
+- **Type check**: `just typecheck` (`uv run --locked pyrefly check` and `uv run --locked ty check`)
 - **Complexity check**: `just complexity` (`uv run --locked complexipy --suggest-refactors`)
 - **Unit tests**: `just test` or `just test-fast`
 

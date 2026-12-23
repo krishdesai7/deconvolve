@@ -426,7 +426,7 @@ GitHub Actions runs the same suite on push.
 
 - [`uv`](https://docs.astral.sh/uv/) is used to manage dependencies and run the recipes.
 - [`ruff`](https://docs.astral.sh/ruff/) is used for linting and formatting.
-- [`pyrefly`](https://pyrefly.org/) at `--min-severity info` plus `uv check --locked` for type checking.
+- [`pyrefly`](https://pyrefly.org/) at `--min-severity info` plus `uv run --locked ty check` for type checking.
 - [`complexipy`](https://github.com/rohaquinlop/complexipy) enforces a maximum cognitive complexity of 10.
 
 ## Dependencies

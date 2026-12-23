@@ -343,7 +343,7 @@ def evaluate_single(
     timing.report()
     timing.write(
         run_dir,
-        pass_name="omnifold",  # ruff: ignore[hardcoded-password-func-arg]
+        pass_name="omnifold",  # ruff: ignore[hardcoded-password-argument]
         filename="timings_omnifold.json",
     )
     return metrics
