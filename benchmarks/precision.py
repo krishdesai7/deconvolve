@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
     from deconvolve.coretypes import DatasetSplits, DeconvolveModel, EventArray
     from deconvolve.training.engine import TrainResult
+    from jax import Array as JaxArray
     from numpy.typing import NDArray
 
     class ModelBuilder(Protocol):
@@ -41,10 +42,13 @@ if DTYPE not in {"float32", "float64"}:
     raise SystemExit(f"usage: precision.py <float32|float64> <seed>; got {DTYPE!r}")
 SEED: Final[int] = int(sys.argv[2])
 
-# Both must be set before keras or jax load anywhere. This is the whole reason
+# All three must be set before keras or jax load anywhere. This is the whole reason
 # the dtype is a process argument rather than a function parameter.
 os.environ["KERAS_BACKEND"] = "jax"
 os.environ["JAX_ENABLE_X64"] = str(object=int(DTYPE == "float64"))
+# Keras caps every op's result at 32 bits by default, whatever JAX allows, so
+# float64 weights alone would still give float32 network outputs.
+os.environ["KERAS_X64_MODE"] = "explicit_x64" if DTYPE == "float64" else "off"
 
 import deconvolve  # ruff: ignore[unused-import] -- import order is load-bearing; see above
 import deconvolve.training.engine as engine_module
@@ -54,6 +58,7 @@ from deconvolve.coretypes import (
     Populations,
 )
 from deconvolve.data import DeconvolveDataset
+from deconvolve.data.device import TrainSplit
 from scipy.stats import (
     wasserstein_distance,
 )
@@ -84,8 +89,41 @@ def _builders_at(dtype: str) -> tuple[ModelBuilder, DiscriminatorBuilder]:
     )
 
 
+def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
+    """Move the package's event dtype pin to `scalar`, for this process only.
+
+    `EVENT_DTYPE` is imported by name, so every loaded module holds its own
+    copy and all of them have to move. Missing `data.device` would be silent:
+    it casts to the pin on the way to the accelerator, so the float64 arm would
+    train on float32 events.
+    """
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] == "deconvolve" and hasattr(module, "EVENT_DTYPE"):
+            vars(module)["EVENT_DTYPE"] = scalar
+
+
+def _check_precision(
+    splits: DatasetSplits,
+    generator: ModelBuilder,
+    scalar: type[np.double | np.single],
+    /,
+) -> None:
+    """Refuse to report a precision that training would not run at."""
+    split: TrainSplit = TrainSplit.from_zxy(splits.train.as_arrays())
+    arrays: dict[str, JaxArray] = {
+        "z": split.z,
+        "x": split.x,
+        "y": split.y,
+        "g(z)": generator(dim=DIM)(split.z[:1]),
+    }
+    for name, array in arrays.items():
+        if array.dtype != scalar:
+            raise RuntimeError(f"{name} is {array.dtype} in training, not {DTYPE}")
+
+
 def main() -> None:
     scalar: type[np.double | np.single] = np.double if DTYPE == "float64" else np.single
+    _pin_events_to(scalar)
     generator, discriminator = _builders_at(DTYPE)
     # Rebinding the module's builders to the same factories recompiled at
     # another dtype -- the measurement. Left unannotated: pyrefly rejects an
@@ -100,11 +138,9 @@ def main() -> None:
     z_gen: NDArray[scalar] = rng.normal(loc=0.5, size=(N_SAMPLES, DIM)).astype(
         dtype=scalar
     )
-    # `Populations` is pinned to the package dtype, so the arrays are cast on
-    # the way in rather than through a container-level `astype`.
     # This benchmark deliberately runs the pipeline at float64 as well, so the
-    # arrays here can be wider than `EventArray`'s pinned float32. The cast is
-    # the measurement, not a mistake.
+    # arrays here can be wider than `EventArray`, which stays float32 for the
+    # type checkers. The casts are the measurement, not a mistake.
     pops = Populations(
         mc=Events(
             z=cast("EventArray", z_gen),
@@ -123,6 +159,7 @@ def main() -> None:
     splits: DatasetSplits = DeconvolveDataset(batch_size=1024, seed=0).splits_from_data(
         data=pops.interleave()
     )
+    _check_precision(splits, generator, scalar)
     result: TrainResult = engine_module.train(
         splits,
         dim=DIM,
