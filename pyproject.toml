@@ -266,7 +266,7 @@
   # Floor dates from when type checking went through `uv check`, which first worked here in 0.12.3. ty and ruff are now run directly as locked dev dependencies, so a lower floor may also work; it has not been tested.
   required-version      = ">=0.12.3"
   preview-features      = true
-  # Recorded in uv.lock, so it has to live here: set only in a user-level uv.toml, the lockfile looks stale to CI under `--locked`.
+  # Safeguard against malicious updates to the project's dependencies.
   exclude-newer         = "7 days"
   cache-keys            = [{ file = "pyproject.toml" }]
 
