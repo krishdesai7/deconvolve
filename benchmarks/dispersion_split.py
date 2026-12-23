@@ -35,7 +35,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
@@ -49,6 +49,8 @@ if TYPE_CHECKING:
 
     from deconvolve.coretypes.events import Populations
 
+    from benchmarks._types import KerasModel
+
 SHARED_KEYS = (
     "dataset",
     "n_samples",
@@ -59,24 +61,24 @@ SHARED_KEYS = (
 )
 
 
-def _mlp(dim: int, out_activation: str, width: int, depth: int) -> keras.Model:
+def _mlp(dim: int, out_activation: str, width: int, depth: int) -> KerasModel:
     inputs: keras.KerasTensor = keras.Input(shape=(dim,))  # pyrefly: ignore[unknown-attribute-access]
     h: keras.KerasTensor = inputs
     for _ in range(depth):
         h = keras.layers.Dense(width, activation="relu")(h)
     out: keras.KerasTensor = keras.layers.Dense(1, activation=out_activation)(h)
-    return keras.Model(inputs, out)
+    return cast("KerasModel", keras.Model(inputs, out))
 
 
 def _fit(
-    model: keras.Model,
+    model: KerasModel,
     x: np.ndarray,
     t: np.ndarray,
     loss: str,
     args: argparse.Namespace,
-) -> keras.Model:
+) -> KerasModel:
     model.compile(optimizer=keras.optimizers.Adam(args.lr), loss=loss)
-    model.fit(
+    _ = model.fit(
         x,
         t,
         batch_size=args.batch_size,
@@ -92,7 +94,7 @@ def _fit(
     return model
 
 
-def _predict(model: keras.Model, x: np.ndarray, batch_size: int) -> np.ndarray:
+def _predict(model: KerasModel, x: np.ndarray, batch_size: int) -> np.ndarray:
     return np.asarray(
         model.predict(x, batch_size=batch_size, verbose=0), dtype=np.float64
     ).ravel()
@@ -121,7 +123,7 @@ def _ratio(
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
     model = _mlp(x.shape[1], "sigmoid", args.width, args.depth)
     model.compile(optimizer=keras.optimizers.Adam(args.lr), loss="binary_crossentropy")
-    model.fit(
+    _ = model.fit(
         x,
         y,
         sample_weight=sw.astype(np.float32),

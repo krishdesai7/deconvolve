@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
-os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
+_ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
 
 
 def _as_2d(array: ArrayLike) -> NDArray[np.single]:
@@ -94,13 +94,13 @@ def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
     step2: list[float] = []
 
     for name, into in (("RunStep1", step1), ("RunStep2", step2)):
-        original: Callable | None = getattr(unfold, name, None)
+        original: Callable[[int], object] | None = getattr(unfold, name, None)
         if not callable(original):
             continue
 
         def timed(
             iteration: int,
-            _original: Callable = original,
+            _original: Callable[[int], object] = original,
             _into: list[float] = into,
         ) -> object:
             started: float = time.perf_counter()
@@ -121,9 +121,9 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
 
     # MultiFold saves and reloads its own checkpoints between iterations, and the
     # loss it compiled with is not in Keras's default custom-object scope.
-    keras.saving.get_custom_objects()["weighted_binary_crossentropy"] = (
-        weighted_binary_crossentropy
-    )
+    keras.saving.get_custom_objects()[  # pyrefly: ignore[unknown-attribute-access]
+        "weighted_binary_crossentropy"
+    ] = weighted_binary_crossentropy
 
     started: float = time.perf_counter()
     x_data: NDArray[np.single] = _as_2d(array=payload["x_data"])

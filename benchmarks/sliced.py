@@ -45,8 +45,6 @@ uv run benchmarks/sliced.py --run-dir runs/… --subsample 50000
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- run config is JSON (dict[str, Any]); numpy stubs return Any for elementwise ops
 from __future__ import annotations
 
 import os
@@ -60,7 +58,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins the backend and the dtype
-import keras
 import numpy as np
 from deconvolve.coretypes import Split, artifacts_dir
 from deconvolve.data import DeconvolveDataset, load_jet_dataset
@@ -75,6 +72,8 @@ if TYPE_CHECKING:
 
     from deconvolve.coretypes import DatasetSplits, Populations
     from numpy.typing import NDArray
+
+    from benchmarks._types import KerasModel
 
 logger: logging.Logger = logging.getLogger("deconvolve.sliced")
 
@@ -326,8 +325,8 @@ def main() -> None:
     splits, variables = _load_splits(config)
     pop: Populations = splits.select(Split.TEST).partition()
     # The `training=` keyword is `keras.Model`'s, not `DeconvolveModel`'s.
-    generator: keras.Model = cast(
-        typ=keras.Model, val=load_model(artifacts_dir(run_dir) / "generator.keras")
+    generator: KerasModel = cast(
+        typ="KerasModel", val=load_model(artifacts_dir(run_dir) / "generator.keras")
     )
 
     rng: np.random.Generator = np.random.default_rng(args.seed)

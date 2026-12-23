@@ -60,8 +60,6 @@ uv run benchmarks/tilt.py --dataset jets --degree 2 --n-samples 1000000
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- argparse Namespace and numpy elementwise ops are Any under the stubs
 from __future__ import annotations
 
 import argparse

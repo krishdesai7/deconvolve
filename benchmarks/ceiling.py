@@ -6,7 +6,7 @@ from itertools import starmap
 from pathlib import (
     Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
 )
-from typing import TYPE_CHECKING, Annotated, NamedTuple, TypedDict, Unpack, cast
+from typing import TYPE_CHECKING, Annotated, NamedTuple, cast
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before keras loads
 import jax.numpy as jnp
@@ -40,7 +40,7 @@ from jax import Array
 
 if TYPE_CHECKING:
     from logging import Logger
-    from typing import Any, Final
+    from typing import Any, Final, Unpack
 
     from deconvolve.coretypes import (
         DatasetSplits,
@@ -50,6 +50,22 @@ if TYPE_CHECKING:
     )
     from deconvolve.training.mmd import MMDCache
     from numpy.typing import NDArray
+    from typing_extensions import TypedDict
+
+    from benchmarks._types import KerasModel
+
+    # `closed` (PEP 728) because these are splatted into `_fit_classifier`: an
+    # open TypedDict may carry extra keys, and `train_w` is one it would accept.
+    class FitKwargs(TypedDict, closed=True):
+        """The classifier settings every diagnostic forwards to `_fit_classifier`."""
+
+        hidden_units: int
+        n_layers: int
+        epochs: int
+        batch_size: int
+        lr: float
+        patience: int
+
 
 LOG2: Final[np.double] = np.log(2.0)
 
@@ -60,20 +76,9 @@ logger: Logger = logging.getLogger(name="deconvolve.ceiling")
 
 
 class Fit(NamedTuple):
-    model: keras.Model
+    model: KerasModel
     val_bce: float
     epochs_run: int
-
-
-class FitKwargs(TypedDict):
-    """The classifier settings every diagnostic forwards to `_fit_classifier`."""
-
-    hidden_units: int
-    n_layers: int
-    epochs: int
-    batch_size: int
-    lr: float
-    patience: int
 
 
 def _labelled(
@@ -121,15 +126,12 @@ def _fit_classifier(
     # `deconvolve.training.engine.weighted_bce` does. The two are the same
     # quantity, so a sample-weighted fit here early-stops on the same number C
     # then scores.
-    fit_w: dict[str, NDArray[np.single]] | None = (
-        None if train_w is None else {"sample_weight": train_w}
-    )
     val_data: tuple[NDArray[np.single], ...] = (
         (x_val, y_val) if val_w is None else (x_val, y_val, val_w)
     )
 
-    model: keras.Model = cast(
-        typ=keras.Model,
+    model: KerasModel = cast(
+        typ="KerasModel",
         val=build_discriminator(
             dim=x_train.shape[1], hidden_units=hidden_units, n_layers=n_layers
         ),
@@ -145,7 +147,7 @@ def _fit_classifier(
         batch_size=batch_size,
         shuffle=True,
         verbose=0,
-        **(fit_w or {}),
+        sample_weight=train_w,
         callbacks=[
             keras.callbacks.EarlyStopping(
                 monitor="val_loss",
@@ -167,7 +169,7 @@ def _fit_classifier(
     return fit
 
 
-def _likelihood_ratio(model: keras.Model, z: EventArray, /) -> NDArray[np.double]:
+def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]:
     """`p / (1 - p)` from a calibrated classifier, normalized to preserve count.
 
     The normalization matches `train.normalize_weights` so the weights entering
@@ -343,7 +345,7 @@ def _run_weights(
     weights come back through `deconvolve.training.engine.normalize_weights` -- the same
     normalization the training loop applies, rather than a re-derivation of it.
     """
-    g: keras.Model = cast(typ=keras.Model, val=_generator_at(run_dir, config, epoch))
+    g: KerasModel = cast(typ="KerasModel", val=_generator_at(run_dir, config, epoch))
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()

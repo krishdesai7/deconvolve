@@ -38,8 +38,6 @@ uv run benchmarks/averaging.py --run-dir runs/2026-08-29T213609Z --floor 1e-3
 ```
 """
 
-# pyrefly: ignore-errors[unknown-argument-type]
-# -- run config is JSON (dict[str, Any]); numpy stubs return Any for elementwise ops
 from __future__ import annotations
 
 import os

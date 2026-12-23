@@ -865,7 +865,13 @@ def _run(
     """Drive the epoch loop, either inside XLA or from Python."""
     steps: Int[Array, " epochs"] = jnp.arange(start=n_epochs, dtype=jnp.int32)
     if fused:
-        run: JitWrapped = jax.jit(lambda c, xs: lax.scan(epoch, c, xs))  # pyrefly: ignore[unknown-argument-type]
+
+        def scan_epochs(
+            c: RunCarry, xs: Array
+        ) -> tuple[RunCarry, tuple[Array, EpochParams]]:
+            return lax.scan(epoch, c, xs)
+
+        run: JitWrapped = jax.jit(scan_epochs)
         if is_enabled():
             # Ahead-of-time, so the timer can see where compile ends and
             # execution begins. `lower().compile()` then calling the compiled
@@ -876,9 +882,11 @@ def _run(
             with phase("compile") as timer:
                 compiled: Compiled = timer.block(run.lower(carry, steps).compile())
             with phase("epochs") as timer:
-                carry, (rows, params) = cast(
-                    typ="tuple[RunCarry, tuple[Array, EpochParams]]",
-                    val=timer.block(compiled(carry, steps)),  # pyrefly: ignore[unknown-argument-type]
+                carry, (rows, params) = timer.block(
+                    cast(
+                        typ="tuple[RunCarry, tuple[Array, EpochParams]]",
+                        val=compiled(carry, steps),
+                    )
                 )
             return carry, rows, params
         carry, (rows, params) = cast(
@@ -893,9 +901,13 @@ def _run(
         carry, (row, params) = step(carry, steps[i])
         rows_out.append(row)
         params_out.append(params)
+
+    def stack(*leaves: Array) -> Array:
+        return jnp.stack(arrays=leaves)
+
     stacked: EpochParams = cast(
         typ="EpochParams",
-        val=jax.tree.map(lambda *leaves: jnp.stack(arrays=leaves), *params_out),
+        val=jax.tree.map(stack, *params_out),
     )
     return carry, jnp.stack(arrays=rows_out), stacked
 

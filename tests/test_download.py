@@ -1,4 +1,3 @@
-# pyrefly: ignore-errors[unknown-argument-type]
 # -- numpy stubs return Any for elementwise operations on arrays
 from __future__ import annotations
 
@@ -40,8 +39,10 @@ def _raw(n: int = 64, dtype: type[np.floating] = np.double) -> dict[str, NDArray
     particles: NDArray[np.double] = np.zeros(shape=(n, MAX_CONSTITUENTS, 4))
     lengths: NDArray[np.long] = rng.integers(low=1, high=MAX_CONSTITUENTS + 1, size=n)
     for row, length in enumerate(iterable=lengths):
-        particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=length)
-        particles[row, :length, 3] = rng.integers(low=0, high=16, size=length) / 10.0
+        particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=int(length))
+        particles[row, :length, 3] = (
+            rng.integers(low=0, high=16, size=int(length)) / 10.0
+        )
     particles[6] = 0.0
     return {
         "gen_widths": widths.astype(dtype),
@@ -211,9 +212,11 @@ def _shard(
         particles: NDArray[np.double] = np.zeros(shape=(rows, width, 4))
         lengths: NDArray[np.long] = rng.integers(low=1, high=width + 1, size=rows)
         for row, length in enumerate(lengths):
-            particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=length)
+            particles[row, :length, 0] = rng.uniform(
+                low=0.5, high=40.0, size=int(length)
+            )
             particles[row, :length, 3] = (
-                rng.integers(low=0, high=16, size=length) / 10.0
+                rng.integers(low=0, high=16, size=int(length)) / 10.0
             )
         jets: NDArray[np.double] = np.zeros(shape=(rows, 4))
         jets[:, 0] = rng.uniform(low=200.0, high=400.0, size=rows)

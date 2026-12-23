@@ -235,7 +235,7 @@ def test_load_run_forwards_recorded_seed_and_size(
             super().__init__(*args, **kwargs)
 
         @override
-        def generate_gaussian_dataset(self, *args, **kwargs) -> DatasetSplits:  # pyrefly: ignore[implicit-any-parameter] -- args, kwargs
+        def generate_gaussian_dataset(self, *args: Any, **kwargs: Any) -> DatasetSplits:
             seen["n_samples"] = kwargs.get("n_samples")
             return super().generate_gaussian_dataset(*args, **kwargs)
 
@@ -360,7 +360,7 @@ class TestParticleCurve:
     """
 
     @staticmethod
-    def _truthless_splits(n: int = 64) -> DatasetSplits:
+    def truthless_splits(n: int = 64) -> DatasetSplits:
         """A `Populations` built with no `truth` argument, the way a real
         measurement's would be -- see `tests/test_datasets.py`.
         """
@@ -381,10 +381,10 @@ class TestParticleCurve:
         `result.params` to find that out: a stub with both `None` still
         works, which is only true if the `has_truth` guard runs first.
         """
-        splits: DatasetSplits = self._truthless_splits()
+        splits: DatasetSplits = self.truthless_splits()
         stub = TrainResult(
-            g=None,  # ty: ignore[invalid-argument-type]
-            d=None,  # ty: ignore[invalid-argument-type]
+            g=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            d=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history={},
             seed=0,
         )
@@ -437,7 +437,7 @@ def test_run_omits_val_mmd_particle_without_truth(
     directly -- to prove `run()`'s own no-truth path end to end.
     """
     monkeypatch.chdir(tmp_path)
-    splits: DatasetSplits = TestParticleCurve._truthless_splits(n=200)  # pyrefly: ignore[protected-access]
+    splits: DatasetSplits = TestParticleCurve.truthless_splits(n=200)
 
     def fake_prepare_gaussian(
         config: GaussianConfig,
@@ -529,8 +529,8 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # ty: ignore[invalid-argument-type]
-            None,  # ty: ignore[invalid-argument-type]
+            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
             1,
             None,
@@ -567,8 +567,8 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # ty: ignore[invalid-argument-type]
-            None,  # ty: ignore[invalid-argument-type]
+            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
             1,
             None,

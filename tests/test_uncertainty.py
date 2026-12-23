@@ -774,8 +774,8 @@ class TestRunCell:
                 }
             )
             return TrainResult(
-                g=None,  # ty: ignore[invalid-argument-type]
-                d=None,  # ty: ignore[invalid-argument-type]
+                g=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+                d=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
                 history={},
                 seed=seed,
                 mmd_test=1.5e-4,
@@ -784,10 +784,16 @@ class TestRunCell:
         monkeypatch.setattr(
             target=deconvolve.training.engine, name="train", value=fake_train
         )
+
+        def unit_weights(
+            _g: object, z_gen: NDArray[np.single], **_kw: object
+        ) -> NDArray[np.single]:
+            return np.ones(shape=len(z_gen), dtype=np.single)
+
         monkeypatch.setattr(
             target=deconvolve.evaluation.evaluate,
             name="_get_weights",
-            value=lambda _g, z_gen, **_kw: np.ones(shape=len(z_gen), dtype=np.single),  # pyrefly: ignore[unknown-argument-type]
+            value=unit_weights,
         )
 
     def test_every_cell_holds_out_the_same_evaluation_events(
