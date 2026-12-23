@@ -8,6 +8,7 @@ from pathlib import (
 )
 from typing import TYPE_CHECKING, Annotated, NamedTuple, TypedDict, Unpack, cast
 
+import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before keras loads
 import jax.numpy as jnp
 import keras
 import numpy as np
