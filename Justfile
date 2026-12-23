@@ -98,7 +98,7 @@ lint-fix-unsafe:
 # Infer annotations and imports, then apply safe fixes.
 infer:
     uv sync
-    uv run pyrefly infer --return-types --parameter-types --imports --containers
+    uv run pyrefly infer --containers
     uv run ty check --fix
     just lint-fix
 

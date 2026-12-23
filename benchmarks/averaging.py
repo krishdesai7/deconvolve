@@ -47,6 +47,9 @@ os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unuse
 import json
 import logging
 from itertools import starmap
+from pathlib import (
+    Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
+)
 from typing import TYPE_CHECKING, Annotated, NamedTuple
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
@@ -71,7 +74,6 @@ from deconvolve.training.models import build_generator
 if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import Logger
-    from pathlib import Path
     from typing import Any
 
     from deconvolve.coretypes import (
