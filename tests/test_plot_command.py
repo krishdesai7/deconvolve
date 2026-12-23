@@ -47,7 +47,7 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
         calls["loaded"].append(run_dir)
         return (lambda z: np.ones(shape=(len(z), 1))), {"train_d": [0.7]}
 
-    def fake_plot_levels(*_args: object, **kwargs: Any) -> None:
+    def fake_plot_levels(*_args: object, **kwargs: object) -> None:
         calls["levels"].append(kwargs)
 
     def fake_plot_losses(*_args: object, save_path: Path, **_kwargs: object) -> None:

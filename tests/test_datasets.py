@@ -229,11 +229,11 @@ def test_splits_from_data_builds_three_nonempty_splits() -> None:
         assert data.y.shape[0] > 0
 
 
-def _toy_splits(n: int = 200, batch_size: int = 32, **kwargs: Any) -> DatasetSplits:
+def _toy_splits(n: int = 200, batch_size: int = 32, seed: int = 42) -> DatasetSplits:
     z = np.arange(2 * n, dtype=np.single).reshape(-1, 1)
     x = -z
     y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
-    return DeconvolveDataset(batch_size=batch_size, **kwargs).splits_from_data(
+    return DeconvolveDataset(batch_size=batch_size, seed=seed).splits_from_data(
         ZXY(Events(z, x), y)
     )
 

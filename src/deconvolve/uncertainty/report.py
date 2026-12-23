@@ -230,7 +230,7 @@ def _plot_correlations(
     """One heatmap per observable of the bootstrap bin-to-bin correlation."""
     figure = Figure(figsize=(4.0 * min(len(names), 3), 3.6 * ((len(names) + 2) // 3)))
     figure.canvas = FigureCanvasPdf(figure)
-    axes: NDArray[Any] = figure.subplots(
+    axes: NDArray[np.object_] = figure.subplots(
         nrows=(len(names) + 2) // 3, ncols=min(len(names), 3), squeeze=False
     )
     flat_axes: Sequence[Axes] = cast(typ="Sequence[Axes]", val=list(axes.ravel()))

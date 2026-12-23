@@ -151,7 +151,7 @@ def _collect_test_data(test_ds: ArrayDataset) -> ZXY:
 
 
 def _generator_weights(
-    g: DeconvolveModel, z_gen: NDArray[Any], chunk_size: int = 10_000
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
 ) -> JaxArray:
     """Normalized generator weights, mean 1, left on device.
 
@@ -171,7 +171,7 @@ def _generator_weights(
 
 
 def _get_weights(
-    g: DeconvolveModel, z_gen: NDArray[Any], chunk_size: int = 10_000
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
 ) -> EventArray:
     """`_generator_weights`, copied back to the host.
 
@@ -183,7 +183,7 @@ def _get_weights(
     return np.asarray(a=_generator_weights(g, z_gen, chunk_size))
 
 
-def _dim(x: NDArray[Any], /) -> int:
+def _dim(x: EventArray, /) -> int:
     return x.shape[1] if x.ndim > 1 else 1
 
 
@@ -243,7 +243,9 @@ def _bin_edges(
     hi: NDArray[np.single] = np.asarray(
         a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=EVENT_DTYPE
     )
-    edges: NDArray[Any] = np.linspace(start=lo, stop=hi, num=n_bins + 1, axis=-1)
+    edges: NDArray[np.floating] = np.linspace(
+        start=lo, stop=hi, num=n_bins + 1, axis=-1
+    )
     return edges.astype(EVENT_DTYPE)
 
 

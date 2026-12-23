@@ -625,9 +625,9 @@ def test_the_compile_invocation_is_absolute_and_non_interactive(
     reads the parent's stdin and hangs instead of erroring.
     """
     run_dir: Path = make_reference_run(tmp_path / "2026-09-06T203848Z")
-    captured: list[tuple[Any, dict[str, Any]]] = []
+    captured: list[tuple[list[str], dict[str, object]]] = []
 
-    def fake_run(args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def fake_run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         captured.append((args, kwargs))
         _ = (run_dir / "report.pdf").write_bytes(b"%PDF-1.5")
         return subprocess.CompletedProcess(args, 0, "", "")

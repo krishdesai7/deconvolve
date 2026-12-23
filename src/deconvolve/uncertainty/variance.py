@@ -247,7 +247,7 @@ def quantile_edges(column: EventArray, /, *, n_bins: int) -> NDArray[np.double]:
 
 
 def binned_spectra(
-    column: EventArray,
+    column: NDArray[np.double] | EventArray,
     weights: NDArray[np.double] | EventArray,
     /,
     *,
@@ -277,7 +277,7 @@ def binned_spectra(
 
 
 def weighted_means(
-    column: EventArray,
+    column: NDArray[np.double] | EventArray,
     weights: NDArray[np.double] | EventArray,
     /,
 ) -> NDArray[np.double]:
@@ -294,7 +294,7 @@ def weighted_means(
 
 
 def evaluation_variance(
-    column: EventArray,
+    column: NDArray[np.double] | EventArray,
     weights: NDArray[np.double] | EventArray,
     /,
 ) -> NDArray[np.double]:
@@ -322,7 +322,7 @@ def evaluation_variance(
 
 
 def evaluation_covariance(
-    column: EventArray,
+    column: NDArray[np.double] | EventArray,
     weights: NDArray[np.double] | EventArray,
     /,
     *,

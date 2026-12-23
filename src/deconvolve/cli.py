@@ -83,7 +83,7 @@ class _GatedGroup(TyperGroup):
         info_name: str | None,
         args: list[str],
         parent: Context | None = None,
-        **extra: Any,
+        **extra: object,
     ) -> Context:
         _gate_autoenv(self, _spec())
         return super().make_context(info_name, args, parent, **extra)

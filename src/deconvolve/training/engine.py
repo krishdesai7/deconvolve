@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import Logger
     from pathlib import Path
-    from typing import Any, Final
+    from typing import Final
 
     from jax._src.pjit import JitWrapped
     from jax.stages import Compiled
@@ -204,7 +204,7 @@ def save_params(run_dir: Path, params: EpochParams, /) -> Path:
     ~27 MB for 100 epochs of both networks at 3x128, uncompressed for the same
     reason the dataset caches are: these are incompressible floats.
     """
-    flat: dict[str, NDArray[Any]] = {
+    flat: dict[str, NDArray[np.single]] = {
         f"{field}:{i}": np.asarray(a)
         for field, arrays in params._asdict().items()
         for i, a in enumerate(iterable=arrays)
@@ -1070,7 +1070,7 @@ def _use_compilation_cache() -> None:
 
 
 def _unpack_history(history: Float[Array, "epochs metrics"]) -> dict[str, list[float]]:
-    rows: NDArray[Any] = np.asarray(a=history)
+    rows: NDArray[np.single] = np.asarray(a=history)
     return {key: rows[:, i].tolist() for i, key in enumerate(iterable=_HISTORY_KEYS)}
 
 

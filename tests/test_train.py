@@ -54,7 +54,6 @@ from deconvolve.training.models import (
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
-    from typing import Any
 
     from deconvolve.coretypes import (
         DatasetSplits,
@@ -1139,7 +1138,7 @@ class TestTrainingNeverSeesTheTestSplit:
         return splits
 
     @staticmethod
-    def _variables(result: TrainResult) -> list[NDArray[Any]]:
+    def _variables(result: TrainResult) -> list[NDArray[np.single]]:
         """Every array `train` writes back, generator and discriminator alike.
 
         `trainable_variables` rather than `get_weights()`: it is what the

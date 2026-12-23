@@ -71,15 +71,17 @@ def stub_heavy(monkeypatch: pytest.MonkeyPatch) -> Recorded:
         del run_dir
         return lambda z: np.ones(shape=(len(z), 1)), {"train_d": [0.7]}
 
-    def fake_plot(*args: Any, save_path: Path | None = None, **kwargs: Any) -> None:
+    def fake_plot(
+        *args: object, save_path: Path | None = None, **kwargs: object
+    ) -> None:
         del args, kwargs
         recorded.plots.append(save_path)
 
     def fake_plot_levels(
-        *args: Any,
+        *args: object,
         detector_path: Path,
         particle_path: Path,
-        **kwargs: Any,
+        **kwargs: object,
     ) -> None:
         del args, kwargs
         recorded.plots.extend((detector_path, particle_path))
@@ -128,7 +130,7 @@ def _reload(run_dir: Path) -> None:
 
 
 def _write_run(
-    tmp_path: Path, gaussian_params: dict[str, Any], **overrides: Any
+    tmp_path: Path, gaussian_params: dict[str, Any], **overrides: object
 ) -> Path:
     run_dir = tmp_path / "runs" / "2026-08-06T000000Z"
     run_dir.mkdir(parents=True)
@@ -230,14 +232,22 @@ def test_load_run_forwards_recorded_seed_and_size(
     real: type[DeconvolveDataset] = workflow.DeconvolveDataset
 
     class Recording(real):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            seen["seed"] = kwargs.get("seed")
-            super().__init__(*args, **kwargs)
+        def __init__(self, batch_size: int, seed: int) -> None:
+            seen["seed"] = seed
+            super().__init__(batch_size, seed)
 
         @override
-        def generate_gaussian_dataset(self, *args: Any, **kwargs: Any) -> DatasetSplits:
-            seen["n_samples"] = kwargs.get("n_samples")
-            return super().generate_gaussian_dataset(*args, **kwargs)
+        def generate_gaussian_dataset(
+            self,
+            config_path: Path | None = None,
+            *,
+            params: GaussianConfig | None = None,
+            n_samples: int = 10**6,
+        ) -> DatasetSplits:
+            seen["n_samples"] = n_samples
+            return super().generate_gaussian_dataset(
+                config_path, params=params, n_samples=n_samples
+            )
 
     monkeypatch.setattr(target=workflow, name="DeconvolveDataset", value=Recording)
     _reload(run_dir)

@@ -47,8 +47,8 @@ def _splits() -> DatasetSplits:
     )
 
 
-def _config(**overrides: Any) -> dict[str, Any]:
-    config: dict[str, Any] = {
+def _config(**overrides: object) -> dict[str, object]:
+    config: dict[str, object] = {
         "dataset": "gaussian",
         "dim": 2,
         "n_samples": 100,

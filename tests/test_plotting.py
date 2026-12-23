@@ -44,13 +44,26 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from deconvolve.coretypes import DeconvolveModel
     from numpy.typing import NDArray
 
 type DrawnCalls = list[tuple[tuple[Any, ...], dict[str, Any]]]
+
+
+def _recording[**P](
+    original: Callable[P, Axes], captured: list[Axes], /
+) -> Callable[P, Axes]:
+    """`original`, also appending every Axes it returns to `captured`."""
+
+    def record_and_call(*args: P.args, **kwargs: P.kwargs) -> Axes:
+        ax = original(*args, **kwargs)
+        captured.append(ax)
+        return ax
+
+    return record_and_call
 
 
 def test_filled_histograms_use_one_artist_per_distribution() -> None:
@@ -593,12 +606,7 @@ def _drawn_losses(history: dict[str, list[float]], tmp_path: Path) -> Figure:
     the draw away, which is where the fixed-axis regression lives.
     """
     captured: list[Axes] = []
-    original_add_subplot = Figure.add_subplot
-
-    def record_and_call(self: Figure, *args: Any, **kwargs: Any) -> Axes:
-        ax = original_add_subplot(self, *args, **kwargs)
-        captured.append(ax)
-        return ax
+    record_and_call = _recording(Figure.add_subplot, captured)
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(Figure, "add_subplot", record_and_call)
@@ -644,12 +652,7 @@ def captured_axes(monkeypatch: pytest.MonkeyPatch) -> list[Axes]:
     is what the symlog/log regression lives in.
     """
     captured: list[Axes] = []
-    original_add_subplot = Figure.add_subplot
-
-    def record_and_call(self: Figure, *args: Any, **kwargs: Any) -> Axes:
-        ax = original_add_subplot(self, *args, **kwargs)
-        captured.append(ax)
-        return ax
+    record_and_call = _recording(Figure.add_subplot, captured)
 
     monkeypatch.setattr(Figure, "add_subplot", record_and_call)
     return captured
@@ -683,12 +686,7 @@ def _drawn_selection(
     lets matplotlib actually compute positions and extents rather than
     mocking the draw away."""
     captured: list[Axes] = []
-    original_add_subplot = Figure.add_subplot
-
-    def record_and_call(self: Figure, *args: Any, **kwargs: Any) -> Axes:
-        ax = original_add_subplot(self, *args, **kwargs)
-        captured.append(ax)
-        return ax
+    record_and_call = _recording(Figure.add_subplot, captured)
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(Figure, "add_subplot", record_and_call)

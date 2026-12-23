@@ -346,12 +346,12 @@ def main() -> None:
         args.repeats,
     )
 
-    levels: dict[str, tuple[Any, Any]] = {
+    levels: dict[str, tuple[NDArray[np.single], NDArray[np.single]]] = {
         "detector": (pop.data[i_data], pop.mc.x[i_mc]),
     }
     # The floor is drawn from the *full* reference population so both null
     # draws can be `n` -- the size of the comparison it calibrates.
-    floor_pools: dict[str, NDArray[Any]] = {"detector": pop.data}
+    floor_pools: dict[str, NDArray[np.single]] = {"detector": pop.data}
     if pop.has_truth:
         levels["particle"] = (pop.truth[i_data], pop.mc.z[i_mc])
         floor_pools["particle"] = pop.truth

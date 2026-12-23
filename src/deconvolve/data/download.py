@@ -63,6 +63,7 @@ from ..coretypes import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from logging import Logger
     from pathlib import Path
     from typing import Final
@@ -112,7 +113,7 @@ _MAX_PID_INDEX: Final[int] = 15
 
 
 def _constituents(
-    data: dict[str, NDArray[np.double]], ptype: str, /
+    data: Mapping[str, NDArray[np.floating]], ptype: str, /
 ) -> tuple[NDArray[np.double], NDArray[np.int8]]:
     """Per-constituent `(pt, charge)` for every jet.
 
@@ -122,7 +123,7 @@ def _constituents(
     a silent axis error whenever a jet happens to have four constituents and a
     broadcast failure otherwise.
     """
-    particles: NDArray[np.double] = data[f"{ptype}_particles"]
+    particles: NDArray[np.floating] = data[f"{ptype}_particles"]
     if particles.ndim != 3 or particles.shape[2] < 4:
         raise ValueError(
             f"{ptype}_particles has shape {particles.shape}; "
@@ -168,7 +169,7 @@ _CONSTITUENT_VARS: Final[frozenset[str]] = frozenset({"q", "f_ch", "n_ch", "ptd"
 
 
 def _stored_var(
-    data: dict[str, NDArray[np.double]], var: str, ptype: str, /
+    data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
 ) -> NDArray[np.double]:
     """Observables the Zenodo release already carries, one value per jet."""
     match var:
@@ -209,7 +210,7 @@ def _stored_var(
 
 
 def _constituent_var(
-    data: dict[str, NDArray[np.double]], var: str, ptype: str, /
+    data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
 ) -> NDArray[np.double]:
     """Observables computed from the jet's constituents."""
     pt, charge = _constituents(data, ptype)
@@ -238,7 +239,7 @@ def _constituent_var(
 
 
 def _get_var(
-    data: dict[str, NDArray[np.double]], var: str, ptype: str, /
+    data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
 ) -> NDArray[np.double]:
     r"""Extract a substructure variable from raw arrays.
 
@@ -274,7 +275,7 @@ def _shard_observables(path: Path, /) -> dict[str, NDArray[np.double]]:
     # Materialized once: an `NpzFile` decompresses on every member access, and
     # four observables read `particles`.
     with np.load(file=path) as handle:
-        shard: dict[str, NDArray[np.double]] = {
+        shard: dict[str, NDArray[np.floating]] = {
             key: handle[key] for key in handle.files
         }
     return {

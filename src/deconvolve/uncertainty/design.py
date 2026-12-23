@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -446,13 +446,9 @@ def _check_settings_agree(metas: Sequence[Mapping[str, Any]], /) -> None:
 
 def _read_cell(path: Path, /) -> tuple[NDArray[np.double], dict[str, Any]]:
     with np.load(file=path) as cell:
-        arrays: Mapping[str, NDArray[Any]] = cast(
-            typ="Mapping[str, NDArray[Any]]", val=cell
-        )
-        return (
-            np.asarray(a=arrays["weights"], dtype=np.double),
-            json.loads(s=str(object=arrays["meta"].item())),
-        )
+        weights: EventArray = cell["weights"]
+        meta: NDArray[np.str_] = cell["meta"]
+        return weights.astype(np.double), json.loads(s=meta.item())
 
 
 def _missing_cells(design_dir: Path, spec: DesignSpec, /) -> list[int]:

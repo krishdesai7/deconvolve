@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
-    from deconvolve.coretypes import DatasetSplits
+    from deconvolve.coretypes import DatasetSplits, EventArray
     from deconvolve.uncertainty import (
         Covariances,
         Design,
@@ -392,7 +392,7 @@ class TestBootstrap:
         )
 
 
-def _sorted_rows(a: NDArray[Any]) -> NDArray[Any]:
+def _sorted_rows(a: EventArray) -> EventArray:
     """Rows in a canonical order, so two samples compare as multisets."""
     return a[np.lexsort(keys=a.T[::-1])]
 
@@ -494,7 +494,9 @@ class TestEvaluationUncertainty:
     """
 
     @staticmethod
-    def _repeat(n_sets: int, n_events: int) -> tuple[NDArray[Any], ...]:
+    def _repeat(
+        n_sets: int, n_events: int
+    ) -> tuple[NDArray[np.double], NDArray[np.double]]:
         rng: np.random.Generator = np.random.default_rng(seed=0)
         columns: NDArray[np.double] = rng.normal(size=(n_sets, n_events))
         weights: NDArray[np.double] = np.exp(0.5 * columns)
@@ -508,8 +510,8 @@ class TestEvaluationUncertainty:
         means: list[float] = []
         predicted: list[float] = []
         for i in range(len(columns)):
-            column: NDArray[Any] = columns[i]
-            run: NDArray[Any] = weights[i][None]
+            column: NDArray[np.double] = columns[i]
+            run: NDArray[np.double] = weights[i][None]
             means.append(float(weighted_means(column, run)[0]))
             predicted.append(float(evaluation_variance(column, run)[0]))
 
@@ -522,8 +524,8 @@ class TestEvaluationUncertainty:
         spectra_list: list[NDArray[np.double]] = []
         covariances: list[NDArray[np.double]] = []
         for i in range(len(columns)):
-            column: NDArray[Any] = columns[i]
-            run: NDArray[Any] = weights[i][None]
+            column: NDArray[np.double] = columns[i]
+            run: NDArray[np.double] = weights[i][None]
             spectra_list.append(binned_spectra(column, run, edges=edges)[0])
             covariances.append(evaluation_covariance(column, run, edges=edges)[0])
         spectra: NDArray[np.double] = np.array(object=spectra_list)
@@ -762,7 +764,7 @@ class TestRunCell:
             _units: int,
             _layers: int,
             seed: int,
-            **kwargs: Any,
+            **kwargs: object,
         ) -> TrainResult:
             seen.append(
                 {
