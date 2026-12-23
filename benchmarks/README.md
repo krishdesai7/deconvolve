@@ -707,7 +707,9 @@ Compare two precision ensembles produced by `precision.py`.
 uv run benchmarks/compare_precision.py f64.log f32.log [margin_pp]
 ```
 
-The runs are **paired**: the same `--seed` initializes the same weights in both arms, on the same data. Pairing is most of the available statistical power here, because seed-to-seed variation (sd ~0.4pp) is several times the effect being looked for (~0.2pp), and it cancels in the within-pair difference.
+The runs are **paired** by seed, on the same data. Pairing helps because seed-to-seed variation (sd ~0.4pp) is several times the effect being looked for (~0.2pp), and whatever the two arms share cancels in the within-pair difference.
+
+**Known limitation:** the two arms do not start from the same weights. JAX draws different random numbers at float32 and float64, so the same seed gives each arm a different initialization. This does not bias the comparison, but less seed-to-seed variation cancels than it would with shared starting weights. Fixing it would mean initializing once in float32 and widening those weights for the float64 arm.
 
 The following are common pitfalls in significance testing of ensembles of paired data:
 
