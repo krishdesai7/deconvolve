@@ -682,6 +682,17 @@ The primary metric is the ratio of host numpy time to training loop time. Traini
 
 `_wd_per_dim`, `_js_per_dim` and `_triangular_per_dim` are `jnp` and run on device, and the benchmark imports those same helpers, so what is left on the host is the npz write and the `dim x n_bins` divergence reductions.
 
+## `fusion_agreement.py`
+
+Does the debugging path, `train(fused=False)`, reproduce the fused program?
+
+Trains each objective twice per mode on synthetic events and compares parameters, history and the selected generator. Read the fused/eager difference against the two same-mode repeats, which show what the hardware does on its own. On a CPU the parameters are identical and only the Wasserstein `val_d` moves, by about 1e-8; `TestFusion` allows for that.
+
+```zsh
+uv run benchmarks/fusion_agreement.py
+XLA_FLAGS=--xla_gpu_deterministic_ops=true uv run benchmarks/fusion_agreement.py
+```
+
 ## `precision.py`
 
 Does float32 cost unfolding accuracy, or is the difference just seed variance?
