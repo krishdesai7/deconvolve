@@ -21,7 +21,7 @@ The loss math is plain `jnp`. `stateless_call`/`stateless_apply` are the only
 Keras calls inside the trace. `lax.scan` and `jax.random` are both native JAX.
 
 `train(fused=False)` runs the very same epoch function from an ordinary Python
-`while`. It is still one XLA program per epoch, but it keeps breakpoints,
+`for`. It is still one XLA program per epoch, but it keeps breakpoints,
 readable tracebacks and host-side logging, which can be helpful for debugging
 when a run goes wrong.
 """
@@ -600,7 +600,7 @@ def _make_steps(
             jnp.squeeze(a=d_out, axis=-1), y, w, mask
         )
         # The penalty steers the gradient but is kept out of the reported
-        # number: CLAUDE.md's Training Loop documents the history's three
+        # number: `_HISTORY_KEYS` documents the history's three
         # columns as one weighted BCE on one scale, and `losses.pdf` would
         # otherwise plot a penalised curve against two unpenalised ones.
         penalised: Float[Array, ""] = adversarial + lambda_dispersion * (
@@ -857,7 +857,7 @@ def _make_epoch(
 
 def _assign(variables: list[KerasVariable], values: Variables) -> None:
     """Write JAX arrays back into a model's `keras.Variable`s."""
-    for var, val in zip(variables, values, strict=False):
+    for var, val in zip(variables, values, strict=True):
         var.assign(value=val)
 
 
@@ -998,17 +998,26 @@ def _weights_per_epoch(
     )
 
 
+class _Selection(NamedTuple):
+    """What host-side selection found, once the scan is done.
+
+    `curves` holds `val_mmd` and `val_ess`, one value per epoch.
+    """
+
+    best_epoch: int
+    mmd_test: float
+    sigmas: tuple[float, ...]
+    curves: dict[str, list[float]]
+
+
 @static_jaxtyping("epochs m")
 def _select_by_mmd(
     g: DeconvolveModel,
     d: DeconvolveModel,
     splits: DatasetSplits,
     params: EpochParams,
-    history: dict[str, list[float]],
-    n_epochs: int,
-    seed: int,
-) -> tuple[int, float, tuple[float, ...]]:
-    """Pick the epoch minimizing detector-level MMD against a val subsample.
+) -> _Selection:
+    """Restore the epoch minimizing detector-level MMD against a val subsample.
 
     Host-side, after `_run` -- nothing about model quality is decided in the
     trace. Both subsamples are drawn from `splits.train.seed` (`data_seed`),
@@ -1022,14 +1031,12 @@ def _select_by_mmd(
     cache = build_cache(jnp.asarray(a=x_data), jnp.asarray(a=x_sim), sigmas=sigmas)
     raw_w: Float[Array, "epochs m"] = _weights_per_epoch(g, params, z_gen)
     mmd, ess = mmd_curve(cache, raw_w)
-    history["val_mmd"] = mmd.tolist()
-    history["val_ess"] = ess.tolist()
 
     best_epoch: int = int(np.argmin(a=mmd))
     logger.info(
         "Restoring epoch %d of %d  (val MMD^2 %.3e, ESS %.0f)",
         best_epoch + 1,
-        n_epochs,
+        len(mmd),
         mmd[best_epoch],
         ess[best_epoch],
     )
@@ -1042,12 +1049,23 @@ def _select_by_mmd(
         splits.test.as_arrays(), splits.train.seed + 2, MMD_SUBSAMPLE
     )
     test_cache = build_cache(jnp.asarray(tx_data), jnp.asarray(tx_sim), sigmas=sigmas)
-    mmd_test = float(
-        weighted_mmd(test_cache, _weights_per_epoch(g, params, tz_gen)[best_epoch])[0]
+    best: EpochParams = cast(
+        typ="EpochParams",
+        val=jax.tree.map(
+            f=operator.itemgetter(slice(best_epoch, best_epoch + 1)), tree=params
+        ),
     )
-    logger.info("Test MMD^2: %.3e  (init seed %d)", mmd_test, seed)
+    mmd_test = float(
+        weighted_mmd(test_cache, _weights_per_epoch(g, best, tz_gen)[0])[0]
+    )
+    logger.info("Test MMD^2: %.3e", mmd_test)
 
-    return best_epoch, mmd_test, sigmas
+    return _Selection(
+        best_epoch=best_epoch,
+        mmd_test=mmd_test,
+        sigmas=sigmas,
+        curves={"val_mmd": mmd.tolist(), "val_ess": ess.tolist()},
+    )
 
 
 def _use_compilation_cache() -> None:
@@ -1142,7 +1160,7 @@ def train(
             WGAN-GP setting.
         fused: Whether to run the whole epoch loop as one `lax.scan` (the
             default) or drive the identical per-epoch function from a Python
-            `while` for debugging; the two must agree bit-for-bit.
+            `for` for debugging; the two must agree bit-for-bit.
     """
     _use_compilation_cache()
 
@@ -1204,9 +1222,16 @@ def train(
     history: dict[str, list[float]] = _unpack_history(history=rows)
 
     with phase("select"):
-        best_epoch, mmd_test, sigmas = _select_by_mmd(
-            g, d, splits, params, history, n_epochs, seed
-        )
+        selected: _Selection = _select_by_mmd(g, d, splits, params)
 
     logger.info("Init seed %d", seed)
-    return TrainResult(g, d, history, seed, best_epoch, params, mmd_test, sigmas)
+    return TrainResult(
+        g,
+        d,
+        history=history | selected.curves,
+        seed=seed,
+        best_epoch=selected.best_epoch,
+        params=params,
+        mmd_test=selected.mmd_test,
+        sigmas=selected.sigmas,
+    )

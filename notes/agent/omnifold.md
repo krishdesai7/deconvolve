@@ -126,7 +126,7 @@ used to be a bare `ibu_weights: list[EventArray] | None` threaded through six
 functions; with two baselines that would have become two parameters in six
 signatures. It carries one weight vector **per dimension**, because IBU unfolds
 each observable separately and its weights genuinely differ between them;
-`from_shared` repeats a single vector across the dimensions, which is what
+`omnifold_overlay` repeats a single vector across the dimensions, which is what
 OmniFold needs — it reweights events, not observables. OmniFold draws crimson
 dash-dot with triangles against IBU's green dotted squares, distinguished by
 linestyle as well as colour so the panels survive greyscale printing.
