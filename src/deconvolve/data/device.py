@@ -145,15 +145,13 @@ class DeviceSplits(NamedTuple):
         splits: DatasetSplits,
         /,
         *,
-        batch_size: int | None = None,
         eval_batch_size: int = DEFAULT_EVAL_BATCH_SIZE,
     ) -> Self:
         """Move a host `DatasetSplits` to device. The one H2D transfer.
 
-        `batch_size` is accepted for symmetry but unused: the train split stays
-        flat, and its batching is decided per epoch by `train_indices`.
+        The train split stays flat: its batching is decided per epoch by
+        `train_indices`.
         """
-        del batch_size
         return cls(
             train=TrainSplit.from_zxy(splits.train.as_arrays()),
             val=EvalSplit.from_zxy(splits.val.as_arrays(), batch_size=eval_batch_size),

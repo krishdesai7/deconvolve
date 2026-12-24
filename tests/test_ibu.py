@@ -165,7 +165,7 @@ def test_normalize_weights_returns_mean_one() -> None:
     assert np.all(normalized >= 0)
 
 
-def testunfold_variable_reports_insufficient_bins_as_skip(
+def test_unfold_variable_reports_insufficient_bins_as_skip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -191,7 +191,7 @@ def testunfold_variable_reports_insufficient_bins_as_skip(
     )
 
 
-def testunfold_variable_returns_safe_mean_one_weights(
+def test_unfold_variable_returns_safe_mean_one_weights(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -286,7 +286,7 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
     ("corrupt_call", "population"),
     [(1, "prior"), (2, "observed")],
 )
-def testunfold_variable_reports_population_count_mismatch(
+def test_unfold_variable_reports_population_count_mismatch(
     monkeypatch: pytest.MonkeyPatch, corrupt_call: int, population: str
 ) -> None:
     monkeypatch.setattr(

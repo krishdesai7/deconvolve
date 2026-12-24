@@ -213,9 +213,7 @@ class TestNullFloor:
 
     def test_the_halves_are_disjoint(self) -> None:
         """Overlapping halves would report a floor of zero."""
-        rng = np.random.default_rng(2)
         ref = np.arange(1000, dtype=np.double).reshape(-1, 1)
-        del rng
 
         floor = null_floors(ref, n=500, seed=0, n_projections=4)
 

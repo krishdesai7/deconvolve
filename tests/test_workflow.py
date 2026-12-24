@@ -29,7 +29,6 @@ from deconvolve.coretypes import (
     Objective,
     Populations,
 )
-from deconvolve.coretypes.events import DatasetSplits
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
 from deconvolve.training.engine import TrainResult, train
 from deconvolve.workflows import train as workflow
