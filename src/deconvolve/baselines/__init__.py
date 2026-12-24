@@ -11,9 +11,9 @@ one `.npz` file between them. `notes/agent/omnifold.md` carries the
 whole argument, including the `module load cudatoolkit/12.9` that Perlmutter
 needs and the silent CPU fallback it prevents.
 
-Both are scored by the same code: `_shared` reads the run's config, rebuilds
-its populations, and computes the same metrics Deconvolve is scored by, so a
-comparison is a comparison of unfolding methods and nothing else.
+Both rebuild the run's populations through `_shared` and are scored by the metrics
+in `deconvolve.evaluation.evaluate`, as Deconvolve is, so a comparison is a
+comparison of unfolding methods and nothing else.
 """
 
 from __future__ import annotations

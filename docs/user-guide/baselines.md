@@ -7,7 +7,7 @@
 
 ## Shared Evaluation Protocol
 
-To ensure a fair scientific comparison, baselines in `deconvolve.baselines._shared` adhere to a strict evaluation protocol:
+To ensure a fair scientific comparison, baselines in `deconvolve.baselines` adhere to a strict evaluation protocol:
 
 1. **Identical Datasets**: Baselines load byte-for-byte identical event populations (`fit` and `test` splits) generated for a <span style="font-variant: small-caps;">Deconvolve</span> run.
 2. **Train/Val Only for Fitting**: Baselines fit their response models exclusively on `Split.FIT` (train and validation).

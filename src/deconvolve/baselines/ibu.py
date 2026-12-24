@@ -30,14 +30,17 @@ from ..coretypes import (
     artifacts_dir,
     load_run_config,
 )
-from ..evaluation import apply_to_runs, render_metrics, warn_if_no_joint
+from ..evaluation import (
+    DeviceSamples,
+    apply_to_runs,
+    joint_entry,
+    render_metrics,
+    warn_if_no_joint,
+)
+from ..evaluation.evaluate import _metric_entry, _metrics_per_dim
 from ..instrumentation import timing
 from ..training import EPS
-from ._shared import (
-    evaluate_dimension,
-    evaluate_joint,
-    load_populations,
-)
+from ._shared import load_populations
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -442,6 +445,39 @@ def joint_weights(weights: EventArray) -> EventArray:
     """
     product: NDArray[np.double] = np.prod(a=weights, axis=0, dtype=np.double)
     return _normalize_weights((product / product.mean()).astype(EVENT_DTYPE))
+
+
+def evaluate_dimension(
+    reference: EventArray,
+    comparison: EventArray,
+    weights: EventArray,
+) -> MetricRecord:
+    """Score one dimension before and after reweighting `comparison`."""
+    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
+    return _metric_entry(
+        before=_metrics_per_dim(samples=after.unweighted()),
+        after=_metrics_per_dim(samples=after),
+        index=0,
+    )
+
+
+def evaluate_joint(
+    test: Populations, weights: EventArray
+) -> dict[str, JointMetricRecord]:
+    """Both levels' joint (sliced Wasserstein) records, for `JOINT_METRICS_KEY`.
+
+    `weights` is one weight per test event, applied to every observable at
+    once -- the joint distribution a method actually produces, which is the
+    thing the per-dimension scores cannot see.
+    """
+    return {
+        "detector": joint_entry(
+            samples=DeviceSamples.from_host(test.data, test.mc.x, weights)
+        ),
+        "particle": joint_entry(
+            samples=DeviceSamples.from_host(test.require_truth(), test.mc.z, weights)
+        ),
+    }
 
 
 def _run_and_evaluate(

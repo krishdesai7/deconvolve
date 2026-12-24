@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
+    from deconvolve.coretypes import MetricRecord, RunConfig
     from numpy import dtype, float64, ndarray
 
 
@@ -119,7 +120,6 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     import numpy as np
-    from deconvolve.baselines import _shared as shared
     from deconvolve.baselines import ibu
 
     run_dir: Path = tmp_path / "sample-run"
@@ -128,7 +128,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
         json.dumps(run_config_dict(n_samples=2, batch_size=1))
     )
 
-    metric_record: shared.MetricRecord = {
+    metric_record: MetricRecord = {
         "wasserstein_before": 1.0,
         "wasserstein_after": 0.5,
         "wasserstein_improvement_pct": 50.0,
@@ -141,7 +141,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     }
 
     def fake_run_and_evaluate(
-        config: shared.RunConfig, n_iterations: int, purity_threshold: np.double
+        config: RunConfig, n_iterations: int, purity_threshold: np.double
     ) -> ibu.IBUResult:
         del config, n_iterations, purity_threshold
         return ibu.IBUResult(

@@ -27,7 +27,7 @@ src/deconvolve/                      Python package
 │   ├── device.py                Device-resident training form (TrainSplit/EvalSplit, batch order)
 │   └── download.py              One-time Zenodo download
 ├── baselines/
-│   ├── _shared.py              The populations and scoring a baseline needs, minus the unfolder
+│   ├── _shared.py              The populations every baseline is fitted and scored on
 │   ├── ibu.py                   IBU (Iterative Bayesian Unfolding) baseline
 │   ├── omnifold_host.py         OmniFold baseline, host half (see omnifold.md)
 │   └── _omnifold_worker.py     PEP 723 script; TensorFlow, never imported

@@ -321,7 +321,7 @@ def testunfold_variable_reports_population_count_mismatch(
 
 
 def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
-    record = shared.evaluate_dimension(
+    record = ibu.evaluate_dimension(
         reference=np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
         comparison=np.array([0.0, 1.5, 3.0], dtype=EVENT_DTYPE),
         weights=np.ones(3, dtype=EVENT_DTYPE),

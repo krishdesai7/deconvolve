@@ -235,11 +235,6 @@ def omnifold_overlay(weights: EventArray, dim: int) -> BaselineOverlay:
     )
 
 
-def _collect_data(dataset: ArrayDataset) -> Populations:
-    """Return the split as the four physics populations, each (n, dim)."""
-    return dataset.as_arrays().partition()
-
-
 def _hist_ratio_panel(
     ax: Axes,
     ax_r: Axes,
@@ -636,7 +631,7 @@ def plot_detector_level(
     variables: tuple[str, ...] | None = None,
 ) -> None:
     """Detector level: data against simulation, before and after reweighting."""
-    test: Populations = _collect_data(test_dataset)
+    test: Populations = test_dataset.as_arrays().partition()
 
     _plot_level(
         nature=test.data,
@@ -659,7 +654,7 @@ def plot_particle_level(
     variables: tuple[str, ...] | None = None,
 ) -> None:
     """Particle level: truth against generation, before and after reweighting."""
-    test: Populations = _collect_data(test_dataset)
+    test: Populations = test_dataset.as_arrays().partition()
 
     _plot_level(
         nature=test.require_truth(),
@@ -683,7 +678,7 @@ def plot_levels(
     variables: tuple[str, ...] | None = None,
 ) -> None:
     """Draw both physics levels from one partition and generator evaluation."""
-    test: Populations = _collect_data(test_dataset)
+    test: Populations = test_dataset.as_arrays().partition()
     weights: EventArray = _get_weights(g, z_gen=test.mc.z)
     _plot_level(
         nature=test.data,

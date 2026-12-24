@@ -290,7 +290,7 @@ Deconvolve/
 │   │   ├── device.py             Device-resident training form (TrainSplit/EvalSplit)
 │   │   └── download.py           One-time Zenodo data download
 │   ├── baselines/
-│   │   ├── _shared.py            Run config and populations a baseline needs, minus the unfolder
+│   │   ├── _shared.py            The populations every baseline is fitted and scored on
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
 │   │   ├── omnifold_host.py      OmniFold baseline, host half
 │   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
