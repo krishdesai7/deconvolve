@@ -16,8 +16,8 @@ import numpy as np
 from .enums import Objective
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from typing import Final, LiteralString
+    from collections.abc import Sequence
+    from typing import Final
 
 
 # The one floating type the pipeline carries, end to end.
@@ -29,9 +29,9 @@ if TYPE_CHECKING:
 # `benchmarks/precision.py`. Everything
 # downstream -- the containers, the models, `JAX_ENABLE_X64` -- follows from
 # this line.
-EVENT_DTYPE: Final[type[np.single]] = np.single
+EVENT_DTYPE: Final = np.single
 
-DEFAULT_LAMBDA_DISPERSION: Final[Mapping[Objective, float]] = {
+DEFAULT_LAMBDA_DISPERSION: Final = {
     Objective.bce: 0.015,
     Objective.wasserstein: 0.5,
 }
@@ -42,7 +42,7 @@ points below BCE, and BCE at 0.5 barely reweights at all. See "The Wasserstein
 objective" in `benchmarks/README.md`.
 """
 
-LAMBDA_GP: Final[float] = 10.0
+LAMBDA_GP: Final = 10.0
 """The Wasserstein critic's gradient penalty coefficient.
 
 A constant because it is not a knob: 0.1, 1 and 10 agree at particle level
@@ -50,11 +50,9 @@ within a standard error. See "The Wasserstein objective" in
 `benchmarks/README.md`.
 """
 
-CACHE_ENV_VAR: Final[LiteralString] = "DECONVOLVE_CACHE_DIR"
+CACHE_ENV_VAR: Final = "DECONVOLVE_CACHE_DIR"
 """The environment variable that relocates `CACHE_DIR`."""
-CACHE_DIR: Final[Path] = Path(
-    os.environ.get(key=CACHE_ENV_VAR) or ".cache"
-).expanduser()
+CACHE_DIR: Final = Path(os.environ.get(key=CACHE_ENV_VAR) or ".cache").expanduser()
 """The one root for everything Deconvolve can regenerate.
 
 Generated Gaussian datasets, the per-variable jet caches pulled from Zenodo,
@@ -83,9 +81,9 @@ because the `cache_dir=` defaults throughout `deconvolve.data` bind to
 # adds only a few MB and only for a shape/config it has not seen, so it plateaus
 # rather than grows. Set that config if a shared directory needs a ceiling; it
 # also turns on the file lock, which is otherwise absent.
-COMPILE_CACHE_DIR: Final[Path] = CACHE_DIR / "jax"
+COMPILE_CACHE_DIR: Final = CACHE_DIR / "jax"
 
-RUN_DIR: Final[Path] = Path("runs")
+RUN_DIR: Final = Path("runs")
 
 # Every distance metric is *displayed* multiplied by this -- in the report, the
 # terminal table and the leakage-check log alike -- and *stored* unscaled.
@@ -93,19 +91,19 @@ RUN_DIR: Final[Path] = Path("runs")
 # defined; raw, a real twelve-observable run spans 6.2e-3..3.0e-1
 # (Wasserstein) and 8.5e-5..1.3e-2 (JS), which is what a human reader needs
 # scaled.
-METRIC_DISPLAY_SCALE: Final[float] = 1e3
+METRIC_DISPLAY_SCALE: Final = 1e3
 
 # The one `metrics.json` key that is not `<level>_<variable>`: the sliced
 # Wasserstein distance scores every observable at once, so it has no variable
 # to be keyed by. It holds one record per level, `{"detector": ..., "particle":
 # ...}`, and anything iterating the per-variable entries skips it by this name.
-JOINT_METRICS_KEY: Final[LiteralString] = "joint"
+JOINT_METRICS_KEY: Final = "joint"
 
 # A run directory is read by people. `config.json` and `report.pdf` stay at the
 # root because they are what a person opens; everything else -- checkpoints,
 # arrays, figures, the metrics and timing JSON -- is supporting material and
 # lives one level down, flat.
-ARTIFACTS_DIR: Final[LiteralString] = "artifacts"
+ARTIFACTS_DIR: Final = "artifacts"
 
 
 def artifacts_dir(run_dir: Path, /) -> Path:
@@ -115,14 +113,14 @@ def artifacts_dir(run_dir: Path, /) -> Path:
     return path
 
 
-ZENODO_RECORD: Final[int] = 3548091
-GENERATORS: Final[tuple[LiteralString, LiteralString]] = ("Pythia26", "Herwig")
-N_FILES: Final[int] = 17
+ZENODO_RECORD: Final = 3548091
+GENERATORS: Final = ("Pythia26", "Herwig")
+N_FILES: Final = 17
 # A tuple, emphatically not a `frozenset`: these names select *columns*, and
 # `load_jet_dataset` fills column `i` from the `i`-th name, so the container
 # holding them is an ordering and a set has none. The order here matches
 # `JET_OBS` below.
-SUBSTRUCTURE_VARIABLES: Final[tuple[LiteralString, ...]] = (
+SUBSTRUCTURE_VARIABLES: Final = (
     "m",
     "M",
     "w",
@@ -142,7 +140,7 @@ SUBSTRUCTURE_VARIABLES: Final[tuple[LiteralString, ...]] = (
 
 # Cache-safe filenames: avoid case collisions on case-insensitive filesystems
 # (macOS APFS default), where "m.npz" and "M.npz" resolve to the same path.
-CACHE_FILENAMES: Final[dict[str, str]] = {
+CACHE_FILENAMES: Final = {
     "m": "mass",
     "M": "mult",
     "w": "w",
@@ -164,7 +162,7 @@ class JetVarInfo(NamedTuple):
     symbol: str
 
 
-LOG_RHO_FLOOR: Final[float] = -14.0
+LOG_RHO_FLOOR: Final = -14.0
 r"""The value `_get_var` writes for a jet groomed to nothing.
 
 Soft drop grooms some jets down to a single prong, leaving $m_{sd} = 0$ and
@@ -192,8 +190,8 @@ jet and nothing else.
 """
 
 # Covers ~99.25% of events. The remainder is a genuine tail, not an artifact.
-SDM_XLIM: Final[tuple[float, float]] = (-14.0, -2.0)
-JET_OBS: Final[dict[str, JetVarInfo]] = {
+SDM_XLIM: Final = (-14.0, -2.0)
+JET_OBS: Final = {
     "m": JetVarInfo(xlim=(0, 75), xlabel="Jet Mass", symbol=r"$m$ [GeV]"),
     "M": JetVarInfo(xlim=(0, 80), xlabel="Jet Constituent Multiplicity", symbol=r"$M$"),
     "w": JetVarInfo(xlim=(0, 0.6), xlabel="Jet Width", symbol=r"$w$"),
@@ -238,7 +236,7 @@ JET_OBS: Final[dict[str, JetVarInfo]] = {
 # from pion isospin); `f_ch` bridges particle counting and track-based energy
 # reconstruction; `p_T^D` completes the quark/gluon discriminant system with
 # `M` and `n_ch`; `q` closes as the valence flavour indicator.
-JET_DISPLAY_ORDER: Final[tuple[LiteralString, ...]] = (
+JET_DISPLAY_ORDER: Final = (
     "m",
     "sdm",
     "lha",
@@ -253,7 +251,7 @@ JET_DISPLAY_ORDER: Final[tuple[LiteralString, ...]] = (
     "q",
 )
 
-JET_VARIABLE_GROUPS: Final[tuple[tuple[str, tuple[LiteralString, ...]], ...]] = (
+JET_VARIABLE_GROUPS: Final = (
     ("Mass and hard scale (IRC-safe kinematics)", ("m", "sdm")),
     ("Continuous angularities (IRC-safe jet shapes)", ("lha", "w", "ang2")),
     ("Splitting and 2-prong substructure", ("zg", "tau21")),
@@ -285,9 +283,9 @@ JET_VARIABLE_GROUPS: Final[tuple[tuple[str, tuple[LiteralString, ...]], ...]] = 
 # `report.py` needs these same numbers to know how many `\includegraphics`
 # pages to emit, and must stay free of matplotlib, so they live here rather
 # than in `plotting`.
-PANEL_COLUMNS: Final[int] = 3
-PANELS_PER_PAGE: Final[int] = 6
-PANEL_WIDTH_INCHES: Final[float] = 7.0
+PANEL_COLUMNS: Final = 3
+PANELS_PER_PAGE: Final = 6
+PANEL_WIDTH_INCHES: Final = 7.0
 
 
 def figure_pages(dim: int, /) -> int:
@@ -309,8 +307,8 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
     return ordered if len(ordered) == len(variables) else tuple(range(len(variables)))
 
 
-DEFAULT_PURITY_THRESHOLD: Final[np.double] = np.sqrt(0.5)
-TRUTH_SENTINEL: Final[np.double] = np.double(np.iinfo(int_type=np.short).min)
+DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5)
+TRUTH_SENTINEL: Final = np.double(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 
 That happens in one place: a real measurement, which has data but no answer
@@ -336,6 +334,6 @@ float16's range (65504) that it survives a narrowing cast instead of becoming
 # `Populations.create` writes when there is no truth at all, so `has_truth`
 # would report the poisoned arm as having none and `require_truth()` would
 # refuse the particle-level comparison the check exists to make.
-POISON_SENTINEL: Final[np.double] = np.double(-999.0)
+POISON_SENTINEL: Final = np.double(-999.0)
 
-LOG2: Final[float] = np.log(2.0)
+LOG2: Final = np.log(2.0)

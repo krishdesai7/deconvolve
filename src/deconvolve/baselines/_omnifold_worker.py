@@ -49,12 +49,8 @@ _ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
 
 
 def _device_of(model: object) -> str:
-    """Where TensorFlow actually placed the work.
-
-    Recorded because the failure that matters here is silent: a TF that cannot
-    load its CUDA libraries reports no GPU, runs on the CPU, and returns correct
-    weights tens of times slower. Nothing raises, so the only way the caller can
-    tell is if this string comes back.
+    """TensorFlow device. If TF cannot load its CUDA libraries reports no GPU and runs
+    on the CPU tens of times slower.
     """
     import tensorflow as tf
 
@@ -64,17 +60,9 @@ def _device_of(model: object) -> str:
 
 
 def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
-    """Wrap `RunStep1`/`RunStep2` so each iteration reports its own duration.
-
-    MultiFold's two steps are the whole of the cost and they are not
-    symmetric --- step 1 reweights at detector level, step 2 at particle level
-    --- so a single `unfold_seconds` hides which half a long run spent its time
-    in, and whether the per-iteration cost is flat or climbing.
-
-    Wrapping rather than reading: OmniFold exposes no timing of its own. The
-    attributes are checked before being replaced, so a future rename degrades
-    to an empty breakdown and the totals still arrive, rather than taking the
-    baseline down over its own instrumentation.
+    """Wrap `RunStep1`/`RunStep2` so each iteration reports its own duration
+    since OmniFold exposes no timing of its own. MultiFold's two steps are not symmetric
+    in time cost.
     """
     step1: list[float] = []
     step2: list[float] = []
