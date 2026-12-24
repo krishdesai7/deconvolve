@@ -7,7 +7,7 @@
 
 ## Single precision
 
-The event dtype is defined once, as `EVENT_DTYPE = np.single` in `deconvolve.coretypes.constants`, with the corresponding array type `EventArray` in `deconvolve.coretypes.types`. The network layers are declared float32, and 64-bit JAX arrays are disabled (`JAX_ENABLE_X64=0`), so values are not silently promoted to float64 during training. There is no option to change the dtype.
+The event dtype is defined once, as `EVENT_DTYPE = np.single` in `deconvolve.coretypes.constants`, and the array type `EventArray` in `deconvolve.coretypes.types` and the dtypes of the network layers are both defined in terms of it. In addition, 64-bit JAX arrays are disabled (`JAX_ENABLE_X64=0`), so values are not silently promoted to float64 during training. There is no option to change the dtype.
 
 Single precision is sufficient for this problem. The jet observables lose at most half a unit in the last place when stored as float32. In a comparison over 320 paired seeds, float32 and float64 training gave indistinguishable unfolding performance: the difference between them was smaller than the variation between seeds within either precision (`benchmarks/precision.py`, `benchmarks/compare_precision.py`).
 

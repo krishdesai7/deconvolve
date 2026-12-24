@@ -237,7 +237,7 @@ This build relies on the JAX backend.
 
 ### Precision
 
-The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, with the annotation alias `EventArray` alongside it; `JAX_ENABLE_X64=0` and the `dtype=` arguments in `src/deconvolve/training/models.py` follow from it.
+The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it; `JAX_ENABLE_X64=0` is set to match.
 
 Every jet observable is float32-clean. In particular, `mass` and `mult` survive a float32 round trip bit-exactly, and the others lose exactly half a ULP, the least a cast can cost. Across 320 paired seeds, single and double precision are indistinguishable on unfolding improvement to within 3.5 sigma, while the seed-to-seed spread within either precision is larger than the gap between them. `benchmarks/precision.py` reproduces the comparison and `benchmarks/compare_precision.py` runs the statistics.
 

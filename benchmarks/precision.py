@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -47,7 +46,6 @@ from scipy.stats import (
 N_SAMPLES: int = 200_000
 DIM: int = 6
 EPOCHS: int = 40
-REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 
 
 def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
