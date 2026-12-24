@@ -72,7 +72,7 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import numpy as np
 from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import DeconvolveDataset, load_jet_dataset
-from deconvolve.evaluation.evaluate import _improvement, _wd_per_dim
+from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from scipy.optimize import root
 
@@ -304,8 +304,9 @@ def _report_level(
     variables: tuple[str, ...],
     /,
 ) -> float:
-    before = _wd_per_dim(ref=reference, comp=comparison)
-    after = _wd_per_dim(ref=reference, comp=comparison, weights=w)
+    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=w)
+    before = _wd_per_dim(samples.unweighted())
+    after = _wd_per_dim(samples)
     logger.info("  %s level", name)
     for i, var in enumerate(variables):
         logger.info(

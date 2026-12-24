@@ -20,7 +20,7 @@ from deconvolve.coretypes import (
     load_run_config,
 )
 from deconvolve.data import load_jet_dataset
-from deconvolve.evaluation.evaluate import _improvement, _wd_per_dim
+from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import (
     MMD_SUBSAMPLE,
@@ -213,10 +213,9 @@ def _report_level(
     variables: tuple[str, ...],
     /,
 ) -> None:
-    before: NDArray[np.double] = _wd_per_dim(ref=reference, comp=comparison)
-    after: NDArray[np.double] = _wd_per_dim(
-        ref=reference, comp=comparison, weights=weights
-    )
+    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
+    before: NDArray[np.double] = _wd_per_dim(samples.unweighted())
+    after: NDArray[np.double] = _wd_per_dim(samples)
     logger.info("  %s level", name)
     for i, var in enumerate(iterable=variables):
         logger.info(

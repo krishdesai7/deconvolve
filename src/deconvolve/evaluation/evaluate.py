@@ -6,10 +6,11 @@ number per level, the sliced Wasserstein distance, because every per-dimension
 metric is blind to correlations by construction: two samples with identical
 marginals and different joint structure score identically on all of them.
 
-**Every one of them runs on device**, from NumPy inputs. The `jnp`
-implementation is vectorized across dimensions, so one dispatch computes every
-column, and only the per-dimension reduced scalars cross back to the host. Measured at
-100k-vs-100k in 6D: ~0.28s of compute plus a one-time XLA compile.
+**Every one of them runs on device**, on a `DeviceSamples` that uploads the
+events once for all of them. The `jnp` implementation is vectorized across
+dimensions, so one dispatch computes every column, and only the per-dimension
+reduced scalars cross back to the host. Measured at 100k-vs-100k in 6D: ~0.28s
+of compute plus a one-time XLA compile.
 
 Scores stay float64. Only the reductions over the full sample happen in
 float32, and each is arranged so its error is relative to the answer rather
@@ -166,25 +167,45 @@ def _as_columns(ref: EventArray, comp: EventArray) -> tuple[EventArray, EventArr
     return ref, comp
 
 
-def _prepare(
-    ref: EventArray, comp: EventArray, weights: EventArray | None
-) -> tuple[JaxArray, JaxArray, JaxArray]:
-    """Both samples as device `(n, dim)` arrays, plus the weight vector.
+class DeviceSamples(NamedTuple):
+    """A weighted comparison on device: what every metric below scores.
 
-    The one host-to-device step of every metric here: they take NumPy, whoever
-    made the weights, and return host scores.
-
-    Unweighted is `weights = 1`, not a separate branch: a `None` would be a
-    different trace and so a second XLA compile of every kernel below, for a
-    multiplication by one.
+    Built once per pair of samples with `from_host`, then passed to as many
+    metrics as are wanted, so the events are uploaded once however many scores
+    are taken of them. `ref` and `comp` are `(n, dim)`; `weights` has one entry
+    per event of `comp`, the only side that is ever reweighted.
     """
-    ref_2d, comp_2d = _as_columns(ref, comp)
-    w: JaxArray = (
-        jnp.ones(shape=(comp_2d.shape[0],), dtype=EVENT_DTYPE)
-        if weights is None
-        else jnp.asarray(a=weights)
-    )
-    return jnp.asarray(a=ref_2d), jnp.asarray(a=comp_2d), w
+
+    ref: JaxArray
+    comp: JaxArray
+    weights: JaxArray
+
+    @classmethod
+    def from_host(
+        cls, ref: EventArray, comp: EventArray, weights: EventArray | None = None
+    ) -> DeviceSamples:
+        """Upload both samples, and the weights if there are any."""
+        ref_2d, comp_2d = _as_columns(ref, comp)
+        return cls(
+            ref=jnp.asarray(a=ref_2d),
+            comp=jnp.asarray(a=comp_2d),
+            weights=_unit_weights(len(comp_2d))
+            if weights is None
+            else jnp.asarray(a=weights),
+        )
+
+    def unweighted(self) -> DeviceSamples:
+        """The same events before reweighting, without uploading them again."""
+        return self._replace(weights=_unit_weights(self.comp.shape[0]))
+
+
+def _unit_weights(n: int, /) -> JaxArray:
+    """Unweighted is `weights = 1`, not a separate branch.
+
+    A `None` would be a different trace and so a second XLA compile of every
+    kernel below, for a multiplication by one.
+    """
+    return jnp.ones(shape=(n,), dtype=EVENT_DTYPE)
 
 
 def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
@@ -333,23 +354,19 @@ def _normalize(counts: JaxArray) -> NDArray[np.double]:
 
 
 def _wd_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
 ) -> NDArray[np.double]:
     """1D Wasserstein distance per dimension.
 
     `weights` reweights `comp` only, and is normalized, so scaling all of them
     by a constant cannot change a distance.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    return np.asarray(a=_cdf_gap_integral(ref_2d, comp_2d, weights=w), dtype=np.double)
+    ref, comp, weights = samples
+    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=np.double)
 
 
 def _normalized_histograms(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> tuple[NDArray[np.double], NDArray[np.double]]:
     """The `(p, q)` probability histograms, `(dim, n_bins)` each.
@@ -359,9 +376,9 @@ def _normalized_histograms(
     range. `weights` reweights `comp` only, and an all-zero histogram is left
     unnormalized rather than divided by zero.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    edges: JaxArray = jnp.asarray(a=_bin_edges(ref_2d, comp_2d, n_bins))
-    h_ref, h_comp = _histogram_kernel(ref_2d, comp_2d, w, edges)
+    ref, comp, weights = samples
+    edges: JaxArray = jnp.asarray(a=_bin_edges(ref, comp, n_bins))
+    h_ref, h_comp = _histogram_kernel(ref, comp, weights, edges)
     return _normalize(counts=h_ref), _normalize(counts=h_comp)
 
 
@@ -424,25 +441,19 @@ def _triangular_from_histograms(
 
 
 def _js_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> NDArray[np.double]:
     """JS divergence (squared JS distance) per dimension."""
-    return _js_from_histograms(*_normalized_histograms(ref, comp, weights, n_bins))
+    return _js_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
 def _triangular_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> NDArray[np.double]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension."""
-    return _triangular_from_histograms(
-        *_normalized_histograms(ref, comp, weights, n_bins)
-    )
+    return _triangular_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
 class MetricSet(NamedTuple):
@@ -457,9 +468,7 @@ class MetricSet(NamedTuple):
 
 
 def _metrics_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> MetricSet:
     """All three metrics in one device pass.
@@ -470,9 +479,9 @@ def _metrics_per_dim(
     over `dim x n_bins` values -- the reason `evaluate_run` goes through here
     and the single-metric helpers stay for the callers that want one number.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    edges: JaxArray = jnp.asarray(_bin_edges(ref_2d, comp_2d, n_bins))
-    distance, h_ref, h_comp = _metrics_kernel(ref_2d, comp_2d, w, edges)
+    ref, comp, weights = samples
+    edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
+    distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
     p: NDArray[np.double] = _normalize(counts=h_ref)
     q: NDArray[np.double] = _normalize(counts=h_comp)
     return MetricSet(
@@ -535,9 +544,7 @@ def _projected_w1(
 
 
 def _sliced_wasserstein(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | None = None,
+    samples: DeviceSamples,
     n_projections: int = SLICED_PROJECTIONS,
     seed: int = SLICED_SEED,
 ) -> float:
@@ -557,20 +564,20 @@ def _sliced_wasserstein(
     `weights` reweights `comp` only, as everywhere else in this module. The
     per-direction distances are averaged on the host in float64.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    centre: JaxArray = jnp.mean(a=ref_2d, axis=0)
-    spread: JaxArray = jnp.std(a=ref_2d, axis=0)
+    ref, comp, weights = samples
+    centre: JaxArray = jnp.mean(a=ref, axis=0)
+    spread: JaxArray = jnp.std(a=ref, axis=0)
     scale: JaxArray = jnp.where(spread > 0, spread, 1.0)
-    ref_std: JaxArray = (ref_2d - centre) / scale
-    comp_std: JaxArray = (comp_2d - centre) / scale
+    ref_std: JaxArray = (ref - centre) / scale
+    comp_std: JaxArray = (comp - centre) / scale
 
-    directions: EventArray = _sliced_directions(ref_2d.shape[1], n_projections, seed)
+    directions: EventArray = _sliced_directions(ref.shape[1], n_projections, seed)
     distances: list[NDArray[np.double]] = [
         np.asarray(
             a=_projected_w1(
                 ref_std,
                 comp_std,
-                w,
+                weights,
                 jnp.asarray(directions[:, start : start + _SLICED_BLOCK]),
             ),
             dtype=np.double,
@@ -580,16 +587,14 @@ def _sliced_wasserstein(
     return float(np.mean(a=np.concatenate(distances)))
 
 
-def joint_entry(
-    ref: EventArray, comp: EventArray, weights: EventArray
-) -> JointMetricRecord:
+def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
     """One level's record under `metrics.json`'s `JOINT_METRICS_KEY`.
 
     Shared with the baselines, so every method is scored over the same
     directions.
     """
-    was: float = _sliced_wasserstein(ref, comp)
-    now: float = _sliced_wasserstein(ref, comp, weights)
+    was: float = _sliced_wasserstein(samples.unweighted())
+    now: float = _sliced_wasserstein(samples)
     return {
         "sliced_wasserstein_before": was,
         "sliced_wasserstein_after": now,
@@ -667,12 +672,13 @@ def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
         ("detector", test.data, test.mc.x),
         ("particle", test.require_truth(), test.mc.z),
     ]:
-        before: MetricSet = _metrics_per_dim(ref=data, comp=mc)
-        after: MetricSet = _metrics_per_dim(ref=data, comp=mc, weights=w)
+        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=w)
+        before: MetricSet = _metrics_per_dim(samples.unweighted())
+        after: MetricSet = _metrics_per_dim(samples)
 
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = _metric_entry(before, after, index=i)
-        joint[level] = joint_entry(ref=data, comp=mc, weights=w)
+        joint[level] = joint_entry(samples)
 
     # After every per-variable entry, so the file still reads detector then
     # particle top to bottom before the joint summary.

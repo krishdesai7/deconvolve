@@ -45,7 +45,12 @@ from deconvolve.data.device import TrainSplit
 
 # Private on purpose: the point is to time what `evaluate` runs, not a
 # re-implementation of it that can drift.
-from deconvolve.evaluation.evaluate import _js_per_dim, _triangular_per_dim, _wd_per_dim
+from deconvolve.evaluation.evaluate import (
+    DeviceSamples,
+    _js_per_dim,
+    _triangular_per_dim,
+    _wd_per_dim,
+)
 from deconvolve.training.engine import train
 
 if TYPE_CHECKING:
@@ -88,19 +93,23 @@ def _sample(rng: np.random.Generator) -> Populations:
 
 def _time_metrics(test: Populations, weights: EventArray) -> None:
     """The 12 passes `evaluate._evaluate_one` makes, timed by metric."""
-    levels: list[tuple[EventArray, EventArray]] = [
-        (test.data, test.mc.x),
-        (test.require_truth(), test.mc.z),
-    ]
+    with phase("  evaluate: host -> device transfer (2 levels)"):
+        levels: list[DeviceSamples] = [
+            DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights),
+            DeviceSamples.from_host(
+                ref=test.require_truth(), comp=test.mc.z, weights=weights
+            ),
+        ]
+        _ = jax.block_until_ready(x=levels)
     for label, fn in (
         ("wasserstein", _wd_per_dim),
         ("jensenshannon", _js_per_dim),
         ("triangular", _triangular_per_dim),
     ):
         with phase(f"  evaluate: {label} (2 levels x before+after)"):
-            for ref, comp in levels:
-                _: NDArray[np.double] = fn(ref=ref, comp=comp)
-                _: NDArray[np.double] = fn(ref=ref, comp=comp, weights=weights)
+            for samples in levels:
+                _: NDArray[np.double] = fn(samples.unweighted())
+                _: NDArray[np.double] = fn(samples)
 
 
 def main() -> None:

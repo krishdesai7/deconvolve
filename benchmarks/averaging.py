@@ -56,7 +56,12 @@ import jax.numpy as jnp
 import numpy as np
 import typer
 from deconvolve.coretypes import EVENT_DTYPE, Split, artifacts_dir, load_run_config
-from deconvolve.evaluation.evaluate import _improvement, _load_splits, _wd_per_dim
+from deconvolve.evaluation.evaluate import (
+    DeviceSamples,
+    _improvement,
+    _load_splits,
+    _wd_per_dim,
+)
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
 from deconvolve.training.mmd import (
@@ -202,8 +207,9 @@ def _report(
         ("particle", test_pop.require_truth(), test_pop.mc.z),
         ("detector", test_pop.data, test_pop.mc.x),
     ):
-        before: NDArray[np.double] = _wd_per_dim(ref=ref, comp=comp)
-        after: NDArray[np.double] = _wd_per_dim(ref=ref, comp=comp, weights=w)
+        samples = DeviceSamples.from_host(ref=ref, comp=comp, weights=w)
+        before: NDArray[np.double] = _wd_per_dim(samples.unweighted())
+        after: NDArray[np.double] = _wd_per_dim(samples)
         per_var: list[float] = list(
             starmap(_improvement, zip(before, after, strict=True))
         )

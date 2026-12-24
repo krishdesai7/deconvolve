@@ -6,6 +6,7 @@ from . import evaluate, plotting
 from .evaluate import (
     SLICED_PROJECTIONS,
     SLICED_SEED,
+    DeviceSamples,
     MetricSet,
     apply_to_runs,
     evaluate_run,
@@ -63,6 +64,7 @@ __all__: Final[Sequence[str]] = (
     "Z_DECONVOLVE",
     "AxesHist",
     "BaselineOverlay",
+    "DeviceSamples",
     "MetricSet",
     "apply_to_runs",
     "evaluate",

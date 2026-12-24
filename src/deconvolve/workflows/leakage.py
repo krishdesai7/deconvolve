@@ -24,6 +24,7 @@ from ..coretypes import (
 )
 from ..data import DeconvolveDataset
 from ..evaluation.evaluate import (
+    DeviceSamples,
     _collect_test_data,
     _improvement,
     _triangular_per_dim,
@@ -101,10 +102,12 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
         ("DETECTOR", test.data, test.mc.x),
         ("PARTICLE", test.require_truth(), test.mc.z),
     ]:
-        wd_b: float = _wd_per_dim(ref, comp)[0]
-        wd_a: float = _wd_per_dim(ref, comp, weights=w)[0]
-        td_b: float = _triangular_per_dim(ref, comp)[0]
-        td_a: float = _triangular_per_dim(ref, comp, weights=w)[0]
+        after = DeviceSamples.from_host(ref, comp, weights=w)
+        before: DeviceSamples = after.unweighted()
+        wd_b: float = _wd_per_dim(before)[0]
+        wd_a: float = _wd_per_dim(after)[0]
+        td_b: float = _triangular_per_dim(before)[0]
+        td_a: float = _triangular_per_dim(after)[0]
         logger.info(
             "%10s (x%g)  Wasserstein: %.2f → %.2f (%+.1f%%)  Δ: %.2f → %.2f (%+.1f%%)",
             level,

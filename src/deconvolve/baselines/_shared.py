@@ -1,14 +1,11 @@
-"""The part of a baseline that is not the unfolding method.
+"""Baseline code shared across unfolding methods.
 
-Reading a run's config, rebuilding its populations, and scoring the resulting
-weights with the same metrics Deconvolve is scored by.
+Reading a run's config, rebuilding its populations, and scoring the resulting weights
+with the same metrics Deconvolve is scored by.
 
-A baseline attempts the same task Deconvolve does -- generate weights that reweight
-Generation, using only the relationship between Data and Simulation -- so it
-needs the same run config, the same event populations, and the same metric
-record. Keeping those here means a comparison is a comparison of unfolding
-methods and nothing else; both IBU and OmniFold are callers into this shared
-scoring path.
+A baseline attempts the same task Deconvolve does. It generates weights that reweight
+Generation, using only the relationship between Data and Simulation, so it needs the
+same run config, the same event populations, and the same metric record.
 """
 
 from __future__ import annotations
@@ -19,6 +16,7 @@ import numpy as np
 
 from ..coretypes import RunConfig, Split, UnfoldingPopulations
 from ..evaluation.evaluate import (
+    DeviceSamples,
     _improvement,
     _js_per_dim,
     _load_splits,
@@ -103,18 +101,14 @@ def evaluate_dimension(
     weights: EventArray,
 ) -> MetricRecord:
     """Score one dimension before and after reweighting `comparison`."""
-    wasserstein_before: float = _wd_per_dim(ref=reference, comp=comparison)[0]
-    wasserstein_after: float = _wd_per_dim(
-        ref=reference, comp=comparison, weights=weights
-    )[0]
-    jensenshannon_before: float = _js_per_dim(ref=reference, comp=comparison)[0]
-    jensenshannon_after: float = _js_per_dim(
-        ref=reference, comp=comparison, weights=weights
-    )[0]
-    triangular_before: float = _triangular_per_dim(ref=reference, comp=comparison)[0]
-    triangular_after: float = _triangular_per_dim(
-        ref=reference, comp=comparison, weights=weights
-    )[0]
+    after = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
+    before: DeviceSamples = after.unweighted()
+    wasserstein_before: float = _wd_per_dim(before)[0]
+    wasserstein_after: float = _wd_per_dim(after)[0]
+    jensenshannon_before: float = _js_per_dim(before)[0]
+    jensenshannon_after: float = _js_per_dim(after)[0]
+    triangular_before: float = _triangular_per_dim(before)[0]
+    triangular_after: float = _triangular_per_dim(after)[0]
     return {
         "wasserstein_before": wasserstein_before,
         "wasserstein_after": wasserstein_after,
@@ -142,8 +136,12 @@ def evaluate_joint(
     thing the per-dimension scores cannot see.
     """
     return {
-        "detector": joint_entry(ref=test.data, comp=test.mc.x, weights=weights),
+        "detector": joint_entry(
+            DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights)
+        ),
         "particle": joint_entry(
-            ref=test.require_truth(), comp=test.mc.z, weights=weights
+            DeviceSamples.from_host(
+                ref=test.require_truth(), comp=test.mc.z, weights=weights
+            )
         ),
     }
