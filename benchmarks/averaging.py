@@ -78,6 +78,7 @@ if TYPE_CHECKING:
         Populations,
         RunConfig,
     )
+    from jax import Array
     from numpy.typing import NDArray
 
 
@@ -168,8 +169,9 @@ def _mmd_scorer(test_pop: Populations, seed: int, /) -> Callable[[EventArray], f
     m: int = min(MMD_SUBSAMPLE, n_nat, n_mc)
     i_nat: NDArray[np.intp] = subsample_indices(seed, n_nat, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
-    ref, comp = test_pop.data[i_nat], test_pop.mc.x[i_mc]
-    cache = build_cache(ref, comp, sigmas=bandwidths(jnp.asarray(a=ref)))
+    ref: Array = jnp.asarray(a=test_pop.data[i_nat])
+    comp: Array = jnp.asarray(a=test_pop.mc.x[i_mc])
+    cache = build_cache(ref, comp, sigmas=bandwidths(ref))
 
     def score(w: EventArray, /) -> float:
         return float(weighted_mmd(cache, jnp.asarray(a=w[i_mc]))[0])

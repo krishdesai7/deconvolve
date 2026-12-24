@@ -363,7 +363,8 @@ def _run_weights(
         [np.ones(shape=len(pop.data), dtype=EVENT_DTYPE), raw_mc]
     )
     w: EventArray = np.asarray(
-        a=normalize_weights(raw, y, np.ones_like(a=y)), dtype=EVENT_DTYPE
+        a=normalize_weights(jnp.asarray(raw), jnp.asarray(y), jnp.ones_like(a=y)),
+        dtype=EVENT_DTYPE,
     )
     return x, y, w
 
@@ -442,7 +443,12 @@ def diagnostic_c(
     )
     # Scored with the training loop's own function, so this is `val_d` as
     # `history.npz` defines it and not merely something close to it.
-    bce: Array = weighted_bce(d_out, y_va, w_va, np.ones_like(a=y_va))
+    bce: Array = weighted_bce(
+        jnp.asarray(d_out),
+        jnp.asarray(y_va),
+        jnp.asarray(w_va),
+        jnp.ones_like(a=y_va),
+    )
     # `val_d` at the *selected* epoch, not the run's minimum over epochs. Those
     # are different generators: the saved model is the one from `best_epoch`,
     # and the minimum of `val_d` is usually some other epoch entirely, whose
@@ -509,8 +515,9 @@ def _mmd2(
     off the end of the other. `train._detector_arrays` draws them separately
     for the same reason; this mirrors it.
     """
-    ref, comp = reference[i_nature], comparison[i_mc]
-    sigmas: tuple[float, ...] = bandwidths(jnp.asarray(ref))
+    ref: Array = jnp.asarray(a=reference[i_nature])
+    comp: Array = jnp.asarray(a=comparison[i_mc])
+    sigmas: tuple[float, ...] = bandwidths(ref)
     cache = build_cache(ref, comp, sigmas=sigmas)
     mmd2, ess = weighted_mmd(cache, jnp.asarray(a=w[i_mc]))
     return float(mmd2), float(ess)

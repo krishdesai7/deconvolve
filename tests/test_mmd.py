@@ -8,6 +8,7 @@ reason selection is built on this instead.
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from deconvolve.coretypes import EVENT_DTYPE
@@ -181,14 +182,13 @@ class TestWeightedMMD:
         a, _ = weighted_mmd(
             build_cache(x32, y32, sigmas=sig), jnp.asarray(w, EVENT_DTYPE)
         )
-        x64 = np.asarray(x32, dtype=np.float64)
-        y64 = np.asarray(y32, dtype=np.float64)
-        # Passing float64 is the whole point of this test; the signature is
-        # pinned to float32.
-        b, _ = weighted_mmd(
-            build_cache(x64, y64, sigmas=sig),  # pyrefly: ignore[bad-argument-type]
-            jnp.asarray(w),
-        )
+        # Without 64-bit mode JAX narrows its inputs to float32, and the
+        # "reference" is this same calculation again.
+        with jax.enable_x64(True):
+            x64 = jnp.asarray(np.asarray(x32), dtype=np.double)
+            y64 = jnp.asarray(np.asarray(y32), dtype=np.double)
+            b, _ = weighted_mmd(build_cache(x64, y64, sigmas=sig), jnp.asarray(w))
+            assert b.dtype == np.double
         np.testing.assert_allclose(float(a), float(b), atol=1e-6)
 
     def test_monotone_along_the_path_to_the_exact_weights(self) -> None:

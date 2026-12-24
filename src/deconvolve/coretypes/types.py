@@ -9,8 +9,10 @@ from jax import Array as JaxArray
 
 if TYPE_CHECKING:
     from os import PathLike
+    from typing import Any
 
     from numpy.typing import ArrayLike, NDArray
+    from shape_extensions import IntVar
 
     from ..training import TrainState
     from .constants import EVENT_DTYPE
@@ -42,22 +44,28 @@ class KerasVariable(Protocol):
 
 
 class DeconvolveModel(Protocol):
+    """Either network: a batch of events in, one number per event out.
+
+    The output keeps its trailing axis of one, so a caller that forgets to
+    squeeze it gets an `(n, n)` broadcast, which the shapes here expose.
+    """
+
     @property
     def trainable_variables(self) -> list[KerasVariable]: ...
 
     @property
     def non_trainable_variables(self) -> list[KerasVariable]: ...
 
-    def __call__(self, inputs: ArrayLike, /) -> JaxArray: ...
+    def __call__(self, inputs: ArrayLike, /) -> JaxArray[[Any, 1]]: ...
 
-    def stateless_call(
+    def stateless_call[N: IntVar, D: IntVar](
         self,
         trainable_variables: Variables,
         non_trainable_variables: Variables,
-        inputs: ArrayLike,
+        inputs: JaxArray[[N, D]],
         *,
         training: bool,
-    ) -> tuple[JaxArray, Variables]: ...
+    ) -> tuple[JaxArray[[N, 1]], Variables]: ...
 
     def save(self, filepath: str | PathLike[str]) -> None: ...
 

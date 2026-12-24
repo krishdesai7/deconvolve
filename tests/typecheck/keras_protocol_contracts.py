@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, assert_type
+from typing import TYPE_CHECKING, Any, assert_type
 
 from deconvolve.coretypes import (
     DeconvolveModel,
@@ -27,20 +27,22 @@ from jax._src.basearray import Array as JaxArray
 if TYPE_CHECKING:
     from deconvolve.coretypes import EvalStep, EventArray, StatelessOptimizer, TrainStep
     from numpy.typing import ArrayLike
+    from shape_extensions import IntVar
 
 
-def check_protocol_surfaces(
+def check_protocol_surfaces[N: IntVar, D: IntVar](
     model: DeconvolveModel,
     optimizer: StatelessOptimizer,
     variable: KerasVariable,
     inputs: ArrayLike,
+    batch: JaxArray[[N, D]],
     state: Variables,
 ) -> None:
     assert_type(model.trainable_variables, list[KerasVariable])
     assert_type(model.non_trainable_variables, list[KerasVariable])
-    assert_type(model(inputs), JaxArray)
-    output, next_state = model.stateless_call(state, state, inputs, training=True)
-    assert_type(output, JaxArray)
+    assert_type(model(inputs), JaxArray[[Any, 1]])
+    output, next_state = model.stateless_call(state, state, batch, training=True)
+    assert_type(output, JaxArray[[N, 1]])
     assert_type(next_state, Variables)
     model.save(filepath="model.keras")
 

@@ -40,7 +40,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from shape_extensions import IntVar
 
-    from ..coretypes import EVENT_DTYPE
 
 # Bracketing the median heuristic. A single bandwidth is blind at every other
 # scale, and a sum of RBFs is still a characteristic kernel, so this is free.
@@ -76,8 +75,8 @@ class MMDCache[M: IntVar](NamedTuple):
 
 
 def squared_distances[N: IntVar, M: IntVar, D: IntVar](
-    a: Array[[N, D]] | NDArray[EVENT_DTYPE],
-    b: Array[[M, D]] | NDArray[EVENT_DTYPE],
+    a: Array[[N, D]],
+    b: Array[[M, D]],
     /,
 ) -> Array[[N, M]]:
     """Pairwise squared distances via expansion, never an (n, m, d) tensor."""
@@ -88,9 +87,7 @@ def squared_distances[N: IntVar, M: IntVar, D: IntVar](
     )
 
 
-def median_bandwidth[N: IntVar, D: IntVar](
-    x: Array[[N, D]] | NDArray[EVENT_DTYPE], /
-) -> float:
+def median_bandwidth[N: IntVar, D: IntVar](x: Array[[N, D]], /) -> float:
     """`sigma` such that the kernel at the median distance is `exp(-1)`.
 
     Computed from the data side alone. `x_data` is fixed by `data_seed`, so
@@ -101,7 +98,7 @@ def median_bandwidth[N: IntVar, D: IntVar](
 
 
 def bandwidths[N: IntVar, D: IntVar](
-    x: Array[[N, D]] | NDArray[EVENT_DTYPE],
+    x: Array[[N, D]],
     /,
     *,
     scales: Sequence[float] = _SCALES,
@@ -118,8 +115,8 @@ def subsample_indices(seed: int, n: int, m: int, /) -> NDArray[np.intp]:
 
 
 def _kernel[N: IntVar, M: IntVar, D: IntVar](
-    a: Array[[N, D]] | NDArray[EVENT_DTYPE],
-    b: Array[[M, D]] | NDArray[EVENT_DTYPE],
+    a: Array[[N, D]],
+    b: Array[[M, D]],
     sigmas: Sequence[float],
     /,
 ) -> Array[[N, M]]:
@@ -131,8 +128,8 @@ def _kernel[N: IntVar, M: IntVar, D: IntVar](
 
 
 def build_cache[N: IntVar, M: IntVar, D: IntVar](
-    x_data: Array[[N, D]] | NDArray[EVENT_DTYPE],
-    y_mc: Array[[M, D]] | NDArray[EVENT_DTYPE],
+    x_data: Array[[N, D]],
+    y_mc: Array[[M, D]],
     /,
     *,
     sigmas: Sequence[float],

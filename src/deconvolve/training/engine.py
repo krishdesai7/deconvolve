@@ -46,7 +46,6 @@ from jaxtyping import Array, Float, Int, jaxtyped
 from ..coretypes import (
     COMPILE_CACHE_DIR,
     DEFAULT_LAMBDA_DISPERSION,
-    EVENT_DTYPE,
     LAMBDA_GP,
     Objective,
     Variables,
@@ -256,9 +255,9 @@ class RunCarry(NamedTuple):
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def normalize_weights(
-    raw_w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    raw_w: Float[Array, " n"],
+    y: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, " n"]:
     """Per-batch weights: fixed at 1 for nature, renormalized to count for MC.
@@ -278,11 +277,7 @@ def normalize_weights(
     """
     one: Float[Array, " n"] = jnp.ones_like(a=y)
     n_mc: Float[Array, ""] = jnp.sum(a=mask * (one - y))
-    # `np.double`, alone among the annotations here: the numpy stubs promote
-    # `ndarray * <unknown>` to float64, so an `EVENT_DTYPE` union member does not
-    # typecheck. At runtime `n_mc` is a JAX array and takes the operation, so
-    # this is always `Array` -- the double is a stub artefact, not a dtype.
-    w_mc_norm: Float[Array | NDArray[np.double], " n"] = (
+    w_mc_norm: Float[Array, " n"] = (
         raw_w * n_mc / (jnp.sum(a=mask * raw_w * (one - y)) + EPS)
     )
     return jnp.multiply(mask, y + (one - y) * w_mc_norm)
@@ -291,9 +286,9 @@ def normalize_weights(
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def weight_dispersion(
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    w: Float[Array, " n"],
+    y: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """How far the generator has travelled from `w = 1`, as one number.
@@ -317,7 +312,7 @@ def weight_dispersion(
     protect at small `w`.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=y)
-    mc: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * (one - y)
+    mc: Float[Array, " n"] = mask * (one - y)
     n_mc: Float[Array, ""] = jnp.sum(a=mc)
     mean_w: Float[Array, ""] = jnp.sum(a=mc * w) / (n_mc + EPS)
     return jnp.sum(a=mc * jnp.square(w - mean_w)) / (n_mc + EPS)
@@ -326,10 +321,10 @@ def weight_dispersion(
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def bce_sums(
-    d_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    d_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> tuple[Float[Array, ""], Float[Array, ""]]:
     """Masked weighted BCE, unnormalized, paired with the count it divides by.
@@ -338,19 +333,19 @@ def bce_sums(
     `jnp.sum(...) / n` rather than a mean.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=d_out)
-    terms: Float[Array | NDArray[EVENT_DTYPE], " n"] = w * y * jnp.log(
-        d_out + EPS
-    ) + w * (one - y) * jnp.log(one - d_out + EPS)
+    terms: Float[Array, " n"] = w * y * jnp.log(d_out + EPS) + w * (one - y) * jnp.log(
+        one - d_out + EPS
+    )
     return -jnp.sum(a=mask * terms), jnp.sum(a=mask)
 
 
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def weighted_bce(
-    d_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    d_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """Weighted binary cross-entropy over one batch: `bce_sums`, divided out.
@@ -365,10 +360,10 @@ def weighted_bce(
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def critic_sums(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    f_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, " 4"]:
     """The critic gap's four sums: data `f`, data count, MC `w*f`, MC weight.
@@ -379,8 +374,8 @@ def critic_sums(
     `critic_gap_from_sums`.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=f_out)
-    data: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * y
-    mc: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * (one - y)
+    data: Float[Array, " n"] = mask * y
+    mc: Float[Array, " n"] = mask * (one - y)
     return jnp.stack(
         arrays=[
             jnp.sum(a=data * f_out),
@@ -401,10 +396,10 @@ def critic_gap_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def critic_gap(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    f_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """The critic gap over one batch: `critic_sums`, combined.
@@ -420,7 +415,7 @@ def critic_gap(
 @static_jaxtyping("n d")
 def gradient_penalty(
     grad_x: Float[Array, " n d"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """One-sided penalty `max(0, |grad_x f| - 1)^2`, averaged over the rows.
@@ -447,10 +442,10 @@ def gradient_penalty(
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("n")
 def critic_loss(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    f_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """The critic's unpenalised loss: it ascends the gap, so the negation."""
