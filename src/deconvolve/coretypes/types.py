@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, TypedDict

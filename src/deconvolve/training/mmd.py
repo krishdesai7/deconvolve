@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 """Weighted maximum mean discrepancy, with everything constant precomputed.
 
 This exists because a GAN's loss is not a model-selection signal. It

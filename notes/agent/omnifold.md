@@ -25,7 +25,7 @@ JSON API shows only the latter, which makes 3.14 look unsatisfiable when it is n
 The worker is inside the package but is not part of it. Nothing imports it and
 nothing may: its module-level `KERAS_BACKEND=tensorflow` would race the
 package's `jax` pin. Two mechanisms keep it that way, both enforced rather than
-documented — pyrefly excuses only `**/*_worker.py`'s missing imports, and
+documented — pyrefly and ty excuse only `**/*_worker.py`'s missing imports, and
 `tests/test_omnifold.py::TestQuarantine` asserts the module is absent from
 `sys.modules` and that TensorFlow is not importable at all.
 

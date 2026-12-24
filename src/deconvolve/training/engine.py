@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form, invalid-type-arguments]
 """Adversarial training loop for Deconvolve, as a single fused XLA program.
 
 Keras 3 with the JAX backend. The min-max game needs two optimizers driven at

@@ -333,7 +333,7 @@ class TestBinning:
         edges: NDArray[np.double] = quantile_edges(column, n_bins=20)
 
         np.testing.assert_array_equal(
-            binned_spectra(column, narrow, edges=edges),  # pyrefly: ignore[bad-argument-type]
+            binned_spectra(column, narrow, edges=edges),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             binned_spectra(column, narrow.astype(np.double), edges=edges),
         )
 
@@ -774,8 +774,8 @@ class TestRunCell:
                 }
             )
             return TrainResult(
-                g=None,  # pyrefly: ignore[bad-argument-type]
-                d=None,  # pyrefly: ignore[bad-argument-type]
+                g=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+                d=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
                 history={},
                 seed=seed,
                 mmd_test=1.5e-4,

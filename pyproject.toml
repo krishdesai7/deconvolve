@@ -53,6 +53,7 @@
     "ruff>=0.17.7,<=0.17.8",
     "rust-just>=1.35.0,<=1.60",
     "tombi>=1.5.7",
+    "ty>=1.4.0",
     "types-pyyaml>=6.0.12,<=6.0.12.20261223",
     { include-group = "test" },
   ]
@@ -110,6 +111,12 @@
   repo  = "https://github.com/facebook/pyrefly-pre-commit"
   rev   = "1.5.3"
   hooks = [{ id = "pyrefly-check", name = "Pyrefly (type checking)", pass_filenames = false }]
+
+
+[[tool.prek.repos]]
+  repo  = "https://github.com/astral-sh/ty-pre-commit"
+  rev   = "v1.5.0"
+  hooks = [{ id = "ty" }]
 
 
 [[tool.prek.repos]]
@@ -290,12 +297,26 @@
     lsp.document-link.pypi-org.enabled = true
 
 
+[tool.ty]
+  src.exclude = ["legacy"]
+
+
+  # The quarantined TensorFlow workers import packages that cannot exist in this project's environment. Everything else in them is still checked.
+  [[tool.ty.overrides]]
+    include                = ["**/*_worker.py"]
+    rules.import-not-found = "ignore"
+
+
+  [tool.ty.analysis]
+    return-type-inference = "always"
+
+
 [tool.uv]
   required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
   ]
-  # Floor dates from when type checking went through `uv check`, which first worked here in 0.12.3. pyrefly and ruff are now run directly as locked dev dependencies, so a lower floor may also work; it has not been tested.
+  # Floor dates from when type checking went through `uv check`, which first worked here in 0.12.3. pyrefly, ty and ruff are now run directly as locked dev dependencies, so a lower floor may also work; it has not been tested.
   required-version      = ">=0.12.3"
   preview-features      = true
   # Safeguard against malicious updates to the project's dependencies.

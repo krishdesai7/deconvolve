@@ -421,7 +421,7 @@ uv run just validate    # all local, read-only validation (format, lint, typeche
 uv run just ci          # validate, then audit locked dependencies for known vulnerabilities
 uv run just test        # pytest, forwards extra args
 uv run just test-fast   # pytest, minus tests marked slow
-uv run just typecheck   # type checking using pyrefly
+uv run just typecheck   # type checking using pyrefly and ty
 uv run just lint-fix    # apply safe lint fixes, then format
 uv run just             # list every recipe
 ```
@@ -430,7 +430,7 @@ GitHub Actions runs the same suite on push.
 
 - [`uv`](https://docs.astral.sh/uv/) is used to manage dependencies and run the recipes.
 - [`ruff`](https://docs.astral.sh/ruff/) is used for linting and formatting.
-- [`pyrefly`](https://pyrefly.org/) at `--min-severity info` for type checking.
+- [`pyrefly`](https://pyrefly.org/) at `--min-severity info` plus `uv run --locked ty check` for type checking.
 - [`complexipy`](https://github.com/rohaquinlop/complexipy) enforces a maximum cognitive complexity of 10.
 
 ## Dependencies

@@ -18,7 +18,7 @@ Deconvolve is an adversarial machine learning package that uses adversarial lear
 
 ## Tooling Preferences
 
-- When working with Python, you may invoke the relevant `/astral:<skill>` for uv and ruff.
+- When working with Python, you may invoke the relevant `/astral:<skill>` for uv, ty, and ruff.
 
 ## Reference Docs
 

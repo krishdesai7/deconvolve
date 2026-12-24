@@ -6,7 +6,7 @@ default:
     @printf '  %-26s %s\n' '      validate'     '# Run all local, read-only validation.'
     @printf '  %-26s %s\n' '        format *args' '# Check formatting without modifying files.'
     @printf '  %-26s %s\n' '        lint'        '# Run Ruff lint checks.'
-    @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly type checks.'
+    @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly and ty type checks.'
     @printf '  %-26s %s\n' '        complexity'   '# Run complexity checks.'
     @printf '  %-26s %s\n' '        test *args'  '# Run tests, optionally forwarding arguments to pytest.'
     @printf '  %-26s %s\n' '      audit'        '# Audit locked dependencies for known vulnerabilities.'
@@ -27,9 +27,10 @@ format *args:
 lint:
     uv run --locked ruff check
 
-# Run Pyrefly type checks.
+# Run Pyrefly and ty type checks.
 typecheck:
     uv run --locked pyrefly check --min-severity info --remove-unused-ignores=all
+    uv run --locked ty check
 
 # Run complexity checks.
 complexity:
@@ -98,6 +99,7 @@ lint-fix-unsafe:
 infer:
     uv sync
     uv run pyrefly infer --containers
+    uv run ty check --fix
     just lint-fix
 
 # Upgrade all locked dependencies and synchronise the environment.

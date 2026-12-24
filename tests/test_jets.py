@@ -102,6 +102,7 @@ class TestColumnOrderFollowsTheRequest:
                 n_samples=_N,
                 batch_size=32,
                 cache_dir=cache,
+                # ty: ignore[invalid-argument-type]
                 variables=frozenset(("m", "w")),  # pyrefly: ignore[bad-argument-type]
             )
 
