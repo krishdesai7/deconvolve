@@ -4,7 +4,13 @@
 #     "numpy>=2.5.2",
 #     "omnifold",
 #     "tensorflow[and-cuda]; sys_platform == 'linux' and platform_machine == 'x86_64'",
-#     "tensorflow; sys_platform == 'darwin'",
+#     "tensorflow>=2.22",
+# ]
+#
+# [tool.uv]
+# override-dependencies = [
+#     "h5py>=3.11,<3.15; python_version < '3.14'",
+#     "h5py~=3.15.1; python_version >= '3.14'",
 # ]
 # ///
 """
@@ -17,15 +23,21 @@ subprocess rather than a module. `uv run` provisions the PEP 723 header above, a
 The header encodes:
 
 * `requires-python = ">=3.12,<3.15"`, the project's own range. The upper bound is
-  required because TensorFlow publishes no 3.15 wheels. 3.14 needs TensorFlow>=2.22.
+  required because TensorFlow publishes no 3.15 wheels.
+* `tensorflow>=2.22`, the version checked on Perlmutter without a CUDA module, and
+  the first with 3.14 wheels.
 * `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
-* `omnifold` unpinned, since it is the thing under comparison and pinning it
-  here would silently freeze the baseline at whatever version was current.
+* `omnifold` without a bound, because the version is frozen in
+  `_omnifold_worker.py.lock` beside this file. The host runs with `--locked`, so
+  changing the baseline's version takes a deliberate, committed lock upgrade.
+* the `h5py` overrides, which restate TensorFlow's own requirement. It differs by
+  wheel, and a lock reads only one wheel's metadata, so without them the lock
+  picks an `h5py` that has no 3.14 wheel.
 
-**On HPC this needs `module load cudatoolkit/12.9` or equivalent.** Without it TF
-cannot reach `libcusolver.so.11`, skips registering every GPU, and runs on the
-CPU. The reported device is written into the result and the host warns about it. See
-`benchmarks/gpu_coexistence.py`.
+No CUDA module is needed: `[and-cuda]` brings the CUDA 12 libraries, and the host
+removes `LD_LIBRARY_PATH` so that a system CUDA cannot shadow them. If TF still
+finds no GPU it runs on the CPU without raising, so the device is written into the
+result and the host warns about it. `benchmarks/_tf_probe_worker.py` diagnoses it.
 """
 
 from __future__ import annotations
@@ -108,7 +120,7 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
     out_dir = Path(str(object=payload["out_dir"]))
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    unfold = MultiFold(
+    unfold: MultiFold = MultiFold(
         "omnifold_baseline",
         MLP(x_data.shape[1]),
         MLP(x_data.shape[1]),
@@ -137,7 +149,7 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
     )
     # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
     # are comparable without the caller rescaling either.
-    weights = weights / weights.mean()
+    weights: EventArray = weights / weights.mean()
     reweight_seconds: float = time.perf_counter() - reweight_started
 
     np.savez(

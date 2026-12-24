@@ -5,7 +5,7 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import DEFAULT_PURITY_THRESHOLD, EVENT_DTYPE
 
 from tests._run_config import run_config_dict
 
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
+    from deconvolve.coretypes import MetricRecord, RunConfig
     from numpy import dtype, float64, ndarray
 
 
@@ -65,6 +66,7 @@ def test_evaluation_records_metrics_artifact_completion(
     import keras
     import numpy as np
     from deconvolve.coretypes import ZXY, Events
+    from deconvolve.data import ArrayDataset
     from deconvolve.evaluation import evaluate
 
     run_dir: Path = tmp_path / "sample-run"
@@ -77,22 +79,19 @@ def test_evaluation_records_metrics_artifact_completion(
 
     monkeypatch.setattr(keras.saving, "load_model", lambda _path: object())
     monkeypatch.setattr(
-        evaluate, "_load_splits", lambda _config: SimpleNamespace(test=object())
+        evaluate,
+        "_load_splits",
+        lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
-    # Both are called by keyword, so the stubs have to name their parameters.
-    def fake_collect_test_data(test_ds: object) -> ZXY:
-        del test_ds
-        return test_data
-
-    def fake_generator_weights(
+    # Called by keyword, so the stub has to name its parameter.
+    def fake_get_weights(
         model: object, z_gen: object
     ) -> ndarray[tuple[int], dtype[float64]]:
         del model, z_gen
         return np.ones(2)
 
-    monkeypatch.setattr(evaluate, "_collect_test_data", fake_collect_test_data)
-    monkeypatch.setattr(evaluate, "_generator_weights", fake_generator_weights)
+    monkeypatch.setattr(evaluate, "_get_weights", fake_get_weights)
     monkeypatch.setattr(
         evaluate,
         "_metrics_per_dim",
@@ -103,7 +102,7 @@ def test_evaluation_records_metrics_artifact_completion(
     monkeypatch.setattr(evaluate, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.evaluation.evaluate"):
-        _ = evaluate.evaluate_run(run_dir)
+        _ = evaluate.evaluate_run(run_dir, force=False)
 
     out_path: Path = run_dir / "artifacts" / "metrics.json"
     messages = [
@@ -121,7 +120,6 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     import numpy as np
-    from deconvolve.baselines import _shared as shared
     from deconvolve.baselines import ibu
 
     run_dir: Path = tmp_path / "sample-run"
@@ -130,7 +128,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
         json.dumps(run_config_dict(n_samples=2, batch_size=1))
     )
 
-    metric_record: shared.MetricRecord = {
+    metric_record: MetricRecord = {
         "wasserstein_before": 1.0,
         "wasserstein_after": 0.5,
         "wasserstein_improvement_pct": 50.0,
@@ -143,9 +141,9 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     }
 
     def fake_run_and_evaluate(
-        config: shared.RunConfig, n_iterations: int, purity_threshold: np.double
+        config: RunConfig, purity_threshold: EVENT_DTYPE, n_iterations: int
     ) -> ibu.IBUResult:
-        del config, n_iterations, purity_threshold
+        del config, purity_threshold, n_iterations
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
@@ -173,7 +171,12 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     monkeypatch.setattr(ibu, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.baselines.ibu"):
-        _ = ibu.evaluate_single(run_dir)
+        _ = ibu.evaluate_single(
+            run_dir,
+            purity_threshold=DEFAULT_PURITY_THRESHOLD,
+            force=False,
+            n_iterations=10,
+        )
 
     metrics_path: Path = run_dir / "artifacts" / "metrics_ibu.json"
     weights_path: Path = run_dir / "artifacts" / "ibu_weights.npz"
@@ -183,7 +186,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     ]
     assert metrics_path.exists()
     assert weights_path.exists()
-    assert json.loads(metrics_path.read_text()) == {
+    assert json.loads(metrics_path.read_text(encoding="utf-8")) == {
         "detector_mass": metric_record,
         "joint": {},
     }

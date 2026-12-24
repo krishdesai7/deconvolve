@@ -1,9 +1,20 @@
 <!-- markdownlint-disable single-h1 no-duplicate-heading -->
 # Slurm scripts
 
+## Written for Perlmutter
+
+These scripts are convenience helpers, designed for use on Perlmutter at NERSC. Nothing in the package needs them: every step is an ordinary `deconvolve` command that runs anywhere. To use them on another system, expect to change:
+
+- **`PROJECT_DIR`**, an absolute path to one user's checkout. This needs changing on Perlmutter too.
+- **The account**, `-Am3246_g`, in `submit_hparam.zsh`, `submit_precision.zsh` and `submit_uncertainty.zsh`. `submit.zsh` and `submit_omnifold.zsh` use your default account. This also needs changing on Perlmutter, unless you are in that project.
+- **The queue and node type**: `-qshared` or `-qregular`, and `-Cgpu`.
+- **The GPU, CPU and memory requests**, sized for nodes with four A100s and 128 logical cores.
+- **The time limits**, measured on those GPUs.
+- **`module load texlive`** and `_lmod.zsh`, which assume Lmod and that module name. LaTeX only has to be on `PATH`.
+
 ## submit.zsh
 
-End-to-end unfolding run: train -> IBU baseline -> OmniFold baseline -> replot with both baselines overlaid -> metrics -> report. Defaults to all twelve jet observables at `-n1600000 -l3 -u128`; those sizes apply only to jet runs, so a Gaussian run keeps `deconvolve train`'s own defaults. `train` runs with `--no-plots`, since `plot` redraws every figure once both baselines exist. Every stage runs in one sequential job on one GPU.
+End-to-end unfolding run: train -> IBU baseline -> OmniFold baseline -> report, which draws the figures with both baselines overlaid. Defaults to all twelve jet observables at `-n1600000 -l3 -u128`; those sizes apply only to jet runs, so a Gaussian run keeps `deconvolve train`'s own defaults. `train` runs with `--no-plots`, since `report` draws every figure once both baselines exist. Every stage runs in one sequential job on one GPU.
 
 ### Examples
 
@@ -29,8 +40,8 @@ _`-c32` is mandatory:_ the gpu_shared queue requires exactly 32 logical cores pe
 - `set -e` is important here because this script runs several stages in sequence, and a failed train must not go on to run the baselines against a previous run directory.
 - `DECONVOLVE_CACHE_DIR` is inherited from the submitting shell (SLURM exports the environment by default).
 - `_save_run` names the run directory for the UTC timestamp and returns it only to its Python caller, so a shell has to find it. Hence this script anchors on a marker file rather than "newest directory": `runs/` already holds older runs, and a mistake here would silently attach IBU to one of them.
-- IBU unfolds the same populations for comparison. The reload pass after it puts the baseline into the figures: `workflows.train.run` reads ibu_weights.npz only if it exists when the plots are drawn, and on the training pass it does not exist yet.
-- The reload pass does not update metrics.json (it only forces on a fresh train), so it must be recomputed explicitly.
+- IBU unfolds the same populations for comparison. `deconvolve report` puts both baselines into the figures: it draws whichever `*_weights.npz` exist by then, and on the training pass there are none.
+- Nothing is rescored at the end: `train` and each baseline write their own metrics.
 - The script logs evidence that the persistent compilation cache did its job. A populated directory makes the _next_ run skip ~4.6s of XLA compilation; an empty one means `DECONVOLVE_CACHE_DIR` points somewhere unwritable and JAX only warned about it.
 
 ### RAN Training Arguments
@@ -58,7 +69,7 @@ The default `TRAIN_ARGS` is _prepended_ to the command line arguments. Since cli
 ## submit_omnifold.zsh
 
 The OmniFold baseline against an **existing** run directory: unfold -> redraw the
-figures with the OmniFold curve on them -> re-score -> rebuild the report. The
+figures with the OmniFold curve on them -> rebuild the report. The
 Deconvolve training in that directory is read, never repeated. `submit.zsh` now runs
 OmniFold itself, so this is for a run made without it, or for rerunning the
 baseline with different flags.
@@ -76,19 +87,14 @@ Extra flags after the run directory reach `deconvolve baseline omnifold`.
 
 `submit.zsh` runs OmniFold with its defaults, since the extra flags on its command line go to `deconvolve train`. Use this script to add OmniFold to a run that predates that, or to rerun it with different flags (`--niter 5` above). It asks for 75 minutes, ~1.5x the OmniFold half of the pipeline plus the redraw.
 
-### Two things that fail quietly without help
+### What can go wrong
 
-**`module load cudatoolkit/12.9`**, which the script does and then unloads. The
-default Perlmutter environment leads `LD_LIBRARY_PATH` with CUDA 13.2 trees and
-the `tensorflow` wheel is a CUDA 12 build; one library goes unreachable
-(`libcusolver.so.11`) and TensorFlow silently registers no GPU, running on the
-CPU with correct results and no error. The package warns when the worker reports
-a CPU device --- watch the log for it.
+**A silent CPU fallback.** If TensorFlow finds no GPU it runs on the CPU, with
+correct results and no error. The package warns when the worker reports a CPU
+device --- watch the log for it. No CUDA module is needed: the worker brings its
+own CUDA 12 libraries, and `deconvolve` keeps `LD_LIBRARY_PATH` away from it.
 
-The unload is an `EXIT` trap rather than zsh's `{ } always { }`, because
-`always` does not run under `set -e`.
-
-`module` itself has to be initialised first --- it is a shell function only a
+`module` (for `texlive`) has to be initialised first --- it is a shell function only a
 login shell gets, and a batch job otherwise dies with
 `command not found: module`. `scripts/_lmod.zsh` does that and every script
 calling `module` sources it before the first call; `tests/test_scripts.py`
@@ -99,7 +105,7 @@ is not in `uv.lock`, and first use pulls ~3.5GB of CUDA wheels --- which a compu
 node generally cannot do. Warm it on a login node:
 
 ```shell
-    uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+    uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
 ## submit_hparam.zsh

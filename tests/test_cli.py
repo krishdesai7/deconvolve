@@ -233,7 +233,7 @@ def test_report_takes_the_run_directory_positionally(
         seen.update(run_dir=run_dir, force=force, compile_pdf=compile_pdf)
         return run_dir
 
-    monkeypatch.setattr(cli, "build_report", _capture)
+    monkeypatch.setattr(cli, "report_run", _capture)
 
     result = runner.invoke(app, ["report", str(tmp_path), "--no-compile", "--force"])
 

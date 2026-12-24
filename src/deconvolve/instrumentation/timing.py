@@ -375,7 +375,7 @@ def _existing(path: Path, /) -> dict[str, Any]:
     describe a run, and must never be what ends one.
     """
     try:
-        payload: Any = json.loads(s=path.read_text())
+        payload: Any = json.loads(s=path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return cast(typ="dict[str, Any]", val=payload) if _is_valid_payload(payload) else {}
@@ -421,9 +421,9 @@ def write(
     """Merge this pass's phases into `filename`. A no-op when timing is off
     or nothing was timed.
 
-    `scripts/submit.zsh` makes three passes over one run directory -- train,
-    baseline, then reload for the figures -- so an overwriting writer would
-    let the reload pass destroy the training numbers on every pipeline run.
+    Several commands can run over one run directory -- train, then a reload or
+    a rescore -- so an overwriting writer would let the later pass destroy the
+    training numbers.
     Phases merge by name instead: this pass's record replaces a same-named one
     from an earlier pass and leaves the rest untouched. `pass_name` names
     which invocation produced each row.
@@ -481,7 +481,7 @@ def write(
         "phases": phases,
     }
     try:
-        _ = path.write_text(data=json.dumps(obj=payload, indent=2))
+        _ = path.write_text(encoding="utf-8", data=json.dumps(obj=payload, indent=2))
     except OSError as error:
         # An unwritable or full run directory must not take the run down over
         # a report of its own timing -- log and move on.

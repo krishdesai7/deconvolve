@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form, invalid-type-arguments]
 """Adversarial training loop for Deconvolve, as a single fused XLA program.
 
 Keras 3 with the JAX backend. The min-max game needs two optimizers driven at
@@ -21,7 +23,7 @@ The loss math is plain `jnp`. `stateless_call`/`stateless_apply` are the only
 Keras calls inside the trace. `lax.scan` and `jax.random` are both native JAX.
 
 `train(fused=False)` runs the very same epoch function from an ordinary Python
-`while`. It is still one XLA program per epoch, but it keeps breakpoints,
+`for`. It is still one XLA program per epoch, but it keeps breakpoints,
 readable tracebacks and host-side logging, which can be helpful for debugging
 when a run goes wrong.
 """
@@ -31,7 +33,7 @@ from __future__ import annotations
 import logging
 import operator
 import os
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
 
 import jax
 import jax.numpy as jnp
@@ -46,12 +48,12 @@ from jaxtyping import Array, Float, Int, jaxtyped
 from ..coretypes import (
     COMPILE_CACHE_DIR,
     DEFAULT_LAMBDA_DISPERSION,
-    EVENT_DTYPE,
     LAMBDA_GP,
     Objective,
     Variables,
     artifacts_dir,
 )
+from ..coretypes.shapes import static_jaxtyping
 from ..data import DeviceSplits, EvalSplit, gather, train_indices
 from ..instrumentation import is_enabled, phase
 from .mmd import bandwidths, build_cache, mmd_curve, subsample_indices, weighted_mmd
@@ -69,10 +71,10 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Final
 
-    from jax._src.pjit import JitWrapped
     from jax.stages import Compiled
     from jaxtyping import PRNGKeyArray
     from numpy.typing import NDArray
+    from shape_extensions import IntVar
 
     from ..coretypes import (
         ZXY,
@@ -87,7 +89,7 @@ if TYPE_CHECKING:
         TrainStep,
     )
     from ..data import TrainSplit
-    from . import MMDCache
+    from .mmd import MMDCache
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -254,11 +256,29 @@ class RunCarry(NamedTuple):
     key: PRNGKeyArray
 
 
+# Pyrefly's own shape syntax: it drops jaxtyping shapes inside a module-level
+# alias, silently. `type` never evaluates these, so nothing sees them at runtime.
+type OnePass = Callable[
+    [TrainState, PRNGKeyArray], tuple[TrainState, Array[[]], Array[[]]]
+]
+"""One epoch of updates: `(state, key) -> (state, train_d, train_g)`."""
+
+type Evaluate = Callable[[TrainState, EvalSplit], Array[[]]]
+"""`d`'s unpenalised loss over a whole split."""
+
+type EpochOutputs = tuple[Array[[3]], EpochParams]
+"""What one epoch emits: its `_HISTORY_KEYS` row and its parameters."""
+
+type EpochFn = Callable[[RunCarry, Array[[]]], tuple[RunCarry, EpochOutputs]]
+"""The scan body over epochs."""
+
+
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("n")
 def normalize_weights(
-    raw_w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    raw_w: Float[Array, " n"],
+    y: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, " n"]:
     """Per-batch weights: fixed at 1 for nature, renormalized to count for MC.
@@ -278,21 +298,18 @@ def normalize_weights(
     """
     one: Float[Array, " n"] = jnp.ones_like(a=y)
     n_mc: Float[Array, ""] = jnp.sum(a=mask * (one - y))
-    # `np.double`, alone among the annotations here: the numpy stubs promote
-    # `ndarray * <unknown>` to float64, so an `EVENT_DTYPE` union member does not
-    # typecheck. At runtime `n_mc` is a JAX array and takes the operation, so
-    # this is always `Array` -- the double is a stub artefact, not a dtype.
-    w_mc_norm: Float[Array | NDArray[np.double], " n"] = (
+    w_mc_norm: Float[Array, " n"] = (
         raw_w * n_mc / (jnp.sum(a=mask * raw_w * (one - y)) + EPS)
     )
     return jnp.multiply(mask, y + (one - y) * w_mc_norm)
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("n")
 def weight_dispersion(
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    w: Float[Array, " n"],
+    y: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """How far the generator has travelled from `w = 1`, as one number.
@@ -316,38 +333,47 @@ def weight_dispersion(
     protect at small `w`.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=y)
-    mc: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * (one - y)
+    mc: Float[Array, " n"] = mask * (one - y)
     n_mc: Float[Array, ""] = jnp.sum(a=mc)
     mean_w: Float[Array, ""] = jnp.sum(a=mc * w) / (n_mc + EPS)
     return jnp.sum(a=mc * jnp.square(w - mean_w)) / (n_mc + EPS)
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("n")
 def bce_sums(
-    d_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    d_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
-) -> tuple[Float[Array, ""], Float[Array, ""]]:
-    """Masked weighted BCE, unnormalized, paired with the count it divides by.
+) -> Float[Array, " 2"]:
+    """Masked weighted BCE, unnormalized, and the count it divides by.
 
-    So a scan can accumulate across batches and divide once with
-    `jnp.sum(...) / n` rather than a mean.
+    Kept as sums so a scan can accumulate them across batches and divide once
+    in `bce_from_sums`, giving a true mean rather than a mean of batch means.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=d_out)
-    terms: Float[Array | NDArray[EVENT_DTYPE], " n"] = w * y * jnp.log(
-        d_out + EPS
-    ) + w * (one - y) * jnp.log(one - d_out + EPS)
-    return -jnp.sum(a=mask * terms), jnp.sum(a=mask)
+    terms: Float[Array, " n"] = w * y * jnp.log(d_out + EPS) + w * (one - y) * jnp.log(
+        one - d_out + EPS
+    )
+    return jnp.stack(arrays=[-jnp.sum(a=mask * terms), jnp.sum(a=mask)])
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("")
+def bce_from_sums(sums: Float[Array, " 2"], /) -> Float[Array, ""]:
+    """The mean weighted BCE."""
+    return sums[0] / sums[1]
+
+
+@jaxtyped(typechecker=beartype)
+@static_jaxtyping("n")
 def weighted_bce(
-    d_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    d_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """Weighted binary cross-entropy over one batch: `bce_sums`, divided out.
@@ -355,16 +381,16 @@ def weighted_bce(
     Returns:
         The scalar loss; the shape annotation catches a dropped reduction.
     """
-    total, count = bce_sums(d_out, y, w, mask)
-    return total / count
+    return bce_from_sums(bce_sums(d_out, y, w, mask))
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("n")
 def critic_sums(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    f_out: Float[Array, " n"],
+    y: Float[Array, " n"],
+    w: Float[Array, " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, " 4"]:
     """The critic gap's four sums: data `f`, data count, MC `w*f`, MC weight.
@@ -375,8 +401,8 @@ def critic_sums(
     `critic_gap_from_sums`.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=f_out)
-    data: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * y
-    mc: Float[Array | NDArray[EVENT_DTYPE], " n"] = mask * (one - y)
+    data: Float[Array, " n"] = mask * y
+    mc: Float[Array, " n"] = mask * (one - y)
     return jnp.stack(
         arrays=[
             jnp.sum(a=data * f_out),
@@ -388,32 +414,22 @@ def critic_sums(
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("")
 def critic_gap_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
-    """`E_data[f] - E_sim,w[f]`: the Wasserstein-1 estimate, at an optimal critic."""
-    return sums[0] / (sums[1] + EPS) - sums[2] / (sums[3] + EPS)
-
-
-@jaxtyped(typechecker=beartype)
-def critic_gap(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    /,
-) -> Float[Array, ""]:
-    """The critic gap over one batch: `critic_sums`, combined.
+    """`E_data[f] - E_sim,w[f]`: the Wasserstein-1 estimate, at an optimal critic.
 
     The critic ascends it and `g` descends it. Because `normalize_weights` fixes
     the MC weights' sum, a constant offset in `f` cancels out of `g`'s gradient
     exactly as it cancels out of the dual itself.
     """
-    return critic_gap_from_sums(critic_sums(f_out, y, w, mask))
+    return sums[0] / (sums[1] + EPS) - sums[2] / (sums[3] + EPS)
 
 
 @jaxtyped(typechecker=beartype)
+@static_jaxtyping("n d")
 def gradient_penalty(
     grad_x: Float[Array, " n d"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
+    mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
     """One-sided penalty `max(0, |grad_x f| - 1)^2`, averaged over the rows.
@@ -438,37 +454,52 @@ def gradient_penalty(
 
 
 @jaxtyped(typechecker=beartype)
-def critic_loss(
-    f_out: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    y: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    w: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    mask: Float[Array | NDArray[EVENT_DTYPE], " n"],
-    /,
-) -> Float[Array, ""]:
+@static_jaxtyping("")
+def _critic_loss_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
     """The critic's unpenalised loss: it ascends the gap, so the negation."""
-    return -critic_gap(f_out, y, w, mask)
+    return -critic_gap_from_sums(sums)
 
 
-def _bce_sum_vector(
-    d_out: Float[Array, " n"],
-    y: Float[Array, " n"],
-    w: Float[Array, " n"],
-    mask: Float[Array, " n"],
-    /,
-) -> Float[Array, " 2"]:
-    return jnp.stack(arrays=bce_sums(d_out, y, w, mask))
+class _BatchSums(Protocol):
+    """One batch reduced to an objective's sums; the four arrays share a length."""
+
+    def __call__[N: IntVar](
+        self, d_out: Array[[N]], y: Array[[N]], w: Array[[N]], mask: Array[[N]], /
+    ) -> Array: ...
 
 
-_OBJECTIVE_FNS: Final[
-    dict[Objective, tuple[Callable[..., Array], Callable[..., Array]]]
-] = {
-    Objective.bce: (weighted_bce, _bce_sum_vector),
-    Objective.wasserstein: (critic_loss, critic_sums),
+class _ObjectiveFns(NamedTuple):
+    """`d`'s unpenalised loss under one objective, split in two.
+
+    `sums` reduces a batch to `n_sums` numbers that add across batches, and
+    `from_sums` turns them into the loss. Training combines them batch by batch,
+    validation once per split, so both report the same quantity.
+    """
+
+    sums: _BatchSums
+    from_sums: Callable[[Array], Array]
+    n_sums: int
+
+    @static_jaxtyping("n")
+    def loss(
+        self,
+        d_out: Float[Array, " n"],
+        y: Float[Array, " n"],
+        w: Float[Array, " n"],
+        mask: Float[Array, " n"],
+        /,
+    ) -> Float[Array, ""]:
+        """The loss over one batch."""
+        return self.from_sums(self.sums(d_out, y, w, mask))
+
+
+_OBJECTIVE_FNS: Final[dict[Objective, _ObjectiveFns]] = {
+    Objective.bce: _ObjectiveFns(bce_sums, bce_from_sums, n_sums=2),
+    Objective.wasserstein: _ObjectiveFns(critic_sums, _critic_loss_from_sums, n_sums=4),
 }
-"""Each objective's `(loss over a batch, eval sums over a batch)`: `d`'s
-unpenalised loss, and the sums `_make_eval` accumulates to rebuild it."""
 
 
+@static_jaxtyping("n d")
 def _input_gradients(
     d: DeconvolveModel,
     d_trainable: Variables,
@@ -522,6 +553,7 @@ def _make_steps(
     wasserstein: bool = objective == Objective.wasserstein
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d")
     def _weights(
         g_trainable: Variables,
         g_non_trainable: Variables,
@@ -540,9 +572,10 @@ def _make_steps(
             jnp.squeeze(a=raw_w, axis=-1), y, mask
         ), g_non_trainable
 
-    d_loss, d_sums = _OBJECTIVE_FNS[objective]
+    fns: _ObjectiveFns = _OBJECTIVE_FNS[objective]
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d")
     def _disc_loss(
         d_trainable: Variables,
         d_non_trainable: Variables,
@@ -557,7 +590,7 @@ def _make_steps(
             inputs=x,
             training=True,
         )
-        loss: Float[Array, ""] = d_loss(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
+        loss: Float[Array, ""] = fns.loss(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
         if not wasserstein:
             return loss, (d_non_trainable, loss)
         # Penalised for the gradient, reported without, as `_gen_loss` does.
@@ -567,6 +600,7 @@ def _make_steps(
         return penalised, (d_non_trainable, loss)
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d")
     def _gen_loss(
         g_trainable: Variables,
         g_non_trainable: Variables,
@@ -588,11 +622,11 @@ def _make_steps(
         )
         # g maximizes the loss that d minimizes, so its loss is the negation:
         # minus the BCE, or the critic gap itself.
-        adversarial: Float[Array, ""] = -d_loss(
+        adversarial: Float[Array, ""] = -fns.loss(
             jnp.squeeze(a=d_out, axis=-1), y, w, mask
         )
         # The penalty steers the gradient but is kept out of the reported
-        # number: CLAUDE.md's Training Loop documents the history's three
+        # number: `_HISTORY_KEYS` documents the history's three
         # columns as one weighted BCE on one scale, and `losses.pdf` would
         # otherwise plot a penalised curve against two unpenalised ones.
         penalised: Float[Array, ""] = adversarial + lambda_dispersion * (
@@ -604,6 +638,7 @@ def _make_steps(
     gen_grad_fn: GenGradFn = jax.value_and_grad(fun=_gen_loss, has_aux=True)
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d")
     def disc_step(
         state: TrainState,
         z: Float[Array, " n d"],
@@ -634,6 +669,7 @@ def _make_steps(
         )
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d")
     def gen_step(
         state: TrainState,
         z: Float[Array, " n d"],
@@ -669,6 +705,7 @@ def _make_steps(
         )
 
     @jaxtyped(typechecker=beartype)
+    @static_jaxtyping("n d k")
     def eval_step(
         state: TrainState,
         z: Float[Array, " n d"],
@@ -686,7 +723,7 @@ def _make_steps(
             inputs=x,
             training=False,
         )
-        return d_sums(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
+        return fns.sums(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
 
     return disc_step, gen_step, eval_step
 
@@ -698,9 +735,7 @@ def _make_pass(
     *,
     batch_size: int,
     n_disc_steps: int,
-) -> Callable[
-    [TrainState, PRNGKeyArray], tuple[TrainState, Float[Array, ""], Float[Array, ""]]
-]:
+) -> OnePass:
     """Build the scanned pass over one epoch's grouped batch indices.
 
     `d` updates every batch and `g` once per group of `n_disc_steps`, the usual
@@ -709,12 +744,14 @@ def _make_pass(
     stay directly comparable in the history.
     """
 
+    @static_jaxtyping("b")
     def _disc_body(
         state: TrainState, idx: Int[Array, " b"]
     ) -> tuple[TrainState, Float[Array, ""]]:
         z, x, y = gather(train, idx)
         return disc_step(state, z, x, y, jnp.ones_like(a=y))
 
+    @static_jaxtyping("s b")
     def _group(
         state: TrainState, group_idx: Int[Array, "s b"]
     ) -> tuple[TrainState, tuple[Float[Array, " s"], Float[Array, ""]]]:
@@ -724,10 +761,13 @@ def _make_pass(
         state, g_loss = gen_step(state, z, x, y, jnp.ones_like(a=y))
         return state, (d_losses, -g_loss)
 
+    @static_jaxtyping("groups disc batch")
     def one_pass(
         state: TrainState, key: PRNGKeyArray
     ) -> tuple[TrainState, Float[Array, ""], Float[Array, ""]]:
-        idx: Int[Array, " b"] = train_indices(key, train.n, batch_size, n_disc_steps)
+        idx: Int[Array, "groups disc batch"] = train_indices(
+            key, train.n, batch_size, n_disc_steps
+        )
         state, (d_losses, g_losses) = lax.scan(f=_group, init=state, xs=idx)
         return (
             state,
@@ -738,55 +778,48 @@ def _make_pass(
     return one_pass
 
 
-def _make_eval(
-    eval_step: EvalStep,
-    *,
-    objective: Objective = Objective.bce,
-) -> Callable[[TrainState, EvalSplit], Float[Array, ""]]:
+def _make_eval(eval_step: EvalStep, objective: Objective) -> Evaluate:
     """Build the scanned forward pass over a pre-batched, masked split.
 
-    The scan adds up whatever sums `eval_step` hands back; `objective` says
-    how they combine into the one validation number once the split is done.
+    The scan adds up the sums `eval_step` hands back, and `objective` combines
+    them into the one validation number once the split is done.
     """
 
-    def _combine(sums: Float[Array, " k"]) -> Float[Array, ""]:
-        if objective == Objective.wasserstein:
-            return -critic_gap_from_sums(sums)
-        return sums[0] / sums[1]
+    fns: _ObjectiveFns = _OBJECTIVE_FNS[objective]
 
+    @static_jaxtyping("k")
     def evaluate(state: TrainState, split: EvalSplit) -> Float[Array, ""]:
+        @static_jaxtyping("b d")
         def _body(
             acc: Float[Array, " k"],
-            batch: tuple[Float[Array, "b d"], ...],
+            batch: tuple[
+                Float[Array, "b d"],
+                Float[Array, "b d"],
+                Float[Array, " b"],
+                Float[Array, " b"],
+            ],
         ) -> tuple[Float[Array, " k"], None]:
             z, x, y, mask = batch
             return acc + eval_step(state, z, x, y, mask), None
 
-        # `critic_sums` has four, `bce_sums` two.
-        k: int = 4 if objective == Objective.wasserstein else 2
-        zero: Float[Array, " k"] = jnp.zeros(shape=(k,), dtype=split.z.dtype)
+        zero: Float[Array, " k"] = jnp.zeros(shape=(fns.n_sums,), dtype=split.z.dtype)
         sums, _ = lax.scan(
             f=_body, init=zero, xs=(split.z, split.x, split.y, split.mask)
         )
-        return _combine(sums)
+        return fns.from_sums(sums)
 
     return evaluate
 
 
+@static_jaxtyping("")
 def _make_epoch(
     data: DeviceSplits,
-    one_pass: Callable[
-        [TrainState, PRNGKeyArray],
-        tuple[TrainState, Float[Array, ""], Float[Array, ""]],
-    ],
-    evaluate: Callable[[TrainState, EvalSplit], Float[Array, ""]],
+    one_pass: OnePass,
+    evaluate: Evaluate,
     *,
     n_epochs: int,
     log_every: int,
-) -> Callable[
-    [RunCarry, Int[Array, ""]],
-    tuple[RunCarry, tuple[Float[Array, " metrics"], EpochParams]],
-]:
+) -> EpochFn:
     """Build the pure ``(RunCarry, epoch) -> (RunCarry, outputs)`` scan body.
 
     Nothing about model quality is decided here. The loop trains, records, and
@@ -811,7 +844,7 @@ def _make_epoch(
 
     def epoch(
         carry: RunCarry, epoch_idx: Int[Array, ""]
-    ) -> tuple[RunCarry, tuple[Float[Array, " metrics"], EpochParams]]:
+    ) -> tuple[RunCarry, EpochOutputs]:
         key, subkey = jax.random.split(carry.key)
         state, train_d, train_g = one_pass(carry.state, subkey)
         val_d: Float[Array, ""] = evaluate(state, data.val)
@@ -822,7 +855,7 @@ def _make_epoch(
             ),
             false_fun=lambda: None,
         )
-        row: Float[Array, " metrics"] = jnp.stack(arrays=[train_d, train_g, val_d])
+        row: Float[Array, " 3"] = jnp.stack(arrays=[train_d, train_g, val_d])
         params = EpochParams(
             g_trainable=state.g_trainable,
             g_non_trainable=state.g_non_trainable,
@@ -836,7 +869,7 @@ def _make_epoch(
 
 def _assign(variables: list[KerasVariable], values: Variables) -> None:
     """Write JAX arrays back into a model's `keras.Variable`s."""
-    for var, val in zip(variables, values, strict=False):
+    for var, val in zip(variables, values, strict=True):
         var.assign(value=val)
 
 
@@ -856,13 +889,14 @@ def _initial_state(
     )
 
 
+@static_jaxtyping("epochs")
 def _run(
     carry: RunCarry,
-    epoch: Callable[[RunCarry, Array], tuple[RunCarry, tuple[Array, EpochParams]]],
+    epoch: EpochFn,
     *,
     n_epochs: int,
     fused: bool,
-) -> tuple[RunCarry, Float[Array, "epochs metrics"], EpochParams]:
+) -> tuple[RunCarry, Float[Array, "epochs 3"], EpochParams]:
     """Drive the epoch loop, either inside XLA or from Python."""
     steps: Int[Array, " epochs"] = jnp.arange(start=n_epochs, dtype=jnp.int32)
     if fused:
@@ -872,7 +906,7 @@ def _run(
         ) -> tuple[RunCarry, tuple[Array, EpochParams]]:
             return lax.scan(epoch, c, xs)
 
-        run: JitWrapped = jax.jit(scan_epochs)
+        run = jax.jit(scan_epochs)
         if is_enabled():
             # Ahead-of-time, so the timer can see where compile ends and
             # execution begins. `lower().compile()` then calling the compiled
@@ -890,12 +924,9 @@ def _run(
                     )
                 )
             return carry, rows, params
-        carry, (rows, params) = cast(
-            typ="tuple[RunCarry, tuple[Array, EpochParams]]",
-            val=run(carry, steps),
-        )
+        carry, (rows, params) = run(carry, steps)
         return carry, rows, params
-    step: JitWrapped = jax.jit(epoch)
+    step = jax.jit(epoch)
     rows_out: list[Array] = []
     params_out: list[EpochParams] = []
     for i in range(n_epochs):
@@ -946,6 +977,7 @@ def _detector_arrays(
     return x_data[i_d], x_sim[i_m], z_gen[i_m]
 
 
+@static_jaxtyping("epochs m")
 def _weights_per_epoch(
     g: DeconvolveModel, params: EpochParams, z: EventArray, /
 ) -> Float[Array, "epochs m"]:
@@ -958,12 +990,12 @@ def _weights_per_epoch(
 
     @jax.jit
     def one(trainable: Variables, non_trainable: Variables) -> Float[Array, " m"]:
-        raw, _ = g.stateless_call(
+        raw: Array[[int, 1]] = g.stateless_call(
             trainable_variables=trainable,
             non_trainable_variables=non_trainable,
             inputs=jnp.asarray(a=z),
             training=False,
-        )
+        )[0]
         return jnp.squeeze(a=raw, axis=-1)
 
     n_epochs: int = params.g_trainable[0].shape[0]
@@ -978,16 +1010,26 @@ def _weights_per_epoch(
     )
 
 
+class _Selection(NamedTuple):
+    """What host-side selection found, once the scan is done.
+
+    `curves` holds `val_mmd` and `val_ess`, one value per epoch.
+    """
+
+    best_epoch: int
+    mmd_test: float
+    sigmas: tuple[float, ...]
+    curves: dict[str, list[float]]
+
+
+@static_jaxtyping("epochs m")
 def _select_by_mmd(
     g: DeconvolveModel,
     d: DeconvolveModel,
     splits: DatasetSplits,
     params: EpochParams,
-    history: dict[str, list[float]],
-    n_epochs: int,
-    seed: int,
-) -> tuple[int, float, tuple[float, ...]]:
-    """Pick the epoch minimizing detector-level MMD against a val subsample.
+) -> _Selection:
+    """Restore the epoch minimizing detector-level MMD against a val subsample.
 
     Host-side, after `_run` -- nothing about model quality is decided in the
     trace. Both subsamples are drawn from `splits.train.seed` (`data_seed`),
@@ -998,19 +1040,15 @@ def _select_by_mmd(
         splits.val.as_arrays(), splits.train.seed, MMD_SUBSAMPLE
     )
     sigmas: tuple[float, ...] = bandwidths(jnp.asarray(a=x_data))
-    cache: MMDCache = build_cache(
-        jnp.asarray(a=x_data), jnp.asarray(a=x_sim), sigmas=sigmas
-    )
+    cache = build_cache(jnp.asarray(a=x_data), jnp.asarray(a=x_sim), sigmas=sigmas)
     raw_w: Float[Array, "epochs m"] = _weights_per_epoch(g, params, z_gen)
     mmd, ess = mmd_curve(cache, raw_w)
-    history["val_mmd"] = mmd.tolist()
-    history["val_ess"] = ess.tolist()
 
     best_epoch: int = int(np.argmin(a=mmd))
     logger.info(
         "Restoring epoch %d of %d  (val MMD^2 %.3e, ESS %.0f)",
         best_epoch + 1,
-        n_epochs,
+        len(mmd),
         mmd[best_epoch],
         ess[best_epoch],
     )
@@ -1022,15 +1060,26 @@ def _select_by_mmd(
     tx_data, tx_sim, tz_gen = _detector_arrays(
         splits.test.as_arrays(), splits.train.seed + 2, MMD_SUBSAMPLE
     )
-    test_cache: MMDCache = build_cache(
-        jnp.asarray(tx_data), jnp.asarray(tx_sim), sigmas=sigmas
+    test_cache: MMDCache[int] = build_cache(
+        jnp.asarray(a=tx_data), jnp.asarray(a=tx_sim), sigmas=sigmas
+    )
+    best: EpochParams = cast(
+        typ="EpochParams",
+        val=jax.tree.map(
+            f=operator.itemgetter(slice(best_epoch, best_epoch + 1)), tree=params
+        ),
     )
     mmd_test = float(
-        weighted_mmd(test_cache, _weights_per_epoch(g, params, tz_gen)[best_epoch])[0]
+        weighted_mmd(test_cache, _weights_per_epoch(g, best, tz_gen)[0])[0]
     )
-    logger.info("Test MMD^2: %.3e  (init seed %d)", mmd_test, seed)
+    logger.info("Test MMD^2: %.3e", mmd_test)
 
-    return best_epoch, mmd_test, sigmas
+    return _Selection(
+        best_epoch=best_epoch,
+        mmd_test=mmd_test,
+        sigmas=sigmas,
+        curves={"val_mmd": mmd.tolist(), "val_ess": ess.tolist()},
+    )
 
 
 def _use_compilation_cache() -> None:
@@ -1070,7 +1119,8 @@ def _use_compilation_cache() -> None:
     logger.debug("XLA compilation cache: %s", COMPILE_CACHE_DIR.resolve())
 
 
-def _unpack_history(history: Float[Array, "epochs metrics"]) -> dict[str, list[float]]:
+@static_jaxtyping("epochs")
+def _unpack_history(history: Float[Array, "epochs 3"]) -> dict[str, list[float]]:
     rows: EventArray = np.asarray(a=history)
     return {key: rows[:, i].tolist() for i, key in enumerate(iterable=_HISTORY_KEYS)}
 
@@ -1124,7 +1174,7 @@ def train(
             WGAN-GP setting.
         fused: Whether to run the whole epoch loop as one `lax.scan` (the
             default) or drive the identical per-epoch function from a Python
-            `while` for debugging; the two must agree bit-for-bit.
+            `for` for debugging; the two must agree bit-for-bit.
     """
     _use_compilation_cache()
 
@@ -1142,12 +1192,10 @@ def train(
         # or an async copy is charged to whatever runs next.
         data: DeviceSplits = timer.block(DeviceSplits.from_splits(splits))
 
-    g: DeconvolveModel = build_generator(
-        dim=dim, hidden_units=hidden_units, n_layers=n_layers
-    )
+    g: DeconvolveModel = build_generator(dim, hidden_units, n_layers)
     wasserstein: bool = objective == Objective.wasserstein
     d: DeconvolveModel = build_discriminator(
-        dim=dim, hidden_units=hidden_units, n_layers=n_layers, critic=wasserstein
+        dim, hidden_units, n_layers, critic=wasserstein
     )
     # Momentum chases a critic whose target moves every step; WGAN-GP drops it.
     betas: dict[str, float] = {"beta_1": 0.0, "beta_2": 0.9} if wasserstein else {}
@@ -1160,23 +1208,17 @@ def train(
     disc_step, gen_step, eval_step = _make_steps(
         g, d, opt_g, opt_d, lambda_dispersion, objective=objective, lambda_gp=LAMBDA_GP
     )
-    one_pass: Callable[
-        [TrainState, PRNGKeyArray],
-        tuple[TrainState, Float[Array, ""], Float[Array, ""]],
-    ] = _make_pass(
+    one_pass: OnePass = _make_pass(
         data.train,
         disc_step,
         gen_step,
         batch_size=batch_size,
         n_disc_steps=n_disc_steps,
     )
-    evaluate: Callable[[TrainState, EvalSplit], Float[Array, ""]] = _make_eval(
-        eval_step, objective=objective
+    evaluate: Evaluate = _make_eval(eval_step, objective)
+    epoch: EpochFn = _make_epoch(
+        data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every
     )
-    epoch: Callable[
-        [RunCarry, Int[Array, ""]],
-        tuple[RunCarry, tuple[Float[Array, " metrics"], EpochParams]],
-    ] = _make_epoch(data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every)
 
     # Batch order follows `data_seed`, not the init seed: an ensemble loop over
     # `--seed` must see identical data on every arm.
@@ -1186,9 +1228,16 @@ def train(
     history: dict[str, list[float]] = _unpack_history(history=rows)
 
     with phase("select"):
-        best_epoch, mmd_test, sigmas = _select_by_mmd(
-            g, d, splits, params, history, n_epochs, seed
-        )
+        selected: _Selection = _select_by_mmd(g, d, splits, params)
 
     logger.info("Init seed %d", seed)
-    return TrainResult(g, d, history, seed, best_epoch, params, mmd_test, sigmas)
+    return TrainResult(
+        g,
+        d,
+        history=history | selected.curves,
+        seed=seed,
+        best_epoch=selected.best_epoch,
+        params=params,
+        mmd_test=selected.mmd_test,
+        sigmas=selected.sigmas,
+    )

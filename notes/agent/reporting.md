@@ -2,7 +2,7 @@
 
 `deconvolve report <run_dir>` compiles one run directory into a PDF dossier at
 `<run_dir>/report.pdf` — configuration, timings, the metric tables, and
-every figure, in one document. `--force` rebuilds over an existing PDF;
+every figure, in one document. `--force` recompiles an up-to-date PDF;
 `--no-compile` stops at `artifacts/report.tex` so the LaTeX can be inspected
 without a TeX installation.
 
@@ -13,6 +13,24 @@ report, and burying them is what made the directory readable at a glance.
 `artifacts_dir(run_dir)` is the single accessor and it creates the directory,
 so anything that only _reads_ must use `run_dir / ARTIFACTS_DIR` instead —
 rendering a report must not mkdir into a directory it was handed.
+
+**`report` is the only command needed after a baseline.** `workflows/report.py`
+redraws the figures if their inputs changed, then `build_report` recompiles if
+the PDF's did. `artifacts/inputs.json` (`reporting/inputs.py`) holds one SHA-256
+per input for each of the two:
+
+- figures: `config.json`, `generator.keras`, `history.npz` and whichever
+  `*_weights.npz` exist. Written by `_draw_figures`, so `train`, `plot` and
+  `report` all keep it current.
+- `report.pdf`: the rendered LaTeX, which already contains every metric, timing
+  and template change, plus the figure PDFs. The absolute figure path is
+  stripped before hashing, or moving a run would make it stale.
+
+Hashes, not mtimes: copying a run off the cluster resets mtimes. Not covered:
+the plotting code, so rerun `deconvolve plot` after restyling a figure.
+`report` refuses to redraw a jet run whose caches are missing, since that would
+start the Zenodo download, and `--no-compile` never redraws, since the figures
+need TeX as much as the PDF does.
 
 `src/deconvolve/reporting/templates/report.tex` is the document; `src/deconvolve/reporting/report.py` only fills
 in `<<TOKEN>>` slots and never decides layout. All rounding policy lives in
@@ -34,8 +52,8 @@ canonical storage order and the cache key, and must not be reordered (see
 `figure_pages(dim)` is the page count for both, six panels to a page;
 `report.py` emits that many `\includegraphics[page=k]` blocks without opening
 the file. A run whose figures were drawn before pagination has a one-page PDF
-and `pdflatex` fails with "required page does not exist" — redraw with
-`deconvolve plot <run_dir>` first. `submit.zsh` keeps them in step.
+and `pdflatex` fails with "required page does not exist". `deconvolve report`
+redraws such a run first, because it has no `inputs.json`.
 
 The figure pages are landscape with their own `\newgeometry{margin=8mm}`,
 and two independent knobs set how they read. A panel's width on the page is

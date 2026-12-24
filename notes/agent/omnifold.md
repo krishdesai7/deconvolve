@@ -40,24 +40,52 @@ of the installed package, and died with "attempted relative import with no known
 parent package". That is why it is `omnifold_host.py`;
 `TestNothingShadowsTheWorkersImports` stops the collision coming back.
 
-**The worker environment is not in `uv.lock`.** uv resolves the PEP 723 header
-on first use, which needs outbound network, and compute nodes generally have
+**The worker has its own lockfile**, `_omnifold_worker.py.lock`, beside it and
+shipped in the wheel. It is not in `uv.lock`: that would put CUDA 12 and CUDA 13
+wheels in one environment, where cuDNN, NCCL and NVSHMEM overwrite each other's
+files. The lock freezes `omnifold` so that a baseline can be reproduced and an
+upgrade is a visible commit. The host passes `--locked`, so a header edited
+without relocking is an error; CI and `just validate` check the same thing.
+To upgrade on purpose:
+
+```bash
+uv lock --script src/deconvolve/baselines/_omnifold_worker.py --upgrade-package omnifold
+```
+
+**Keep the header's `h5py` overrides in step with TensorFlow.** A lock assumes
+every wheel of a release has the same requirements, and TensorFlow's do not (see
+above), so a plain lock picks an `h5py` with no 3.14 wheel. Recheck them whenever
+TensorFlow is upgraded.
+
+uv still downloads the environment on first use, which needs outbound network, and compute nodes generally have
 none. Warm it on a login node, the way the jet cache is warmed:
 
 ```bash
-uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
-## It runs on the CPU, silently, without a CUDA 12 toolkit
+## It runs on the CPU, silently, if TensorFlow cannot load CUDA
 
-**On Perlmutter `module load cudatoolkit/12.9` is mandatory.** The default
-environment leads `LD_LIBRARY_PATH` with four CUDA **13.2** trees and the
-`tensorflow` wheel is a CUDA **12** build; exactly one library goes unreachable,
-`libcusolver.so.11`, and one is enough for TF to skip registering every GPU. It
-then runs on the CPU and **raises nothing** — the weights come back correct,
-tens of times slower, and the baseline looks like it worked.
+One unreachable CUDA library is enough for TensorFlow to skip registering every
+GPU. It then runs on the CPU and **raises nothing** — the weights come back
+correct, tens of times slower, and the baseline looks like it worked.
 
-So the worker reports the device it used and `_warn_if_on_cpu` warns when it was
+**No CUDA module is needed.** `tensorflow[and-cuda]` installs its own CUDA 12
+libraries. Until December 2026 the scripts loaded `cudatoolkit/12.9`, because an
+older TensorFlow (2.19) could not open `libcusolver.so.11` in Perlmutter's default
+environment, which leads `LD_LIBRARY_PATH` with CUDA **13.2** trees. TensorFlow
+2.22.0 gets the GPU there without the module, both with that path and with it
+unset (checked 2026-12-24 with `benchmarks/_tf_probe_worker.py`). The worker
+requires `tensorflow>=2.22` for that reason.
+
+The likely cause of the old failure, never confirmed, is a soname collision.
+`libcusparse.so.12` and `libcurand.so.10` have the same name in CUDA 12 and 13, so
+the 13.2 path supplies them to a CUDA 12 build, and cuSOLVER depends on cuSPARSE.
+2.22 tolerates this, but `_worker_env` in `omnifold_host.py` removes
+`LD_LIBRARY_PATH` from the worker's environment anyway, so the result does not
+depend on the site's defaults.
+
+The worker therefore reports the device it used, and `_warn_if_on_cpu` warns when it was
 not a GPU. That warning is the only signal this failure produces; do not silence
 it. `benchmarks/gpu_coexistence.py` measures the whole thing and its README
 section records the numbers.
@@ -84,12 +112,8 @@ minutes:
 sbatch scripts/submit_omnifold.zsh runs/<timestamp>Z
 ```
 
-Both scripts load `cudatoolkit/12.9`, run the baseline, unload it, then redraw the
-figures, re-score and rebuild the report. **The module unload is an EXIT trap,
-not zsh's `{ } always { }`** — `always` does not run under `set -e`, which
-ERR_EXIT leaves before reaching, so a failed unfolding would have left the CUDA
-12 toolkit loaded over whatever deconvolve next in the allocation. Measured, not
-assumed.
+Both scripts then run `deconvolve report`, which redraws the figures and rebuilds
+the PDF.
 
 **`module` is not available in a batch script until it is initialised**, which
 is what `scripts/_lmod.zsh` does and every script calling `module` sources
@@ -99,8 +123,7 @@ interactive or login shell reads; a batch script is neither, so it reads
 dies with `command not found: module` — under `set -e`, taking the job with
 it. The asymmetry is confusing precisely because `whence module` at a login
 prompt finds it; `zsh -c 'whence module'` is what the job actually sees.
-`submit.zsh` had the same latent bug in its `module load texlive`, where it cost
-only the PDF because it sits last. `tests/test_scripts.py` asserts the ordering,
+The scripts now need it only for `texlive`. `tests/test_scripts.py` asserts the ordering,
 and `zsh -n` parses every script — a shell script is otherwise covered by
 nothing here.
 
@@ -112,23 +135,23 @@ exists in `artifacts/` when the figures are drawn, so:
 
 ```zsh
 deconvolve baseline omnifold runs/<timestamp>Z   # writes omnifold_weights.npz
-deconvolve plot runs/<timestamp>Z                 # reloads, redraws with it
+deconvolve report runs/<timestamp>Z               # redraws with it, rebuilds the PDF
 ```
 
-`plot` reloads the saved generator rather than training, so the redraw is cheap
-and the run is untouched. `train --load-run` draws the same figures, and once
-was the only way to; it was not discoverable as "add the baselines to the
-plots", so `deconvolve plot` (`workflows/plot.py`) now names that step, and the
-baseline commands log a pointer to it when they finish.
+`report` sees that the weights are new and redraws first (see
+[reporting.md](reporting.md)), reloading the saved generator rather than
+training, so the redraw is cheap and the run is untouched. `deconvolve plot` and
+`train --load-run` draw the same figures. The baseline commands log a pointer to
+`deconvolve report` when they finish.
 
 `evaluation.plotting.BaselineOverlay` is what made a second baseline cheap. The overlay
 used to be a bare `ibu_weights: list[EventArray] | None` threaded through six
 functions; with two baselines that would have become two parameters in six
 signatures. It carries one weight vector **per dimension**, because IBU unfolds
 each observable separately and its weights genuinely differ between them;
-`from_shared` repeats a single vector across the dimensions, which is what
+`omnifold_overlay` repeats a single vector across the dimensions, which is what
 OmniFold needs — it reweights events, not observables. OmniFold draws crimson
-dash-dot with triangles against IBU's green dotted squares, distinguished by
+dash-dot with triangles against IBU's cyan dotted squares, distinguished by
 linestyle as well as colour so the panels survive greyscale printing.
 
 The report's tables carry the third arm too: `render` reads

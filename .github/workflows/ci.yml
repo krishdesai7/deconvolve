@@ -29,6 +29,9 @@ jobs:
             - name: Install dependencies
               run: uv sync --locked
 
+            - name: Check the OmniFold worker's lockfile
+              run: uv lock --check --script src/deconvolve/baselines/_omnifold_worker.py
+
             - name: Lint
               run: uv run --locked ruff check
 

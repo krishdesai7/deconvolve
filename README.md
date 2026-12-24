@@ -109,10 +109,13 @@ deconvolve train -r runs/2026-03-14T061023Z
 # Enable debug logging for any command
 deconvolve -L DEBUG train --config params/1d_default.yaml
 
-# SLURM submission
+# SLURM submission (on Perlmutter; see the note below)
 sbatch scripts/submit.zsh --config params/2d_correlated.yaml
 sbatch scripts/submit.zsh -Djets
 ```
+
+> [!NOTE]
+> The scripts in `scripts/` are convenience helpers designed for use on Perlmutter (NERSC). On another system you may need to modify them; [`scripts/README.md`](scripts/README.md#written-for-perlmutter) lists what to change.
 
 | Long option           | Short option | Type          | Default        | Description                                                                         |
 | --------------------- | ------------ | ------------- | -------------- | ----------------------------------------------------------------------------------- |
@@ -168,7 +171,7 @@ One PDF dossier per run built from the JSON a run already writes. Contains confi
 # Compile runs/<timestamp>/report.pdf
 deconvolve report runs/2026-03-14T061023Z
 
-# Rebuild one that already exists
+# Recompile even if nothing has changed
 deconvolve report runs/2026-03-14T061023Z --force
 
 # Emit artifacts/report.tex alone, without a TeX installation
@@ -202,14 +205,14 @@ OmniFold is the second baseline this project implements. It runs in its own PEP 
 # OmniFold — single run (writes metrics_omnifold.json)
 deconvolve baseline omnifold runs/2026-03-14T061023Z
 
-# Redraw the figures with the IBU and OmniFold overlays
-deconvolve plot runs/2026-03-14T061023Z
+# Redraw the figures with the IBU and OmniFold overlays, and rebuild the PDF
+deconvolve report runs/2026-03-14T061023Z
 ```
 
 `uv` must be on `PATH`, and its worker environment should be warmed on a login node before running on a cluster with no outbound network:
 
 ```shell
-uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
 ### Leakage Verification
@@ -290,7 +293,7 @@ Deconvolve/
 │   │   ├── device.py             Device-resident training form (TrainSplit/EvalSplit)
 │   │   └── download.py           One-time Zenodo data download
 │   ├── baselines/
-│   │   ├── _shared.py            Run config and populations a baseline needs, minus the unfolder
+│   │   ├── _shared.py            The populations every baseline is fitted and scored on
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
 │   │   ├── omnifold_host.py      OmniFold baseline, host half
 │   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
@@ -319,7 +322,7 @@ Deconvolve/
 │   ├── 2d_correlated.yaml
 │   ├── 4d_correlated.yaml
 │   └── 6d_correlated.yaml
-├── scripts/                      SLURM submission scripts
+├── scripts/                      SLURM submission scripts, for Perlmutter
 │   ├── submit.zsh                 End-to-end jet run: train, IBU, report
 │   ├── submit_omnifold.zsh        OmniFold against an existing run directory
 │   ├── submit_hparam.zsh          Hyperparameter arm sweep
@@ -385,6 +388,7 @@ runs/<timestamp>/
 - **`timings.json`** -- Per-phase wall clock, when the run was made under `DECONVOLVE_TIMING=1`
 - **`timings_ibu.json`**/**`timings_omnifold.json`** -- Each baseline's own per-phase wall clock (if run)
 - **`timings_shared.json`** -- Wall clock of work done for every method at once: drawing the figures
+- **`inputs.json`** -- Hashes of what the figures and report were made from, so `deconvolve report` rebuilds only what changed
 - **`report.tex`** -- The LaTeX source `deconvolve report` compiles into the run root's `report.pdf`
 
 ## Training Hyperparameters

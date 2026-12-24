@@ -65,10 +65,10 @@ and writes the result to `<run-dir>/artifacts/metrics.json`.
 ## 3. Generate a Report
 
 ```shell
-deconvolve report --run-dir <run-dir>
+deconvolve report <run-dir>
 ```
 
-This command generates a report with the computed metrics for before and after reweighting, and plots of the probability density function comparisons, loss curves, and the MMD trajectory, and compiles `report.tex`/`report.pdf` under `<run-dir>/artifacts/`.
+This command generates a report with the computed metrics for before and after reweighting, and plots of the probability density function comparisons, loss curves, and the MMD trajectory, and compiles them into `<run-dir>/report.pdf`.
 
 ---
 

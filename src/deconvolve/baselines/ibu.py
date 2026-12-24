@@ -16,13 +16,11 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..coretypes import (
-    DEFAULT_PURITY_THRESHOLD,
     EVENT_DTYPE,
     JOINT_METRICS_KEY,
     IBUResult,
@@ -30,17 +28,21 @@ from ..coretypes import (
     artifacts_dir,
     load_run_config,
 )
-from ..evaluation import apply_to_runs, render_metrics, warn_if_no_joint
+from ..evaluation import (
+    DeviceSamples,
+    apply_to_runs,
+    joint_entry,
+    render_metrics,
+    warn_if_no_joint,
+)
+from ..evaluation.evaluate import _metric_entry, _metrics_per_dim
 from ..instrumentation import timing
 from ..training import EPS
-from ._shared import (
-    evaluate_dimension,
-    evaluate_joint,
-    load_populations,
-)
+from ._shared import load_populations
 
 if TYPE_CHECKING:
     from logging import Logger
+    from pathlib import Path
     from typing import Any, Final
 
     from numpy._typing import _DTypeLikeFloat
@@ -62,18 +64,7 @@ class _BinnedReweighting:
     """A per-bin correction, learned from one population and applied to another.
 
     IBU produces one multiplicative factor per bin of the particle-level axis.
-    Which events it is then applied to is a separate choice: here the
-    unfolding is fit on train+val and applied to the held-out test split, so
-    the sample it scores is genuinely not the sample it learned from.
-
-    That is deliberately not what the unfolding literature usually does.
-    Fitting the response and iterating the prior on every event, then quoting
-    metrics on a subset of those same events, is conventional for both IBU and
-    OmniFold -- and it scores an estimator on data it has already seen. It also
-    hands the baseline information Deconvolve is denied: `deconvolve.training.engine`
-    reads the test split only to compute a diagnostic that cannot influence the
-    returned model, and never to fit or select. A comparison is only a
-    comparison if both sides see the same events.
+    It is fit on train+val and applied to the held-out test split.
     """
 
     edges: EventArray
@@ -100,9 +91,8 @@ class VariableUnfolding:
 def _assign_bins(values: EventArray, edges: EventArray, /) -> NDArray[np.intp]:
     """Assign every value to a saturated bin.
 
-    Underflow enters the first bin; overflow and values equal to the upper
-    edge enter the last bin, so every finite input value receives an
-    assignment.
+    Underflow enters the first bin; overflow enters the last bin, so every finite input
+    value is binned.
     """
     if values.ndim != 1 or not np.all(a=np.isfinite(values)):
         raise ValueError("bin values must be a finite one-dimensional array")
@@ -115,12 +105,7 @@ def _assign_bins(values: EventArray, edges: EventArray, /) -> NDArray[np.intp]:
 
 
 def _bin_counts(indices: NDArray[np.intp], n_bins: int, /) -> NDArray[np.intp]:
-    """Count saturated assignments while preserving every assigned event.
-
-    Assignments from `_assign_bins` place underflow in the first bin and both
-    overflow and the upper edge in the last bin; their counts therefore retain
-    one entry for every assigned event.
-    """
+    """Count saturated assignments while preserving every assigned event."""
     if n_bins < 1 or indices.ndim != 1:
         raise ValueError("bin indices must be one-dimensional with n_bins >= 1")
     if np.any(a=(indices < 0) | (indices >= n_bins)):
@@ -166,8 +151,6 @@ def _normalize_weights(weights: EventArray) -> EventArray:
     normalized: EventArray = np.divide(weights, mean)
     if not np.all(a=np.isfinite(normalized)) or np.any(a=normalized < 0):
         raise ValueError("normalized weights must be finite and nonnegative")
-    # The division runs in the caller's precision; only the check that it
-    # worked is accumulated wider, so a float32 resummation cannot fail it.
     if not np.isclose(a=normalized.mean(dtype=np.double), b=1.0):
         raise ValueError("normalized weights must have mean one")
     return normalized
@@ -179,7 +162,7 @@ def _next_pure_edge(
     lower_by_upper: EventArray,
     lo: EVENT_DTYPE,
     gen_max: EVENT_DTYPE,
-    purity_threshold: float,
+    purity_threshold: EVENT_DTYPE,
     n_candidates: int = 100,
 ) -> EVENT_DTYPE | None:
     """Find the first candidate edge whose bin exceeds the purity threshold.
@@ -240,7 +223,7 @@ def _next_pure_edge(
 def _purity_bins(
     gen: EventArray,
     sim: EventArray,
-    purity_threshold: float = DEFAULT_PURITY_THRESHOLD,
+    purity_threshold: EVENT_DTYPE,
     max_bins: int = 50,
 ) -> EventArray:
     """Determine bin edges where purity exceeds the threshold."""
@@ -267,12 +250,12 @@ def _purity_bins(
     edges[0] = gen.min()
     n_edges = 1
 
-    gen_max: Final[EVENT_DTYPE] = gen.max()
+    gen_max: Final = gen.max()
     while n_edges <= max_bins and edges[n_edges - 1] < gen_max:
         edge: EVENT_DTYPE | None = _next_pure_edge(
-            gen_sorted=gen_sorted,
-            upper_sorted=upper_sorted,
-            lower_by_upper=lower_by_upper,
+            gen_sorted,
+            upper_sorted,
+            lower_by_upper,
             lo=edges[n_edges - 1],
             gen_max=gen_max,
             purity_threshold=purity_threshold,
@@ -316,9 +299,8 @@ def _ibu(
         data_hist: Observed reco-level measured histogram, shape `(n_bins,)`.
         response: `R[t, r] = P(sim=r | gen=t)`, shape `(n_bins, n_bins)`.
         n_iterations: Number of unfolding iterations.
-        strict: If True, raise an error if the observed data has zero support
-            under the response and prior. If False, return zero weights for
-            such events.
+        strict: If True, raise an error if the observed data has zero support under the
+        response and prior. If False, return zero weights for such events.
 
     Returns:
         Unfolded truth histogram, shape `(n_bins,)`.
@@ -346,36 +328,32 @@ def _ibu(
 
 def unfold_variable(
     variable_name: str,
+    n_iterations: int,
+    purity_threshold: EVENT_DTYPE,
     mc_gen: EventArray,
     mc_sim: EventArray,
     observed: EventArray,
-    n_iterations: int,
-    purity_threshold: float,
 ) -> VariableUnfolding:
     """Fit one variable's reweighting.
 
-    Takes one column each of a `Populations`' `mc.z`, `mc.x` and `data`; those
-    three are what a real measurement has, and `truth` is deliberately not
-    among them. Where purity binning yields fewer than two bins there is
-    nothing to fit, so the reweighting is `None` and `weights_for` returns
-    ones.
+    Takes one column each of `Populations`: `mc.z`, `mc.x` and `data`, i.e. what a real
+    measurement has access to. Hence `truth` is not among included. Where purity binning
+    yields fewer than two bins there is nothing to fit, so the reweighting is `None` and
+    `weights_for` returns ones.
 
     Args:
-        variable_name: The variable being unfolded, for logging and the
-            outcome record.
+        variable_name: The variable being unfolded, for logging and the outcome record.
         mc_gen: One column of `mc.z`, the generated particle level.
-        mc_sim: One column of `mc.x`, row-aligned with `mc_gen`; together they
-            give the response.
-        observed: The same column of `data`, the measurement. No part of
-            `truth` belongs here.
+        mc_sim: One column of `mc.x`, row-aligned with `mc_gen`; used to construct the
+            response matrix.
+        observed: The same column of `data`, the measurement. `truth` is not included.
         n_iterations: Number of unfolding iterations.
         purity_threshold: The purity threshold for automatic binning.
 
     Returns:
-        A `VariableUnfolding`, which pairs the reweighting with a
-        `VariableOutcome` recording whether the fit happened. Its
-        `weights_for(gen)` gives per-event weights for whichever sample is
-        being scored.
+        A `VariableUnfolding`, which pairs the reweighting with a `VariableOutcome`
+        recording whether the fit was successful. Its `weights_for(gen)` gives per-event
+        weights for whichever sample is being scored.
     """
     dtype: np.dtype[EVENT_DTYPE] = mc_gen.dtype
     bins: EventArray = _purity_bins(mc_gen, mc_sim, purity_threshold)
@@ -399,9 +377,8 @@ def unfold_variable(
     response: EventArray = _build_response(mc_gen_bins, mc_sim_bins, n_bins, dtype)
     prior: EventArray = _bin_counts(mc_gen_bins, n_bins).astype(dtype)
     data_hist: EventArray = _bin_counts(observed_bins, n_bins).astype(dtype)
-    # Accumulated in float64 whatever the unfolding runs in: these are exact
-    # integer counts, and float32 stops representing those past 2**24, which
-    # would fail the comparison on sample size alone.
+    # Accumulated in extended precision: integer counts that standard precision may stop
+    # representing past a point which would fail the comparison on sample size alone.
     prior_count: np.double = prior.sum(dtype=np.double)
     if prior_count != mc_gen.size:
         raise ValueError(
@@ -429,25 +406,53 @@ def unfold_variable(
 def joint_weights(weights: EventArray) -> EventArray:
     """One weight per event from IBU's `(dim, n)` per-variable weights.
 
-    IBU unfolds each variable on its own, so it never produces a joint
-    reweighting; the product of its 1D weights, renormalized, is the joint it
-    implicitly assumes -- the observables reweighted as if independent. That is
-    exactly the assumption the sliced Wasserstein distance exists to test, so
-    it is what IBU's joint score is computed on.
+    IBU unfolds each variable on its own, so it never produces a joint reweighting; the
+    product of its 1D weights, renormalized, is the joint it implicitly assumes. The
+    observables are reweighted as if independent.
 
-    A variable IBU refused to unfold carries weight one everywhere and drops
-    out of the product. The product is taken in float64: twelve factors can
-    leave float32's comfortable range before the normalization brings them
-    back.
+    A variable IBU refused to unfold carries weight one everywhere and drops out of the
+    product. The product is computed in extended precision: a large number of variables
+    can leave standard precision's range before the normalization brings them back.
     """
     product: NDArray[np.double] = np.prod(a=weights, axis=0, dtype=np.double)
-    return _normalize_weights((product / product.mean()).astype(EVENT_DTYPE))
+    return _normalize_weights(weights=(product / product.mean()).astype(EVENT_DTYPE))
+
+
+def evaluate_dimension(
+    reference: EventArray,
+    comparison: EventArray,
+    weights: EventArray,
+) -> MetricRecord:
+    """Score one dimension before and after reweighting `comparison`."""
+    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
+    return _metric_entry(
+        before=_metrics_per_dim(samples=after.unweighted()),
+        after=_metrics_per_dim(samples=after),
+        index=0,
+    )
+
+
+def evaluate_joint(
+    test: Populations, weights: EventArray
+) -> dict[str, JointMetricRecord]:
+    """Both levels' joint (sliced Wasserstein) records, for `JOINT_METRICS_KEY`.
+
+    `weights` is one weight per test event, applied to every observable.
+    """
+    return {
+        "detector": joint_entry(
+            samples=DeviceSamples.from_host(test.data, test.mc.x, weights)
+        ),
+        "particle": joint_entry(
+            samples=DeviceSamples.from_host(test.require_truth(), test.mc.z, weights)
+        ),
+    }
 
 
 def _run_and_evaluate(
     config: RunConfig,
-    n_iterations: int = 10,
-    purity_threshold: np.double = DEFAULT_PURITY_THRESHOLD,
+    purity_threshold: EVENT_DTYPE,
+    n_iterations: int,
 ) -> IBUResult:
     """Run 1D IBU per variable and evaluate on test set."""
     if type(n_iterations) is not int or n_iterations <= 0:
@@ -466,17 +471,16 @@ def _run_and_evaluate(
     particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
 
-    # Two loops rather than one, so the unfolding and the scoring are timed
-    # apart, as OmniFold's are.
+    # Two loops so the unfolding and the scoring are timed apart
     with timing.phase("ibu", detail=f"niter={n_iterations}"):
         for dimension, variable_name in enumerate(iterable=config.variable_names):
             unfolding: VariableUnfolding = unfold_variable(
-                variable_name=variable_name,
+                variable_name,
+                n_iterations,
+                purity_threshold,
                 mc_gen=fit.mc.z[:, dimension],
                 mc_sim=fit.mc.x[:, dimension],
                 observed=fit.data[:, dimension],
-                n_iterations=n_iterations,
-                purity_threshold=purity_threshold,
             )
             weights[dimension] = unfolding.weights_for(gen=test.mc.z[:, dimension])
             outcomes.append(unfolding.outcome)
@@ -484,14 +488,14 @@ def _run_and_evaluate(
     with timing.phase("evaluate", detail=f"{config.dim} variables"):
         for dimension, variable_name in enumerate(iterable=config.variable_names):
             detector[f"detector_{variable_name}"] = evaluate_dimension(
-                reference=test.data[:, dimension],
-                comparison=test.mc.x[:, dimension],
-                weights=weights[dimension],
+                test.data[:, dimension],
+                test.mc.x[:, dimension],
+                weights[dimension],
             )
             particle[f"particle_{variable_name}"] = evaluate_dimension(
-                reference=test_truth[:, dimension],
-                comparison=test.mc.z[:, dimension],
-                weights=weights[dimension],
+                test_truth[:, dimension],
+                test.mc.z[:, dimension],
+                weights[dimension],
             )
         joint: dict[str, JointMetricRecord] = evaluate_joint(
             test, joint_weights(weights)
@@ -502,38 +506,35 @@ def _run_and_evaluate(
     metrics: dict[str, MetricRecord] = detector | particle
 
     return IBUResult(
-        metrics=metrics,
-        variable_names=config.variable_names,
-        weights=weights,
+        metrics,
+        config.variable_names,
+        weights,
+        joint,
         outcomes=tuple(outcomes),
-        joint=joint,
     )
 
 
 def evaluate_single(
     run_dir: Path,
-    force: bool = False,
-    n_iterations: int = 10,
-    purity_threshold: np.double = DEFAULT_PURITY_THRESHOLD,
+    purity_threshold: EVENT_DTYPE,
+    force: bool,
+    n_iterations: int,
 ) -> dict[str, Any]:
-    """Run IBU on a single run's dataset and save comparison metrics.
-
-    It fits on train+val, then scores the held-out test split with the result,
-    so the sample scored is genuinely not the sample fitted.
+    """Run IBU on a single run's dataset and save comparison metrics. It fits on
+    train+val, then scores the held-out test split with the result.
 
     The cache hit requires both `metrics_ibu.json` and `ibu_outcomes.json` to
-    exist -- a directory holding only the former is an incomplete result (an
-    older run, or one interrupted between the two writes), and the outcomes
-    file is needed to mark variables IBU refused to unfold. Missing either
-    file is treated as a cache miss and recomputes both.
+    exist. Missing either file is treated as a cache miss and recomputes both.
     """
     out_path: Path = artifacts_dir(run_dir) / "metrics_ibu.json"
     outcomes_path: Path = artifacts_dir(run_dir) / "ibu_outcomes.json"
 
     if out_path.exists() and outcomes_path.exists() and not force:
         logger.info("%s: metrics_ibu.json exists, skipping (use --force)", run_dir.name)
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
-        warn_if_no_joint(run_dir.name, out_path.name, existing)
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
+        warn_if_no_joint(
+            run_name=run_dir.name, filename=out_path.name, metrics=existing
+        )
         return existing
 
     with timing.phase("parse_config"):
@@ -552,16 +553,13 @@ def evaluate_single(
     )
     result: IBUResult = _run_and_evaluate(
         config,
-        n_iterations=n_iterations,
-        purity_threshold=purity_threshold,
+        purity_threshold,
+        n_iterations,
     )
 
     metrics: dict[str, Any] = {**result.metrics, JOINT_METRICS_KEY: result.joint}
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
 
-    # `outcomes` records the variables IBU's purity binning gave up on and
-    # returned unchanged. Without it, a report showing `IBU == Sim` and a 0.0%
-    # improvement reads as a measurement rather than a refusal.
     _ = (artifacts_dir(run_dir) / "ibu_outcomes.json").write_text(
         data=json.dumps(obj=[asdict(obj=o) for o in result.outcomes], indent=2)
     )
@@ -569,10 +567,6 @@ def evaluate_single(
     weights_path: Path = artifacts_dir(run_dir) / "ibu_weights.npz"
     np.savez(
         file=weights_path,
-        # Passed explicitly wherever a dict is unpacked into savez: otherwise the
-        # checkers match the dict's arrays against this bool. It also makes an
-        # object array an error instead of a silent pickle. Needs NumPy 2.2; older
-        # versions would save it as an array named "allow_pickle".
         allow_pickle=False,
         **{
             f"weights_{i}": weights for i, weights in enumerate(iterable=result.weights)
@@ -585,17 +579,14 @@ def evaluate_single(
         weights_path,
     )
     render_metrics(f"{run_dir.name} [IBU]", metrics, list(result.variable_names))
-    # The figures were drawn when training finished, before this baseline
-    # existed; nothing redraws them on its own.
+    # The figures were drawn when training finished, before this baseline existed.
     logger.info(
-        "%s: run `deconvolve plot %s` to add the %s overlay to the figures",
+        "%s: run `deconvolve report %s` to add %s to the figures and the PDF",
         run_dir.name,
         run_dir,
         "IBU",
     )
 
-    # Its own file, not `timings.json`, for the reason OmniFold's is: this
-    # pass's `data`/`evaluate` phases would overwrite the training pass's rows.
     timing.report()
     timing.write(
         run_dir,
@@ -606,10 +597,10 @@ def evaluate_single(
 
 
 def evaluate_runs(
-    run_dir: Path = Path("runs"),
-    force: bool = False,
-    n_iterations: int = 10,
-    purity_threshold: np.double = DEFAULT_PURITY_THRESHOLD,
+    run_dir: Path,
+    force: bool,
+    n_iterations: int,
+    purity_threshold: EVENT_DTYPE,
 ) -> None:
     """Run the IBU baseline on completed Deconvolve runs.
 
@@ -623,9 +614,9 @@ def evaluate_runs(
         run_dir,
         evaluate_one=lambda run_dir: evaluate_single(
             run_dir,
+            purity_threshold,
             force,
             n_iterations,
-            purity_threshold,
         ),
         description="evaluate with IBU",
         log=logger,

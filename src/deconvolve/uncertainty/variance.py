@@ -52,6 +52,18 @@ grid can return a small negative value where the truth is near zero. They are
 reported raw rather than clamped: a negative component is information about
 the precision of the estimate, and hiding it behind a `max(0, .)` turns "we
 cannot resolve this" into "this is exactly zero".
+
+Everything here is `np.double`, whatever `EVENT_DTYPE` is. That pin sets the
+precision of the events and the networks; this module measures how far one run
+differs from the next, a small difference between large sums. `np.histogram`
+is where it matters: it takes a running sum of the weights at their own
+precision, and over 100,000 events float32 puts an error of ~7e-5 on each bin
+fraction. Where runs differ by ~1e-4 that is nearly the size of the signal: it
+left covariance errors of 13-60% of the largest entry. Double costs nothing
+noticeable, since this is host arithmetic done once per design. Float32 events
+and weights are fine as *inputs*, because widening them is exact, so callers
+widen first; the functions also widen on entry, so a narrow array from an
+unchecked caller cannot quietly bring that error back.
 """
 
 from __future__ import annotations
@@ -62,8 +74,6 @@ import numpy as np
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-    from ..coretypes import EventArray
 
 
 class VarianceComponents(NamedTuple):
@@ -109,7 +119,7 @@ class Covariances(NamedTuple):
         return self.data + self.init + self.interaction
 
 
-def _grid(t: NDArray[np.double] | EventArray, /) -> NDArray[np.double]:
+def _grid(t: NDArray[np.double], /) -> NDArray[np.double]:
     """Validate a `(B, S, ...)` design grid and widen it to float64.
 
     Both axes need at least two levels: with `B = 1` there is no dataset
@@ -138,7 +148,7 @@ def _residual(grid: NDArray[np.double], /) -> NDArray[np.double]:
     return grid - grid.mean(axis=1)[:, None] - grid.mean(axis=0)[None, :] + grand
 
 
-def decompose(t: NDArray[np.double] | EventArray, /) -> VarianceComponents:
+def decompose(t: NDArray[np.double], /) -> VarianceComponents:
     """Split the variance of a `(B, S, ...)` grid into its three sources.
 
     Elementwise over the trailing axes, so one call handles a scalar summary
@@ -171,7 +181,7 @@ def _cov(rows: NDArray[np.double], /, *, ddof: int) -> NDArray[np.double]:
     return np.atleast_2d(np.cov(m=rows, rowvar=False, ddof=ddof))
 
 
-def component_covariances(t: NDArray[np.double] | EventArray, /) -> Covariances:
+def component_covariances(t: NDArray[np.double], /) -> Covariances:
     """The three components as full `K x K` matrices, from a `(B, S, K)` grid.
 
     The dataset-averaged spectrum carries its own share of the interaction ---
@@ -219,7 +229,7 @@ def correlation(cov: NDArray[np.double], /) -> NDArray[np.double]:
     return cov / np.outer(a=scale, b=scale)
 
 
-def quantile_edges(column: EventArray, /, *, n_bins: int) -> NDArray[np.double]:
+def quantile_edges(column: NDArray[np.double], /, *, n_bins: int) -> NDArray[np.double]:
     """Equal-occupancy bin edges, so the covariance is not dominated by tails.
 
     A `K x K` covariance estimated from `B` replicates needs every bin to carry
@@ -247,8 +257,8 @@ def quantile_edges(column: EventArray, /, *, n_bins: int) -> NDArray[np.double]:
 
 
 def binned_spectra(
-    column: NDArray[np.double] | EventArray,
-    weights: NDArray[np.double] | EventArray,
+    column: NDArray[np.double],
+    weights: NDArray[np.double],
     /,
     *,
     edges: NDArray[np.double],
@@ -277,8 +287,8 @@ def binned_spectra(
 
 
 def weighted_means(
-    column: NDArray[np.double] | EventArray,
-    weights: NDArray[np.double] | EventArray,
+    column: NDArray[np.double],
+    weights: NDArray[np.double],
     /,
 ) -> NDArray[np.double]:
     """Each run's unfolded mean of one observable: the scalar summary.
@@ -294,8 +304,8 @@ def weighted_means(
 
 
 def evaluation_variance(
-    column: NDArray[np.double] | EventArray,
-    weights: NDArray[np.double] | EventArray,
+    column: NDArray[np.double],
+    weights: NDArray[np.double],
     /,
 ) -> NDArray[np.double]:
     """Each run's variance of its unfolded mean over repeated evaluation sets.
@@ -322,8 +332,8 @@ def evaluation_variance(
 
 
 def evaluation_covariance(
-    column: NDArray[np.double] | EventArray,
-    weights: NDArray[np.double] | EventArray,
+    column: NDArray[np.double],
+    weights: NDArray[np.double],
     /,
     *,
     edges: NDArray[np.double],

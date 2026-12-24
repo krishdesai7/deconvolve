@@ -30,6 +30,7 @@ from deconvolve.evaluation import plotting
 from deconvolve.evaluation.plotting import (
     _DETECTOR,
     _hist_ratio_panel,
+    _Level,
     _plot_level,
     _save_fig,
     ibu_overlay,
@@ -45,10 +46,23 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from deconvolve.coretypes import DeconvolveModel, EventArray
+    from deconvolve.evaluation import BaselineOverlay, CurveStyle
+
+
+@pytest.fixture(autouse=True)
+def _package_style() -> Iterator[None]:
+    """Hold the figure style open for the whole test.
+
+    These tests draw panels directly, or capture a figure and measure it after
+    `plot_levels` has returned and put the caller's style back.
+    """
+    with plotting._style():
+        yield
+
 
 type DrawnCalls = list[tuple[tuple[Any, ...], dict[str, Any]]]
 
@@ -121,6 +135,11 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
     assert labels == ["Data", "Sim", r"\textsc{Deconvolve}"]
 
 
+def _on_panel(overlay: BaselineOverlay) -> tuple[CurveStyle, EventArray]:
+    """A one-panel baseline as `_hist_ratio_panel` takes it."""
+    return overlay.style, overlay.weights[0]
+
+
 def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
     """The regression risk in moving the label/legend/title out of the overlay
     loop: the legend must pick up one handle per overlay, in draw order."""
@@ -142,8 +161,8 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
         xlabel="x",
         title="Detector level",
         overlays=[
-            ibu_overlay([np.ones(4, dtype=EVENT_DTYPE)]).at(0),
-            omnifold_overlay(np.ones(4, dtype=EVENT_DTYPE), 1).at(0),
+            _on_panel(ibu_overlay([np.ones(4, dtype=EVENT_DTYPE)])),
+            _on_panel(omnifold_overlay(np.ones(4, dtype=EVENT_DTYPE), 1)),
         ],
     )
 
@@ -159,7 +178,9 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
 
 def test_deconvolve_is_drawn_more_prominently_than_the_baseline() -> None:
     """Deconvolve's step line was fainter than IBU's. On the same panel."""
-    assert plotting.ALPHA_DECONVOLVE > plotting.ALPHA_IBU > plotting.ALPHA_FILL
+    for baseline in (plotting._IBU, plotting._OMNIFOLD):
+        assert plotting._DECONVOLVE.linewidth >= 2 * baseline.linewidth
+    assert plotting.ALPHA_DECONVOLVE > plotting.ALPHA_FILL
 
 
 def test_deconvolve_has_a_colour_of_its_own() -> None:
@@ -226,13 +247,19 @@ def test_multilevel_figure_keeps_rendered_content_inside_page(
         [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=EVENT_DTYPE
     )
     _plot_level(
-        values,
-        values + EVENT_DTYPE(0.1),
-        np.ones(4, dtype=EVENT_DTYPE),
-        _DETECTOR,
+        _Level(
+            values,
+            values + EVENT_DTYPE(0.1),
+            np.ones(4, dtype=EVENT_DTYPE),
+            _DETECTOR,
+            None,
+            [
+                ibu_overlay(
+                    [np.ones(4, dtype=EVENT_DTYPE), np.ones(4, dtype=EVENT_DTYPE)]
+                )
+            ],
+        ),
         tmp_path / "levels.pdf",
-        None,
-        [ibu_overlay([np.ones(4, dtype=EVENT_DTYPE), np.ones(4, dtype=EVENT_DTYPE)])],
     )
 
     figure = captured[0]
@@ -304,13 +331,15 @@ def _plot_twelve_dim_level(save_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
-        nature,
-        mc,
-        w,
-        _DETECTOR,
+        _Level(
+            nature,
+            mc,
+            w,
+            _DETECTOR,
+            cast("list[Any]", _var_info_for(SUBSTRUCTURE_VARIABLES)),
+            baselines,
+        ),
         save_path,
-        cast("list[Any]", _var_info_for(SUBSTRUCTURE_VARIABLES)),
-        baselines,
         variables=SUBSTRUCTURE_VARIABLES,
     )
 
@@ -327,13 +356,15 @@ def _panel_titles_for(
     baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
-        nature,
-        mc,
-        w,
-        _DETECTOR,
+        _Level(
+            nature,
+            mc,
+            w,
+            _DETECTOR,
+            cast("list[Any]", _var_info_for(variables)),
+            baselines,
+        ),
         tmp_path / "levels.pdf",
-        cast("list[Any]", _var_info_for(variables)),
-        baselines,
         variables=variables,
     )
     return [
@@ -352,7 +383,9 @@ def _one_dim_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Figure:
     w = np.ones(64, dtype=EVENT_DTYPE)
     baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
-    _plot_level(nature, mc, w, _DETECTOR, tmp_path / "levels.pdf", None, baselines)
+    _plot_level(
+        _Level(nature, mc, w, _DETECTOR, None, baselines), tmp_path / "levels.pdf"
+    )
     return _last_drawn_figure()
 
 
@@ -876,7 +909,7 @@ class TestBaselineOverlays:
         """OmniFold reweights events, not observables.
 
         IBU's weights genuinely differ per observable and are passed as a list;
-        OmniFold's single vector has to reach every panel, and `from_shared`
+        OmniFold's single vector has to reach every panel, and `omnifold_overlay`
         is the only place that is said.
         """
         weights = np.asarray([0.5, 1.5], dtype=EVENT_DTYPE)
@@ -884,23 +917,24 @@ class TestBaselineOverlays:
 
         assert len(overlay.weights) == 4
         for i in range(4):
-            assert np.array_equal(overlay.at(i).weights, weights)
+            assert np.array_equal(overlay.weights[i], weights)
 
     def test_the_two_baselines_differ_in_linestyle_as_well_as_colour(self) -> None:
         """Panels are printed in greyscale, where colour alone says nothing."""
         ibu = ibu_overlay([np.ones(2, dtype=EVENT_DTYPE)])
         omnifold = omnifold_overlay(np.ones(2, dtype=EVENT_DTYPE), 1)
 
-        assert ibu.color != omnifold.color
-        assert ibu.linestyle != omnifold.linestyle
-        assert ibu.marker != omnifold.marker
+        assert ibu.style.color != omnifold.style.color
+        assert ibu.style.linestyle != omnifold.style.linestyle
+        assert ibu.style.marker != omnifold.style.marker
 
-    def test_ran_is_painted_above_every_baseline(self) -> None:
-        """Deconvolve is the method being showcased; it must not sit under a baseline.
+    def test_no_curve_hides_another_where_they_agree(self) -> None:
+        """On a converged run the curves agree everywhere, so order decides
+        which are visible at all.
 
-        The overlays are drawn *after* Deconvolve so they read last in the legend, and
-        at linewidth 4 the last one drawn would otherwise bury Deconvolve wherever the
-        curves agree --- which on a converged run is everywhere. Caught by
+        Histogram: the wide Deconvolve band goes under the thin baselines, or it
+        buries them, and IBU's dots go over OmniFold's dash-dot, not under. Ratio
+        panel: every line is equally thin, so Deconvolve goes on top. Caught by
         rendering the figure and looking at it, not by a green suite.
         """
         figure = Figure()
@@ -922,8 +956,8 @@ class TestBaselineOverlays:
             xlabel="x",
             title="Detector level",
             overlays=[
-                ibu_overlay([ones]).at(0),
-                omnifold_overlay(ones, 1).at(0),
+                _on_panel(ibu_overlay([ones])),
+                _on_panel(omnifold_overlay(ones, 1)),
             ],
         )
 
@@ -932,8 +966,12 @@ class TestBaselineOverlays:
             for artist, label in zip(*ax.get_legend_handles_labels(), strict=True)
         }
         deconvolve_z = by_label[r"\textsc{Deconvolve}"].get_zorder()
-        assert deconvolve_z > by_label["IBU"].get_zorder()
-        assert deconvolve_z > by_label[r"\textsc{OmniFold}"].get_zorder()
+        omnifold_z = by_label[r"\textsc{OmniFold}"].get_zorder()
+        assert deconvolve_z < omnifold_z < by_label["IBU"].get_zorder()
+
+        ratio_z = {line.get_color(): line.get_zorder() for line in ax_r.lines}
+        assert ratio_z[plotting.COLOR_DECONVOLVE] > ratio_z[plotting.COLOR_IBU]
+        assert ratio_z[plotting.COLOR_DECONVOLVE] > ratio_z[plotting.COLOR_OMNIFOLD]
 
     def test_every_panel_of_a_page_carries_both_baselines(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -947,16 +985,18 @@ class TestBaselineOverlays:
         w = np.ones(64, dtype=EVENT_DTYPE)
 
         _plot_level(
-            nature,
-            mc,
-            w,
-            _DETECTOR,
+            _Level(
+                nature,
+                mc,
+                w,
+                _DETECTOR,
+                None,
+                [
+                    ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)]),
+                    omnifold_overlay(np.ones(64, dtype=EVENT_DTYPE), dim),
+                ],
+            ),
             tmp_path / "levels.pdf",
-            None,
-            [
-                ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)]),
-                omnifold_overlay(np.ones(64, dtype=EVENT_DTYPE), dim),
-            ],
         )
 
         panels = [ax for ax in _drawn_pages()[0].get_axes() if ax.get_title()]

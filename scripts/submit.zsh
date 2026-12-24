@@ -1,4 +1,7 @@
 #!/usr/bin/env zsh
+#
+# A convenience helper written for Perlmutter (NERSC). On any other system it will
+# probably need changes: see "Written for Perlmutter" in `scripts/README.md`.
 #SBATCH -qshared
 #SBATCH -Cgpu
 #SBATCH -N1
@@ -8,21 +11,21 @@
 
 # Deconvolve's own run is ~4 minutes; OmniFold alone measured ~41 for the
 # shipped configuration (1.6M samples, 12 jet observables, 3 iterations, 50
-# epochs); the redraw, metrics and report on top are a few more. ~50 in all, so
+# epochs); the redraw and report on top are a few more. ~50 in all, so
 # 75 is ~1.5x margin, matching `submit_omnifold.zsh`.
 #SBATCH -t01:15:00
 
 #SBATCH -Jdeconvolve_e2e
 #SBATCH -oslurm-%j.log
 
-# The whole pipeline in one job: train -> IBU -> OmniFold -> redraw with both
-# baselines -> metrics -> report.
+# The whole pipeline in one job: train -> IBU -> OmniFold -> report,
+# which draws the figures with both baselines on them.
 #
 # OmniFold's worker has its own uv environment (a PEP 723 script, not in
 # `uv.lock`), and first use downloads ~3.5GB of CUDA wheels, which a compute
 # node usually cannot do. Warm it on a login node once:
 #
-#     uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+#     uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 
 set -euo pipefail
 
@@ -46,7 +49,7 @@ for (( i = 1; i <= $#; i++ )); do
 done
 echo "dataset = ${DATASET}"
 
-# `--no-plots`: `plot` redraws every figure once both baselines exist, so a
+# `--no-plots`: `report` redraws every figure once both baselines exist, so a
 # draw at the end of `train` would be thrown away. `--plots` on the command line
 # still wins.
 TRAIN_ARGS=("-D${DATASET}" --no-plots)
@@ -96,13 +99,12 @@ PY
   TRAIN_ARGS+=("-n${N_SAMPLES}" -l3 -u128)
 fi
 
+# `report` draws figures typeset by LaTeX (`text.usetex`) as well as compiling
+# the PDF, and `plotting` asks `kpsewhich` whether `cochineal.sty` exists.
 # `module` is a shell function that only a login shell has; see the comment in
-# `scripts/_lmod.zsh`. Sourced unconditionally: OmniFold needs `cudatoolkit`
-# whatever else is on PATH.
-source "${PROJECT_DIR}/scripts/_lmod.zsh"
-
-# the figures `train` and `plot` draw are typeset by LaTeX (`text.usetex`), and `plotting` asks `kpsewhich` at import whether `cochineal.sty` exists.
+# `scripts/_lmod.zsh`.
 if (( ! $+commands[pdflatex] )); then
+  source "${PROJECT_DIR}/scripts/_lmod.zsh"
   module load texlive
 fi
 
@@ -125,7 +127,6 @@ if [[ -z "${RUN_DIR}" ]]; then
   print -u2 "No run directory under runs/ is newer than the start of training."
   exit 1
 fi
-# Done with it; the EXIT trap is needed below for the CUDA toolkit.
 rm -f "${marker}"
 trap - EXIT
 
@@ -133,28 +134,13 @@ echo "Run dir: ${RUN_DIR}"
 
 uv run deconvolve baseline ibu "${RUN_DIR}"
 
-# Without `cudatoolkit/12.9`, TensorFlow cannot reach `libcusolver.so.11`,
-# registers no GPU, and runs on the CPU without raising -- correct weights, tens
-# of times slower. The package warns when the worker reports a CPU; watch for it
-# in the log.
-#
-# Held only for as long as the worker needs it, and released on the way out
-# however this script exits. Not `{ ... } always { ... }`: under `set -e`,
-# ERR_EXIT leaves the shell before the `always` block runs. An EXIT trap fires
-# on both paths.
-module load cudatoolkit/12.9
-trap 'module unload cudatoolkit/12.9' EXIT
-
+# Needs no CUDA module: the worker's TensorFlow brings its own CUDA 12 libraries.
+# If it finds no GPU it runs on the CPU without raising -- correct weights, tens
+# of times slower. The package warns when that happens; watch for it in the log.
 uv run deconvolve baseline omnifold "${RUN_DIR}"
 
-module unload cudatoolkit/12.9
-trap - EXIT
-
-# `plot` reloads the saved generator and redraws the figures with both
-# baselines on them: `_load_baseline_weights` picks up whichever
-# `*_weights.npz` exist at draw time.
-uv run deconvolve plot "${RUN_DIR}"
-uv run deconvolve evaluate "${RUN_DIR}" --force
+# Draws the figures with both baselines on them, then compiles the PDF. The
+# metrics are already there: `train` and each baseline score themselves.
 uv run deconvolve report "${RUN_DIR}"
 
 echo "Artifacts in ${RUN_DIR}:"

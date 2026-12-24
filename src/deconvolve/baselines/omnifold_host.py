@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
@@ -23,14 +24,15 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
-from ..evaluation import apply_to_runs, render_metrics, warn_if_no_joint
-from ..instrumentation import timing
-from ._shared import (
-    evaluate_dimension,
-    evaluate_joint,
-    load_populations,
+from ..coretypes import artifacts_dir, load_run_config
+from ..evaluation import (
+    apply_to_runs,
+    render_metrics,
+    score_populations,
+    warn_if_no_joint,
 )
+from ..instrumentation import timing
+from ._shared import load_populations
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -73,6 +75,19 @@ def worker_script() -> AbstractContextManager[Path]:
     )
 
 
+def _worker_env() -> dict[str, str]:
+    """This process's environment without `LD_LIBRARY_PATH`.
+
+    TensorFlow's `[and-cuda]` extra brings its own CUDA 12 libraries, and
+    `LD_LIBRARY_PATH` can put a system CUDA ahead of them. Some sonames, such as
+    `libcusparse.so.12`, are the same in CUDA 12 and 13, so the loader cannot
+    tell that it has the wrong one.
+    """
+    env: dict[str, str] = dict(os.environ)
+    _ = env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     """Run the worker, translating the two failures a caller can act on."""
     # Fixed argv, no shell; the interpolated elements are paths this process
@@ -80,10 +95,13 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     # with inline metadata its own environment, never the project's, which must
     # not contain TensorFlow. `--no-project` states that intent, and keeps uv from
     # syncing the project for a header-less script such as the tests' stubs.
+    # `--locked` makes a worker whose header and lock disagree an error; without
+    # it uv would re-resolve and rewrite the lock, changing the baseline silently.
     command: list[str] = [
         "uv",
         "run",
         "--no-project",
+        "--locked",
         worker.as_posix(),
         in_path.as_posix(),
         out_path.as_posix(),
@@ -94,6 +112,7 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
             capture_output=True,
             text=True,
             check=False,
+            env=_worker_env(),
             timeout=WORKER_TIMEOUT_SECONDS,
         )
     except FileNotFoundError as error:
@@ -123,9 +142,9 @@ def _warn_if_on_cpu(device: str) -> None:
         return
     logger.warning(
         "OmniFold worker deconvolve on %s, not a GPU. TensorFlow does not raise when "
-        "it cannot load its CUDA libraries, it just runs slowly. On Perlmutter "
-        "this is what `module load cudatoolkit/12.9` fixes; see "
-        "benchmarks/gpu_coexistence.py.",
+        "it cannot load its CUDA libraries, it just runs slowly. Run "
+        "benchmarks/_tf_probe_worker.py with `uv run --no-project` on the same "
+        "node to see which library it could not open.",
         device,
     )
 
@@ -136,9 +155,9 @@ def unfold(
     z_gen: EventArray,
     z_target: EventArray,
     out_dir: Path,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
     worker: Path | None = None,
 ) -> EventArray:
     """Per-event weights for `z_target`, mean one, from OmniFold.
@@ -228,28 +247,12 @@ def _record_iteration_timings(result: Mapping[str, NDArray[np.double]], /) -> No
             timing.record(f"iter{iteration}_step{step}", float(seconds), detail=what)
 
 
-def _metrics_for(
-    config: RunConfig, data: UnfoldingPopulations, weights: EventArray
-) -> dict[str, Any]:
-    """Both levels, scored by the same helpers every other baseline uses."""
-    metrics: dict[str, Any] = {}
-    for dimension, name in enumerate(iterable=config.variable_names):
-        metrics[f"detector_{name}"] = evaluate_dimension(
-            data.test.data[:, dimension], data.test.mc.x[:, dimension], weights
-        )
-        metrics[f"particle_{name}"] = evaluate_dimension(
-            data.test.truth[:, dimension], data.test.mc.z[:, dimension], weights
-        )
-    metrics[JOINT_METRICS_KEY] = evaluate_joint(data.test, weights)
-    return metrics
-
-
 def evaluate_single(
     run_dir: Path,
-    force: bool = False,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    force: bool,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
 ) -> dict[str, Any]:
     """Run OmniFold on one run's dataset and save its comparison metrics."""
     out_path: Path = artifacts_dir(run_dir) / "metrics_omnifold.json"
@@ -259,7 +262,7 @@ def evaluate_single(
         logger.info(
             "%s: metrics_omnifold.json exists, skipping (use --force)", run_dir.name
         )
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
         warn_if_no_joint(run_dir.name, out_path.name, existing)
         return existing
 
@@ -292,9 +295,11 @@ def evaluate_single(
         )
 
     with timing.phase("evaluate", detail=f"{len(config.variable_names)} variables"):
-        metrics: dict[str, Any] = _metrics_for(config, data, weights)
+        metrics: dict[str, Any] = score_populations(
+            data.test, weights, config.variable_names
+        )
 
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
     # Keyword, not positional: np.savez names positional arrays "arr_0", and
     # workflows.train reads this file back as `["weights"]`.
     np.savez(weights_path, weights=weights)
@@ -308,7 +313,7 @@ def evaluate_single(
     # The figures were drawn when training finished, before this baseline
     # existed; nothing redraws them on its own.
     logger.info(
-        "%s: run `deconvolve plot %s` to add the %s overlay to the figures",
+        "%s: run `deconvolve report %s` to add %s to the figures and the PDF",
         run_dir.name,
         run_dir,
         "OmniFold",
@@ -327,11 +332,11 @@ def evaluate_single(
 
 
 def evaluate_runs(
-    run_dir: Path = Path("runs"),
-    force: bool = False,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    run_dir: Path,
+    force: bool,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
 ) -> None:
     apply_to_runs(
         run_dir,

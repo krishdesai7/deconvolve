@@ -30,7 +30,7 @@ from .device import (
     train_indices,
 )
 from .download import PID_CHARGE, download_jet_data
-from .jets import load_jet_dataset
+from .jets import load_jet_dataset, missing_jet_caches
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -54,6 +54,7 @@ __all__: Final[Sequence[str]] = (
     "grouping",
     "jets",
     "load_jet_dataset",
+    "missing_jet_caches",
     "parse_gaussian_config",
     "sigma_to_covariance",
     "train_indices",

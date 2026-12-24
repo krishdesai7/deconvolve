@@ -23,6 +23,7 @@ import jax
 import jax.numpy as jnp
 
 from ..coretypes import EVENT_DTYPE
+from ..coretypes.shapes import static_jaxtyping
 
 if TYPE_CHECKING:
     from typing import Final, Self
@@ -92,6 +93,7 @@ class EvalSplit:
         return self.z.shape[0]
 
     @classmethod
+    @static_jaxtyping("padded")
     def from_zxy(cls, data: ZXY, /, *, batch_size: int) -> Self:
         n: int = len(data)
         size: int = min(batch_size, n)
@@ -99,22 +101,23 @@ class EvalSplit:
         pad: int = n_batches * size - n
         dim: int = data.z.shape[1]
 
+        @static_jaxtyping("nb bs d")
         def _pad2d(arr: EventArray) -> Float[Array, "nb bs d"]:
             # Edge padding repeats a real row; `mask` keeps it out of every
             # sum, so the value only has to be finite.
-            wide: Float[Array, "nb bs d"] = jnp.pad(
+            flat: Float[Array, "padded d"] = jnp.pad(
                 array=jnp.asarray(a=arr, dtype=EVENT_DTYPE),
                 pad_width=((0, pad), (0, 0)),
                 mode="edge",
             )
-            return wide.reshape(n_batches, size, dim)
+            return flat.reshape(n_batches, size, dim)
 
-        y: Float[Array, "nb bs"] = jnp.pad(
+        y: Float[Array, " padded"] = jnp.pad(
             array=jnp.asarray(a=data.y, dtype=EVENT_DTYPE),
             pad_width=(0, pad),
             mode="edge",
         )
-        mask: Float[Array, "nb bs"] = jnp.concatenate(
+        mask: Float[Array, " padded"] = jnp.concatenate(
             arrays=[
                 jnp.ones(shape=n, dtype=EVENT_DTYPE),
                 jnp.zeros(shape=pad, dtype=EVENT_DTYPE),
@@ -178,6 +181,7 @@ def grouping(n: int, batch_size: int, n_disc_steps: int) -> tuple[int, int]:
     return n_batches // per_group, per_group
 
 
+@static_jaxtyping("groups disc batch n")
 def train_indices(
     key: PRNGKeyArray, n: int, batch_size: int, n_disc_steps: int
 ) -> Int[Array, "groups disc batch"]:
@@ -194,6 +198,7 @@ def train_indices(
     return order[:keep].reshape(groups, per_group, batch_size)
 
 
+@static_jaxtyping("b d")
 def gather(
     split: TrainSplit, idx: Int[Array, " b"], /
 ) -> tuple[Float[Array, "b d"], Float[Array, "b d"], Float[Array, " b"]]:

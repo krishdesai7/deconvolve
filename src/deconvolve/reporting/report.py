@@ -34,6 +34,7 @@ from ..coretypes import (
     load_run_config,
 )
 from ..instrumentation import SHARED_TIMINGS_FILE
+from .inputs import changes, hash_files, hash_text, recording
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -561,7 +562,7 @@ def skipped_variables(
     """Variables IBU's purity binning refused, from the recorded outcomes."""
     path: Path = run_dir / ARTIFACTS_DIR / "ibu_outcomes.json"
     try:
-        outcomes: list[dict[str, Any]] = json.loads(s=path.read_text())
+        outcomes: list[dict[str, Any]] = json.loads(s=path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         if ibu is None:
             return frozenset()
@@ -718,6 +719,13 @@ def render(run_dir: Path, /) -> str:
     return source
 
 
+_FIGURE_STEMS: Final[tuple[str, ...]] = (
+    "detector_level",
+    "particle_level",
+    "losses",
+    "selection",
+)
+
 _LATEX_ARGS: Final[tuple[str, ...]] = (
     "pdflatex",
     "-interaction=nonstopmode",
@@ -758,22 +766,38 @@ def build_report(
 ) -> Path:
     """Write `artifacts/report.tex`, compile `report.pdf` at the run root.
 
+    An existing PDF is kept if nothing in it has changed, unless `force`.
+
     Returns: the PDF, or the LaTeX source under `--no-compile`.
     """
     run_dir: Path = run_dir.resolve()
     pdf: Path = run_dir / "report.pdf"
-    if compile_pdf and pdf.exists() and not force:
-        logger.info("%s: report.pdf exists, skipping (use --force)", run_dir.name)
+    source: str = render(run_dir)
+    artifacts: Path = artifacts_dir(run_dir)
+    # The source holds every number and the template, so its hash covers them.
+    # Without the absolute figure path, or moving a run would make it stale.
+    inputs: dict[str, str] = {
+        "report.tex": hash_text(source.replace(str(object=artifacts), "")),
+        **hash_files(artifacts / f"{stem}.pdf" for stem in _FIGURE_STEMS),
+    }
+    why: list[str] = (
+        changes(run_dir, pdf.name, inputs) if pdf.exists() else ["it does not exist"]
+    )
+    if compile_pdf and not why and not force:
+        logger.info("%s: report.pdf is up to date", run_dir.name)
         return pdf
 
-    source: str = render(run_dir)
-    tex: Path = artifacts_dir(run_dir) / "report.tex"
+    tex: Path = artifacts / "report.tex"
     _ = tex.write_text(data=source, encoding="utf-8")
     if not compile_pdf:
         logger.info("%s: saved %s", run_dir.name, tex)
         return tex
 
-    _compile(tex, tex.parent, run_dir)
+    logger.info(
+        "%s: compiling report.pdf: %s", run_dir.name, "; ".join(why or ["--force"])
+    )
+    with recording(run_dir, pdf.name, inputs):
+        _compile(tex, artifacts, run_dir)
     for suffix in _AUX_SUFFIXES:
         (run_dir / f"report{suffix}").unlink(missing_ok=True)
     logger.info("%s: saved %s", run_dir.name, pdf)

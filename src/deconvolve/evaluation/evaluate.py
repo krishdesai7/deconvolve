@@ -6,19 +6,20 @@ number per level, the sliced Wasserstein distance, because every per-dimension
 metric is blind to correlations by construction: two samples with identical
 marginals and different joint structure score identically on all of them.
 
-**Every one of them runs on device.** The `jnp` implementation is vectorized
-across dimensions, so one dispatch computes every column, and only the
-per-dimension reduced scalars cross back to the host. Measured at
-100k-vs-100k in 6D: ~0.28s of compute plus a one-time XLA compile.
+**Every one of them runs on device**, on a `DeviceSamples` that uploads the
+events once for all of them. The `jnp` implementation is vectorized across
+dimensions, so one dispatch computes every column, and only the per-dimension
+reduced scalars cross back to the host. Measured at 100k-vs-100k in 6D: ~0.28s
+of compute plus a one-time XLA compile.
 
 Scores stay float64. Only the reductions over the full sample happen in
 float32, and each is arranged so its error is relative to the answer rather
 than to the largest intermediate.
 
 ```bash
-deconvolve evaluate                 # all runs in runs/
+deconvolve evaluate runs            # all runs in runs/
 deconvolve evaluate runs/2026-...   # single run
-deconvolve evaluate --force         # recompute existing
+deconvolve evaluate runs --force    # recompute existing
 ```
 """
 
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 import jax
 import jax.numpy as jnp
@@ -39,7 +40,6 @@ from ..coretypes import (
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
     RUN_CONFIG_FILE,
-    RUN_DIR,
     DatasetName,
     artifacts_dir,
     load_run_config,
@@ -51,7 +51,7 @@ from ..data import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
@@ -60,15 +60,14 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from ..coretypes import (
-        ZXY,
         DatasetSplits,
         DeconvolveModel,
         EventArray,
         JointMetricRecord,
+        MetricRecord,
         Populations,
         RunConfig,
     )
-    from ..data import ArrayDataset
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -121,21 +120,16 @@ def _load_splits(config: RunConfig) -> DatasetSplits:
     return splits
 
 
-def _collect_test_data(test_ds: ArrayDataset) -> ZXY:
-    """Return the test split as one flat labelled sample."""
-    return test_ds.as_arrays()
-
-
-def _generator_weights(
+def _get_weights(
     g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
-) -> JaxArray:
-    """Normalized generator weights, mean 1, left on device.
+) -> EventArray:
+    """Normalized generator weights, mean 1, on the host.
 
     Chunked because it is the intermediate activations, not the output, that set
     peak memory --- a full-dataset forward pass through a wide hidden layer is
     orders of magnitude larger than the one weight per event it produces. The
-    chunks are stitched together and normalized on device, so nothing crosses
-    the boundary here at all.
+    chunks are stitched together and normalized on device, so the only thing
+    copied back is the finished vector.
     """
     n: int = len(z_gen)
     chunks: list[JaxArray] = [
@@ -143,24 +137,7 @@ def _generator_weights(
         for start in range(0, n, chunk_size)
     ]
     raw: JaxArray = jnp.concatenate(arrays=chunks)
-    return raw / (jnp.sum(a=raw) / n)
-
-
-def _get_weights(
-    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
-) -> EventArray:
-    """`_generator_weights`, copied back to the host.
-
-    The callers that want NumPy --- plotting, and the uncertainty design, which
-    stacks weight vectors across cells --- go through here and pay exactly one
-    device-to-host copy. `evaluate_run` does not: every metric it feeds runs on
-    device, so it keeps the device array.
-    """
-    return np.asarray(a=_generator_weights(g, z_gen, chunk_size))
-
-
-def _dim(x: EventArray, /) -> int:
-    return x.shape[1] if x.ndim > 1 else 1
+    return np.asarray(a=raw / (jnp.sum(a=raw) / n))
 
 
 def _as_columns(ref: EventArray, comp: EventArray) -> tuple[EventArray, EventArray]:
@@ -179,27 +156,48 @@ def _as_columns(ref: EventArray, comp: EventArray) -> tuple[EventArray, EventArr
     return ref, comp
 
 
-def _prepare(
-    ref: EventArray, comp: EventArray, weights: EventArray | JaxArray | None
-) -> tuple[JaxArray, JaxArray, JaxArray]:
-    """Both samples as device `(n, dim)` arrays, plus the weight vector.
+class DeviceSamples(NamedTuple):
+    """A weighted comparison on device: what every metric below scores.
 
-    Unweighted is `weights = 1`, not a separate branch: a `None` would be a
-    different trace and so a second XLA compile of every kernel below, for a
-    multiplication by one.
+    Built once per pair of samples with `from_host`, then passed to as many
+    metrics as are wanted, so the events are uploaded once however many scores
+    are taken of them. `ref` and `comp` are `(n, dim)`; `weights` has one entry
+    per event of `comp`, the only side that is ever reweighted.
     """
-    ref_2d, comp_2d = _as_columns(ref, comp)
-    w: JaxArray = (
-        jnp.ones(shape=(comp_2d.shape[0],), dtype=EVENT_DTYPE)
-        if weights is None
-        else jnp.asarray(a=weights)
-    )
-    return jnp.asarray(a=ref_2d), jnp.asarray(a=comp_2d), w
+
+    ref: JaxArray
+    comp: JaxArray
+    weights: JaxArray
+
+    @classmethod
+    def from_host(
+        cls, ref: EventArray, comp: EventArray, weights: EventArray | None = None
+    ) -> DeviceSamples:
+        """Upload both samples, and the weights if there are any."""
+        ref_2d, comp_2d = _as_columns(ref, comp)
+        return cls(
+            ref=jnp.asarray(a=ref_2d),
+            comp=jnp.asarray(a=comp_2d),
+            weights=_unit_weights(len(comp_2d))
+            if weights is None
+            else jnp.asarray(a=weights),
+        )
+
+    def unweighted(self) -> DeviceSamples:
+        """The same events before reweighting, without uploading them again."""
+        return self._replace(weights=_unit_weights(self.comp.shape[0]))
 
 
-def _bin_edges(
-    ref: EventArray | JaxArray, comp: EventArray | JaxArray, n_bins: int
-) -> EventArray:
+def _unit_weights(n: int, /) -> JaxArray:
+    """Unweighted is `weights = 1`, not a separate branch.
+
+    A `None` would be a different trace and so a second XLA compile of every
+    kernel below, for a multiplication by one.
+    """
+    return jnp.ones(shape=(n,), dtype=EVENT_DTYPE)
+
+
+def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
     """`(dim, n_bins + 1)` uniform edges over each dimension's combined range.
 
     Built on the host with `np.linspace` rather than on device, because the
@@ -270,7 +268,8 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
         return count * mean_weight + residual
 
     # arguments must be positional, not keyword, for vmap
-    return jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    return counts
 
 
 def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxArray:
@@ -344,23 +343,19 @@ def _normalize(counts: JaxArray) -> NDArray[np.double]:
 
 
 def _wd_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
 ) -> NDArray[np.double]:
     """1D Wasserstein distance per dimension.
 
     `weights` reweights `comp` only, and is normalized, so scaling all of them
     by a constant cannot change a distance.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    return np.asarray(a=_cdf_gap_integral(ref_2d, comp_2d, weights=w), dtype=np.double)
+    ref, comp, weights = samples
+    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=np.double)
 
 
 def _normalized_histograms(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> tuple[NDArray[np.double], NDArray[np.double]]:
     """The `(p, q)` probability histograms, `(dim, n_bins)` each.
@@ -370,9 +365,9 @@ def _normalized_histograms(
     range. `weights` reweights `comp` only, and an all-zero histogram is left
     unnormalized rather than divided by zero.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    edges: JaxArray = jnp.asarray(a=_bin_edges(ref_2d, comp_2d, n_bins))
-    h_ref, h_comp = _histogram_kernel(ref_2d, comp_2d, w, edges)
+    ref, comp, weights = samples
+    edges: JaxArray = jnp.asarray(a=_bin_edges(ref, comp, n_bins))
+    h_ref, h_comp = _histogram_kernel(ref, comp, weights, edges)
     return _normalize(counts=h_ref), _normalize(counts=h_comp)
 
 
@@ -435,25 +430,19 @@ def _triangular_from_histograms(
 
 
 def _js_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> NDArray[np.double]:
     """JS divergence (squared JS distance) per dimension."""
-    return _js_from_histograms(*_normalized_histograms(ref, comp, weights, n_bins))
+    return _js_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
 def _triangular_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> NDArray[np.double]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension."""
-    return _triangular_from_histograms(
-        *_normalized_histograms(ref, comp, weights, n_bins)
-    )
+    return _triangular_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
 class MetricSet(NamedTuple):
@@ -468,9 +457,7 @@ class MetricSet(NamedTuple):
 
 
 def _metrics_per_dim(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
     n_bins: int = 100,
 ) -> MetricSet:
     """All three metrics in one device pass.
@@ -481,9 +468,9 @@ def _metrics_per_dim(
     over `dim x n_bins` values -- the reason `evaluate_run` goes through here
     and the single-metric helpers stay for the callers that want one number.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    edges: JaxArray = jnp.asarray(_bin_edges(ref_2d, comp_2d, n_bins))
-    distance, h_ref, h_comp = _metrics_kernel(ref_2d, comp_2d, w, edges)
+    ref, comp, weights = samples
+    edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
+    distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
     p: NDArray[np.double] = _normalize(counts=h_ref)
     q: NDArray[np.double] = _normalize(counts=h_comp)
     return MetricSet(
@@ -546,9 +533,7 @@ def _projected_w1(
 
 
 def _sliced_wasserstein(
-    ref: EventArray,
-    comp: EventArray,
-    weights: EventArray | JaxArray | None = None,
+    samples: DeviceSamples,
     n_projections: int = SLICED_PROJECTIONS,
     seed: int = SLICED_SEED,
 ) -> float:
@@ -568,20 +553,20 @@ def _sliced_wasserstein(
     `weights` reweights `comp` only, as everywhere else in this module. The
     per-direction distances are averaged on the host in float64.
     """
-    ref_2d, comp_2d, w = _prepare(ref, comp, weights)
-    centre: JaxArray = jnp.mean(a=ref_2d, axis=0)
-    spread: JaxArray = jnp.std(a=ref_2d, axis=0)
+    ref, comp, weights = samples
+    centre: JaxArray = jnp.mean(a=ref, axis=0)
+    spread: JaxArray = jnp.std(a=ref, axis=0)
     scale: JaxArray = jnp.where(spread > 0, spread, 1.0)
-    ref_std: JaxArray = (ref_2d - centre) / scale
-    comp_std: JaxArray = (comp_2d - centre) / scale
+    ref_std: JaxArray = (ref - centre) / scale
+    comp_std: JaxArray = (comp - centre) / scale
 
-    directions: EventArray = _sliced_directions(ref_2d.shape[1], n_projections, seed)
+    directions: EventArray = _sliced_directions(ref.shape[1], n_projections, seed)
     distances: list[NDArray[np.double]] = [
         np.asarray(
             a=_projected_w1(
                 ref_std,
                 comp_std,
-                w,
+                weights,
                 jnp.asarray(directions[:, start : start + _SLICED_BLOCK]),
             ),
             dtype=np.double,
@@ -591,16 +576,14 @@ def _sliced_wasserstein(
     return float(np.mean(a=np.concatenate(distances)))
 
 
-def joint_entry(
-    ref: EventArray, comp: EventArray, weights: EventArray | JaxArray
-) -> JointMetricRecord:
+def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
     """One level's record under `metrics.json`'s `JOINT_METRICS_KEY`.
 
     Shared with the baselines, so every method is scored over the same
     directions.
     """
-    was: float = _sliced_wasserstein(ref, comp)
-    now: float = _sliced_wasserstein(ref, comp, weights)
+    was: float = _sliced_wasserstein(samples.unweighted())
+    now: float = _sliced_wasserstein(samples)
     return {
         "sliced_wasserstein_before": was,
         "sliced_wasserstein_after": now,
@@ -608,7 +591,7 @@ def joint_entry(
     }
 
 
-def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> dict[str, float]:
+def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> MetricRecord:
     """One variable's row of `metrics.json`, in `MetricSet` field order.
 
     Every value goes through `float()`. These arrive as `np.double`, which
@@ -624,7 +607,7 @@ def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> dict[str, 
         entry[f"{name}_before"] = was
         entry[f"{name}_after"] = now
         entry[f"{name}_improvement_pct"] = _improvement(before=was, after=now)
-    return entry
+    return cast("MetricRecord", entry)
 
 
 def _improvement(before: float, after: float) -> float:
@@ -647,13 +630,40 @@ def warn_if_no_joint(run_name: str, filename: str, metrics: Mapping[str, Any]) -
         )
 
 
-def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
+def score_populations(
+    test: Populations, weights: EventArray, var_names: Sequence[str]
+) -> dict[str, Any]:
+    """Everything a metrics file records, for one weight per test MC event.
+
+    Deconvolve and OmniFold are both scored here. IBU is not: it has a different
+    weight vector for each variable.
+    """
+    metrics: dict[str, Any] = {}
+    joint: dict[str, JointMetricRecord] = {}
+    for level, data, mc in [
+        ("detector", test.data, test.mc.x),
+        ("particle", test.require_truth(), test.mc.z),
+    ]:
+        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
+        before: MetricSet = _metrics_per_dim(samples.unweighted())
+        after: MetricSet = _metrics_per_dim(samples)
+        for i, var in enumerate(iterable=var_names):
+            metrics[f"{level}_{var}"] = _metric_entry(before, after, index=i)
+        joint[level] = joint_entry(samples)
+
+    # After every per-variable entry, so the file still reads detector then
+    # particle top to bottom before the joint summary.
+    metrics[JOINT_METRICS_KEY] = joint
+    return metrics
+
+
+def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     """Evaluate a single run directory."""
     out_path: Path = artifacts_dir(run_dir) / "metrics.json"
 
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
         warn_if_no_joint(run_dir.name, out_path.name, existing)
         return existing
 
@@ -666,32 +676,13 @@ def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
     g: DeconvolveModel = load_model(artifacts_dir(run_dir) / "generator.keras")
 
     splits: DatasetSplits = _load_splits(config)
-    test: Populations = _collect_test_data(test_ds=splits.test).partition()
-    # Left on device: every metric below runs there, so the only array that
-    # crosses back is the handful of numbers per dimension they reduce to.
-    w: JaxArray = _generator_weights(g, z_gen=test.mc.z)
+    test: Populations = splits.test.as_arrays().partition()
+    w: EventArray = _get_weights(g, z_gen=test.mc.z)
 
     var_names: list[str] = list(config.variable_names)
+    metrics: dict[str, Any] = score_populations(test, w, var_names)
 
-    metrics: dict[str, Any] = {}
-    joint: dict[str, JointMetricRecord] = {}
-
-    for level, data, mc in [
-        ("detector", test.data, test.mc.x),
-        ("particle", test.require_truth(), test.mc.z),
-    ]:
-        before: MetricSet = _metrics_per_dim(ref=data, comp=mc)
-        after: MetricSet = _metrics_per_dim(ref=data, comp=mc, weights=w)
-
-        for i, var in enumerate(iterable=var_names):
-            metrics[f"{level}_{var}"] = _metric_entry(before, after, index=i)
-        joint[level] = joint_entry(ref=data, comp=mc, weights=w)
-
-    # After every per-variable entry, so the file still reads detector then
-    # particle top to bottom before the joint summary.
-    metrics[JOINT_METRICS_KEY] = joint
-
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
     logger.info("%s: saved metrics to %s", run_dir.name, out_path)
     render_metrics(run_dir.name, metrics, var_names)
     return metrics
@@ -768,7 +759,7 @@ def _metrics_table(
     return table
 
 
-def evaluate_runs(run_dir: Path = RUN_DIR, force: bool = False) -> None:
+def evaluate_runs(run_dir: Path, force: bool) -> None:
     """Compute distance metrics for completed runs.
 
     Args:

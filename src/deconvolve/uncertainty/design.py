@@ -180,24 +180,6 @@ def bootstrap_multiplicities(
     return mc, nature
 
 
-def bootstrap(
-    pops: Populations,
-    /,
-    *,
-    seed: int | Sequence[int],
-    resample: Resample = Resample.both,
-) -> Populations:
-    """One bootstrap replicate as arrays: each event repeated as often as drawn."""
-    mc, nature = bootstrap_multiplicities(pops, seed=seed, resample=resample)
-    return Populations(
-        mc=Events(
-            z=np.repeat(pops.mc.z, mc, axis=0), x=np.repeat(pops.mc.x, mc, axis=0)
-        ),
-        data=np.repeat(pops.data, nature, axis=0),
-        truth=np.repeat(pops.truth, nature, axis=0),
-    )
-
-
 def replicate_splits(
     pool: Populations,
     multiplicities: tuple[NDArray[np.intp], NDArray[np.intp]],
@@ -539,7 +521,7 @@ def freeze_design(
             f"--force would let a design overwrite its own settings while its "
             f"array is already running"
         )
-    _ = path.write_text(data=payload)
+    _ = path.write_text(encoding="utf-8", data=payload)
     return path
 
 
@@ -551,6 +533,6 @@ def load_frozen(design_dir: Path) -> dict[str, Any]:
             f"{path} not found; run `deconvolve uncertainty freeze "
             f"{design_dir}` once before submitting the array"
         )
-    frozen: dict[str, Any] = json.loads(s=path.read_text())
+    frozen: dict[str, Any] = json.loads(s=path.read_text(encoding="utf-8"))
     config: dict[str, Any] = frozen["config"]
     return config

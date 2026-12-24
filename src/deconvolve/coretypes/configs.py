@@ -192,5 +192,5 @@ def write_run_config(run_dir: Path, config: RunConfig, /) -> Path:
     """Write `config` as a run directory's `config.json`, for people to read."""
     path: Path = run_dir / RUN_CONFIG_FILE
     encoded: bytes = msgspec.json.format(msgspec.json.encode(config), indent=2)
-    _ = path.write_text(_compact_variables(encoded.decode()))
+    _ = path.write_text(_compact_variables(encoded.decode()), encoding="utf-8")
     return path

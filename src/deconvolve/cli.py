@@ -6,10 +6,12 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, override
 
-import numpy as np
 import typer
 from typer.core import TyperGroup, TyperOption
 
+from .baselines import DEFAULT_BATCH_SIZE as OMNIFOLD_BATCH_SIZE
+from .baselines import DEFAULT_N_EPOCHS as OMNIFOLD_N_EPOCHS
+from .baselines import DEFAULT_N_ITERATIONS as OMNIFOLD_N_ITERATIONS
 from .baselines import ibu_evaluate_runs, omnifold_evaluate_runs
 from .config import ConfigError, default_map, discover, load, origins_for
 from .config.show import render
@@ -17,6 +19,7 @@ from .config.spec import build_spec
 from .coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
+    EVENT_DTYPE,
     POISON_SENTINEL,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
@@ -26,9 +29,8 @@ from .coretypes import (
 )
 from .evaluation import evaluate_runs
 from .instrumentation import configure_logging
-from .reporting import build_report
 from .uncertainty import DesignSpec, collect, freeze_design, load_frozen, run_cell
-from .workflows import plot_runs, run, run_leakage_check
+from .workflows import plot_runs, report_run, run, run_leakage_check
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -304,9 +306,9 @@ def plot_command(
 ) -> None:
     """Redraw a run's figures, overlaying whichever baselines have run.
 
-    Run it after `deconvolve baseline ibu` / `omnifold` to add their curves,
-    then `deconvolve report RUN_DIR --force` to carry them into the PDF.
-    Nothing is retrained or rescored.
+    `deconvolve report` does this by itself when a baseline has been added; use
+    this to redraw after changing the plotting code. Nothing is retrained or
+    rescored.
     """
     plot_runs(run_dir)
 
@@ -315,7 +317,8 @@ def plot_command(
 def report_command(
     run_dir: Annotated[Path, typer.Argument(help="Run directory to report on.")],
     force: Annotated[
-        bool, typer.Option("--force", help="Rebuild an existing report.pdf.")
+        bool,
+        typer.Option("--force", help="Recompile even if report.pdf is up to date."),
     ] = False,
     compile_pdf: Annotated[
         bool,
@@ -325,8 +328,15 @@ def report_command(
         ),
     ] = True,
 ) -> None:
-    """Compile a run directory into one PDF dossier."""
-    _ = build_report(run_dir, force=force, compile_pdf=compile_pdf)
+    """Compile a run directory into one PDF dossier.
+
+    Redraws the figures first if a baseline or anything else they show has
+    changed, and does nothing if the PDF is already up to date.
+    """
+    try:
+        _ = report_run(run_dir, force=force, compile_pdf=compile_pdf)
+    except FileNotFoundError as error:
+        raise typer.BadParameter(str(object=error)) from error
 
 
 @baseline_app.command(name="ibu")
@@ -336,13 +346,13 @@ def ibu_command(
     ],
     force: bool = False,
     n_iterations: Annotated[int, typer.Option("--niter", "-i", min=1)] = 10,
-    purity_threshold: float = DEFAULT_PURITY_THRESHOLD,
+    purity_threshold: float = float(DEFAULT_PURITY_THRESHOLD),
 ) -> None:
     ibu_evaluate_runs(
         run_dir,
         force,
         n_iterations,
-        purity_threshold=np.double(purity_threshold),
+        EVENT_DTYPE(purity_threshold),
     )
 
 
@@ -352,14 +362,20 @@ def omnifold_command(
         Path, typer.Argument(help="Run directory to add the OmniFold baseline to.")
     ],
     force: bool = False,
-    n_iterations: Annotated[int, typer.Option("--niter", "-i", min=1)] = 3,
-    n_epochs: Annotated[int, typer.Option("--n-epochs", "-e", min=1)] = 50,
-    batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 512,
+    n_iterations: Annotated[
+        int, typer.Option("--niter", "-i", min=1)
+    ] = OMNIFOLD_N_ITERATIONS,
+    n_epochs: Annotated[
+        int, typer.Option("--n-epochs", "-e", min=1)
+    ] = OMNIFOLD_N_EPOCHS,
+    batch_size: Annotated[
+        int, typer.Option("--batch-size", "-b", min=1)
+    ] = OMNIFOLD_BATCH_SIZE,
 ) -> None:
     """Run the OmniFold baseline in a quarantined TensorFlow subprocess.
 
-    Needs `uv` on PATH, and on Perlmutter `module load cudatoolkit/12.9` --
-    without it TensorFlow runs on the CPU without raising.
+    Needs `uv` on PATH. TensorFlow brings its own CUDA libraries, so no CUDA
+    module is needed; if it finds no GPU it runs on the CPU, with a warning.
     """
     omnifold_evaluate_runs(run_dir, force, n_iterations, n_epochs, batch_size)
 

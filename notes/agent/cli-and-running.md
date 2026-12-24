@@ -72,12 +72,12 @@ deconvolve train --dataset jets --var m --var w                      # a subset 
 deconvolve train --dataset jets --lr-g 3e-4 -k 2 --no-plots          # tuning: see benchmarks/README.md
 deconvolve train --dataset jets --seed 3 --run-dir runs/hp_x/lrg1e-4_seed03  # one arm of a sweep
 deconvolve train --load-run runs/2026-03-14T061023Z                  # reload a saved run
-deconvolve plot runs/2026-...                                        # redraw figures, with any baselines
+deconvolve plot runs/2026-...                                        # redraw figures after a plotting change
 deconvolve evaluate runs                                             # compute metrics for all runs
 deconvolve evaluate runs/2026-...                                    # single run
 deconvolve baseline ibu runs/2026-...                                # IBU comparison
 deconvolve baseline omnifold runs/2026-...                           # OmniFold (see omnifold.md)
-deconvolve report runs/2026-...                                      # PDF dossier (see reporting.md)
+deconvolve report runs/2026-...                                      # PDF dossier; redraws stale figures (see reporting.md)
 deconvolve leakage-check --clean                                     # z_true leakage sanity check
 deconvolve config show                                                # resolved settings and their origins
 deconvolve uncertainty freeze runs/unc_x -B 8 -S 8                    # freeze a design before submitting its array
@@ -119,15 +119,17 @@ stub worker over the same `.npz` contract and tests the seam instead — see
 
 ## `scripts/submit.zsh`
 
+Like every script here, a convenience helper for Perlmutter; `scripts/README.md`
+lists what another system would need changed.
+
 The full pipeline rather than a bare `deconvolve train`: it loads `texlive`
 first (the figures are typeset with `text.usetex`, so plotting needs LaTeX too, not
 just the report), trains with `--no-plots` (the redraw below would replace
 them), runs the IBU and then the OmniFold baseline on the same
-run directory (the latter under `cudatoolkit/12.9`, unloaded straight after), reloads
-once so the figures come back out with both baselines overlaid
+run directory, then
+runs `deconvolve report`, which draws the figures with both baselines overlaid
 (`_load_baseline_weights` picks up whichever `*_weights.npz` exist when the plots
-are drawn), recomputes metrics, then runs `deconvolve report` to leave a PDF at the top of the run
-directory. It defaults to the full **twelve**-observable jet run at
+are drawn) and leaves a PDF at the top of the run directory. It defaults to the full **twelve**-observable jet run at
 `-n 1600000 -l 3 -u 128`, with `DECONVOLVE_TIMING=1` exported so the run reports
 where its wall clock went. Extra flags reach `deconvolve train`; those defaults are
 prepended, and click keeps the last occurrence of a scalar option, so

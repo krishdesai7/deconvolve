@@ -53,13 +53,17 @@ rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.
 
-One thing the pin does **not** cover:
+Two things the pin does **not** cover:
 
 - **`deconvolve.data.download` stays float64 on purpose.** `_get_var` upcasts before
   computing observables, because the ε it uses to protect degenerate jets is
   below the smallest float32 denormal — narrowing there would hand back `NaN`
   for exactly the jets the ε exists to protect. The narrowing happens after, in
   `load_jet_dataset`.
+- **`deconvolve.uncertainty.variance` is float64 on purpose.** It measures small
+  run-to-run differences between large sums, and `np.histogram` accumulates
+  weights at their own precision: in float32 that error is as large as the
+  spread being measured. The module docstring has the numbers.
 
 Five gotchas worth knowing:
 

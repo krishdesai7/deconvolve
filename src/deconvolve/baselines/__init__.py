@@ -8,12 +8,12 @@ IBU runs in this process. OmniFold cannot: it needs TensorFlow, which cannot
 share a Keras backend with JAX. `omnifold_host` is the host half and
 `_omnifold_worker.py` -- a PEP 723 script, never imported -- is the other, with
 one `.npz` file between them. `notes/agent/omnifold.md` carries the
-whole argument, including the `module load cudatoolkit/12.9` that Perlmutter
-needs and the silent CPU fallback it prevents.
+whole argument, including TensorFlow's silent CPU fallback and how the worker's
+environment avoids it.
 
-Both are scored by the same code: `_shared` reads the run's config, rebuilds
-its populations, and computes the same metrics Deconvolve is scored by, so a
-comparison is a comparison of unfolding methods and nothing else.
+Both rebuild the run's populations through `_shared` and are scored by the metrics
+in `deconvolve.evaluation.evaluate`, as Deconvolve is, so a comparison is a
+comparison of unfolding methods and nothing else.
 """
 
 from __future__ import annotations

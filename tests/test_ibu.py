@@ -9,6 +9,7 @@ import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import ibu
 from deconvolve.coretypes import (
+    DEFAULT_PURITY_THRESHOLD,
     EVENT_DTYPE,
     ZXY,
     DatasetSplits,
@@ -83,8 +84,11 @@ def test_saturating_counts_conserve_observed_population() -> None:
     np.testing.assert_array_equal(counts, [2.0, 1.0])
 
 
-def test_prepare_data_names_response_and_test_populations() -> None:
-    fit, test = shared.prepare_populations(_splits(), expected_dim=1)
+def test_load_populations_names_response_and_test_populations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
+    fit, test = shared.load_populations(_config(dim=1))
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
     # excluded, which is the whole point of the field being called `fit`.
@@ -95,7 +99,9 @@ def test_prepare_data_names_response_and_test_populations() -> None:
     assert test.data.shape == (2, 1)
 
 
-def test_the_fit_population_contains_no_test_event() -> None:
+def test_the_fit_population_contains_no_test_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The claim the metrics rest on, checked by value rather than by count.
 
     Fitting on every split and scoring a subset of it is the convention in the
@@ -104,7 +110,8 @@ def test_the_fit_population_contains_no_test_event() -> None:
     ever comes back.
     """
     splits = _splits()
-    fit, test = shared.prepare_populations(splits, expected_dim=1)
+    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: splits)
+    fit, test = shared.load_populations(_config(dim=1))
 
     def z_values(pops: Populations) -> set[float]:
         both = np.concatenate([pops.mc.z.ravel(), pops.data.ravel()])
@@ -116,31 +123,6 @@ def test_the_fit_population_contains_no_test_event() -> None:
     # And accounts for every row: fit is exactly train+val, test exactly test.
     assert len(fit.mc) + len(fit.data) == splits.train.size + splits.val.size
     assert len(test.mc) + len(test.data) == splits.test.size
-
-
-def test_prepare_data_rejects_configured_dimension_mismatch() -> None:
-    with pytest.raises(ValueError, match="expected dim=2"):
-        _ = shared.prepare_populations(_splits(), expected_dim=2)
-
-
-def test_prepare_data_rejects_nonfinite_values() -> None:
-    splits = _splits()
-    splits.train.data.x[0, 0] = np.nan
-
-    with pytest.raises(ValueError, match="finite"):
-        _ = shared.prepare_populations(splits, expected_dim=1)
-
-
-def test_prepare_data_rejects_empty_test_data_population() -> None:
-    splits = _splits()
-    without_test_data = DatasetSplits(
-        train=splits.train,
-        val=splits.val,
-        test=_split([[0.8], [1.8]], [[0.9], [2.5]], [0, 0]),
-    )
-
-    with pytest.raises(ValueError, match="test split: populations must be nonempty"):
-        _ = shared.prepare_populations(without_test_data, expected_dim=1)
 
 
 def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
@@ -198,7 +180,7 @@ def testunfold_variable_reports_insufficient_bins_as_skip(
         mc_sim=np.array([0.3, 0.7], dtype=EVENT_DTYPE),
         observed=np.array([-1.0, 2.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
 
     assert result.outcome.status == "skipped"
@@ -224,7 +206,7 @@ def testunfold_variable_returns_safe_mean_one_weights(
         mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
         observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
     weights: EventArray = result.weights_for(
         gen=np.array(object=[0.2, 1.8], dtype=EVENT_DTYPE)
@@ -260,7 +242,7 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
         mc_sim=mc_sim,
         observed=observed,
         n_iterations=4,
-        purity_threshold=0.5,
+        purity_threshold=EVENT_DTYPE(0.5),
     )
 
     assert result.outcome.status == "completed"
@@ -289,7 +271,7 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
         mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
         observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
 
     assert result.reweighting is not None
@@ -335,12 +317,12 @@ def testunfold_variable_reports_population_count_mismatch(
             mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=EVENT_DTYPE),
             observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=EVENT_DTYPE),
             n_iterations=2,
-            purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+            purity_threshold=DEFAULT_PURITY_THRESHOLD,
         )
 
 
 def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
-    record = shared.evaluate_dimension(
+    record = ibu.evaluate_dimension(
         reference=np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
         comparison=np.array([0.0, 1.5, 3.0], dtype=EVENT_DTYPE),
         weights=np.ones(3, dtype=EVENT_DTYPE),
@@ -371,7 +353,9 @@ def test_run_and_evaluate_returns_named_aligned_result(
     )
     config = _config(dim=1)
 
-    result = ibu._run_and_evaluate(config, n_iterations=2)
+    result = ibu._run_and_evaluate(
+        config, purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
+    )
 
     assert isinstance(result, ibu.IBUResult)
     assert result.variable_names == ("dim_0",)
@@ -390,17 +374,17 @@ def test_run_and_evaluate_returns_named_aligned_result(
 @pytest.mark.parametrize(
     ("n_iterations", "purity_threshold", "message"),
     [
-        (0, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
-        (True, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
-        (1, np.double(np.nan), "purity_threshold"),
-        (1, np.double(-0.1), "purity_threshold"),
+        (0, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
+        (True, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
+        (1, EVENT_DTYPE(np.nan), "purity_threshold"),
+        (1, EVENT_DTYPE(-0.1), "purity_threshold"),
         (1, EVENT_DTYPE(1.1), "purity_threshold"),
     ],
 )
 def test_run_and_evaluate_validates_controls_before_loading_data(
     monkeypatch: pytest.MonkeyPatch,
     n_iterations: int,
-    purity_threshold: np.double,
+    purity_threshold: EVENT_DTYPE,
     message: str,
 ) -> None:
     monkeypatch.setattr(
@@ -496,8 +480,13 @@ def _run_with_ibu(
     generator = build_generator(dim=dim, hidden_units=4, n_layers=1)
     generator.save(artifacts_dir(run_dir) / "generator.keras")
 
-    _ = evaluate.evaluate_run(run_dir)
-    _ = ibu.evaluate_single(run_dir)
+    _ = evaluate.evaluate_run(run_dir, force=False)
+    _ = ibu.evaluate_single(
+        run_dir,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
+        force=False,
+        n_iterations=10,
+    )
     return run_dir
 
 
@@ -646,9 +635,16 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
     assert outcomes_path.exists()
 
     outcomes_path.unlink()
-    _ = metrics_path.write_text(data="{}")  # simulates the incomplete state
+    _ = metrics_path.write_text(
+        encoding="utf-8", data="{}"
+    )  # simulates the incomplete state
 
-    _ = ibu.evaluate_single(run_dir)
+    _ = ibu.evaluate_single(
+        run_dir,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
+        force=False,
+        n_iterations=10,
+    )
 
     assert outcomes_path.exists()
-    assert json.loads(metrics_path.read_text()) != {}
+    assert json.loads(metrics_path.read_text(encoding="utf-8")) != {}

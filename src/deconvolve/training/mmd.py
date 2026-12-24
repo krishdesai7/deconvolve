@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 """Weighted maximum mean discrepancy, with everything constant precomputed.
 
 This exists because a GAN's loss is not a model-selection signal. It
@@ -26,9 +28,7 @@ broadcast subtraction, which would materialize an (n, m, d) intermediate --
 
 from __future__ import annotations
 
-import functools
-import operator
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -38,10 +38,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Final
 
-    from jaxtyping import Array, Float
+    from jax import Array
     from numpy.typing import NDArray
+    from shape_extensions import IntVar
 
-    from ..coretypes import EVENT_DTYPE
 
 # Bracketing the median heuristic. A single bandwidth is blind at every other
 # scale, and a sum of RBFs is still a characteristic kernel, so this is free.
@@ -62,7 +62,7 @@ _MIN_DENOM: Final[float] = 1e-6
 _PRECISION: Final[jax.lax.Precision] = jax.lax.Precision.HIGHEST
 
 
-class MMDCache(NamedTuple):
+class MMDCache[M: IntVar](NamedTuple):
     """Everything about a comparison that does not depend on the weights.
 
     Four arrays and nothing else, so this is a clean pytree and
@@ -70,17 +70,17 @@ class MMDCache(NamedTuple):
     static and are deliberately not a field: as leaves they would be traced.
     """
 
-    k_yy: Float[Array, "m m"]
-    v_xy: Float[Array, " m"]
-    diag_yy: Float[Array, " m"]
-    term_xx: Float[Array, ""]
+    k_yy: Array[[M, M]]
+    v_xy: Array[[M]]
+    diag_yy: Array[[M]]
+    term_xx: Array[[]]
 
 
-def squared_distances(
-    a: Float[Array | NDArray[EVENT_DTYPE], "n d"],
-    b: Float[Array | NDArray[EVENT_DTYPE], "m d"],
+def squared_distances[N: IntVar, M: IntVar, D: IntVar](
+    a: Array[[N, D]],
+    b: Array[[M, D]],
     /,
-) -> Float[Array, "n m"]:
+) -> Array[[N, M]]:
     """Pairwise squared distances via expansion, never an (n, m, d) tensor."""
     return (
         jnp.sum(a=a**2, axis=1)[:, None]
@@ -89,7 +89,7 @@ def squared_distances(
     )
 
 
-def median_bandwidth(x: Float[Array | NDArray[EVENT_DTYPE], "n d"], /) -> float:
+def median_bandwidth[N: IntVar, D: IntVar](x: Array[[N, D]], /) -> float:
     """`sigma` such that the kernel at the median distance is `exp(-1)`.
 
     Computed from the data side alone. `x_data` is fixed by `data_seed`, so
@@ -99,8 +99,8 @@ def median_bandwidth(x: Float[Array | NDArray[EVENT_DTYPE], "n d"], /) -> float:
     return float(jnp.sqrt(jnp.median(squared_distances(x, x)) / 2.0))
 
 
-def bandwidths(
-    x: Float[Array | NDArray[EVENT_DTYPE], "n d"],
+def bandwidths[N: IntVar, D: IntVar](
+    x: Array[[N, D]],
     /,
     *,
     scales: Sequence[float] = _SCALES,
@@ -116,45 +116,46 @@ def subsample_indices(seed: int, n: int, m: int, /) -> NDArray[np.intp]:
     )
 
 
-def _kernel(
-    a: Float[Array | NDArray[EVENT_DTYPE], "n d"],
-    b: Float[Array | NDArray[EVENT_DTYPE], "m d"],
+def _kernel[N: IntVar, M: IntVar, D: IntVar](
+    a: Array[[N, D]],
+    b: Array[[M, D]],
     sigmas: Sequence[float],
     /,
-) -> Float[Array, "n m"]:
-    d2: Float[Array, "n m"] = squared_distances(a, b)
-    # Not `sum(...)`: its zero-valued start defaults to `Literal[0]`, which
-    # both checkers correctly refuse to unify with `Array`.
-    return functools.reduce(operator.add, (jnp.exp(-d2 / (2.0 * s**2)) for s in sigmas))
+) -> Array[[N, M]]:
+    d2: Array[[N, M]] = squared_distances(a, b)
+    # `start` because it defaults to `0`, which does not unify with `Array`.
+    return sum(
+        (jnp.exp(-d2 / (2.0 * s**2)) for s in sigmas), start=jnp.zeros_like(a=d2)
+    )
 
 
-def build_cache(
-    x_data: Float[Array | NDArray[EVENT_DTYPE], "n d"],
-    y_mc: Float[Array | NDArray[EVENT_DTYPE], "m d"],
+def build_cache[N: IntVar, M: IntVar, D: IntVar](
+    x_data: Array[[N, D]],
+    y_mc: Array[[M, D]],
     /,
     *,
     sigmas: Sequence[float],
-) -> MMDCache:
+) -> MMDCache[M]:
     """Precompute every weight-independent term of the comparison."""
     n: int = x_data.shape[0]
-    k_xx: Float[Array, "n n"] = _kernel(x_data, x_data, sigmas)
+    k_xx: Array[[N, N]] = _kernel(x_data, x_data, sigmas)
     # The standard unbiased U-statistic: the diagonal is a self-comparison and
     # carries no information about the distribution.
-    term_xx: Float[Array, ""] = (jnp.sum(a=k_xx) - jnp.trace(a=k_xx)) / (n * (n - 1))
+    term_xx: Array[[]] = (jnp.sum(a=k_xx) - jnp.trace(a=k_xx)) / (n * (n - 1))
     del k_xx
-    k_yy: Float[Array, "m m"] = _kernel(y_mc, y_mc, sigmas)
+    k_yy: Array[[M, M]] = _kernel(y_mc, y_mc, sigmas)
     return MMDCache(
         k_yy=k_yy,
         v_xy=jnp.mean(a=_kernel(x_data, y_mc, sigmas), axis=0),
-        diag_yy=cast(typ="Array", val=jnp.diagonal(k_yy)),
+        diag_yy=jnp.diagonal(k_yy),
         term_xx=term_xx,
     )
 
 
 @jax.jit
-def weighted_mmd(
-    cache: MMDCache, raw_w: Float[Array, " m"], /
-) -> tuple[Float[Array, ""], Float[Array, ""]]:
+def weighted_mmd[M: IntVar](
+    cache: MMDCache[M], raw_w: Array[[M]], /
+) -> tuple[Array[[]], Array[[]]]:
     """Unbiased weighted MMD-squared and the effective sample size.
 
     `raw_w` is the generator's raw output; normalization happens here so no
@@ -166,18 +167,18 @@ def weighted_mmd(
     maximized at a simplex vertex, concentration is a thing to *measure*, not
     to mix into the number being minimized.
     """
-    w: Float[Array, " m"] = raw_w / jnp.sum(a=raw_w)
-    sum_w_sq: Float[Array, ""] = jnp.sum(a=w**2)
-    denom: Float[Array, ""] = 1.0 - sum_w_sq
+    w: Array[[M]] = raw_w / jnp.sum(a=raw_w)
+    sum_w_sq: Array[[]] = jnp.sum(a=w**2)
+    denom: Array[[]] = 1.0 - sum_w_sq
 
     # Double `where`: the guarded branch must not be evaluated at denom = 0,
     # because jnp.where computes both sides and a NaN would propagate.
-    safe: Float[Array, ""] = jnp.where(denom > _MIN_DENOM, denom, 1.0)
-    k_w: Float[Array, " m"] = jnp.matmul(a=cache.k_yy, b=w, precision=_PRECISION)
-    term_yy: Float[Array, ""] = (
+    safe: Array[[]] = jnp.where(denom > _MIN_DENOM, denom, 1.0)
+    k_w: Array[[M]] = jnp.matmul(a=cache.k_yy, b=w, precision=_PRECISION)
+    term_yy: Array[[]] = (
         jnp.matmul(a=w, b=k_w, precision=_PRECISION) - jnp.sum(a=w**2 * cache.diag_yy)
     ) / safe
-    mmd2: Float[Array, ""] = (
+    mmd2: Array[[]] = (
         cache.term_xx
         + term_yy
         - 2.0 * jnp.matmul(a=cache.v_xy, b=w, precision=_PRECISION)
@@ -185,8 +186,8 @@ def weighted_mmd(
     return jnp.where(denom > _MIN_DENOM, mmd2, jnp.inf), 1.0 / sum_w_sq
 
 
-def mmd_curve(
-    cache: MMDCache, raw_w: Float[Array, "epochs m"], /
+def mmd_curve[Epochs: IntVar, M: IntVar](
+    cache: MMDCache[M], raw_w: Array[[Epochs, M]], /
 ) -> tuple[NDArray[np.double], NDArray[np.double]]:
     """`weighted_mmd` over a stack of per-epoch weight vectors."""
     mmds, esss = jax.vmap(weighted_mmd, in_axes=(None, 0))(cache, raw_w)

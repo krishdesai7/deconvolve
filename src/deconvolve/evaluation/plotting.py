@@ -4,6 +4,8 @@ import logging
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from collections.abc import Sequence
+from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
@@ -25,13 +27,15 @@ from ..coretypes import (
 from .evaluate import _get_weights
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from logging import Logger
-    from typing import Final
+    from typing import Any, Final
 
     from matplotlib.axes import Axes
     from matplotlib.container import BarContainer
     from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
     from matplotlib.patches import Polygon
+    from matplotlib.typing import RcKeyType
     from numpy.typing import NDArray
 
     from ..coretypes import DeconvolveModel, EventArray, Populations, VarInfo
@@ -46,6 +50,7 @@ type AxesHist = tuple[
 logger: Logger = logging.getLogger(name=__name__)
 
 
+@cache
 def _has_latex_package(name: str, /) -> bool:
     """Whether `kpsewhich` finds `name` on the TeX search path."""
     kpsewhich: str | None = shutil.which("kpsewhich")
@@ -57,48 +62,61 @@ def _has_latex_package(name: str, /) -> bool:
     return bool(found.stdout.strip())
 
 
-mpl.rcParams["font.family"] = "serif"
-# Real LaTeX rather than mathtext, which has no `\textsc` for the method names.
-# LaTeX then draws every glyph, tick labels included, so whether Cochineal is
-# installed as a system font is beside the point: what matters is whether TeX
-# has the package. (NERSC's texlive module has it; the system has no font.)
-mpl.rcParams["text.usetex"] = True
-if _has_latex_package("cochineal.sty"):
-    mpl.rcParams["text.latex.preamble"] = r"\usepackage{cochineal}"
-mpl.rcParams["font.size"] = 18
-# TrueType rather than matplotlib's default Type 3. Both are vector, but Type 3
-# embeds glyphs as bare charprocs with no dependable encoding, so text in the
-# saved PDF cannot be searched, copied or re-edited as text -- and arXiv and
-# several publishers reject it outright. Read at save time, so this one setting
-# covers `_save_fig` and `_save_pages` alike.
-mpl.rcParams["pdf.fonttype"] = 42
-mpl.rcParams["axes.grid"] = True
-mpl.rcParams["grid.color"] = "0.85"
-mpl.rcParams["grid.linewidth"] = 0.5
-mpl.rcParams["grid.alpha"] = 0.6
-mpl.rcParams["grid.linestyle"] = "--"
-mpl.rcParams["lines.markerfacecolor"] = "none"
+_STYLE: Final[dict[RcKeyType, Any]] = {
+    "font.family": "serif",
+    # Real LaTeX rather than mathtext, which has no `\textsc` for the method
+    # names. LaTeX then draws every glyph, tick labels included, so whether
+    # Cochineal is installed as a system font is beside the point: what matters
+    # is whether TeX has the package, which `_style` asks. (NERSC's texlive
+    # module has it; the system has no font.)
+    "text.usetex": True,
+    "font.size": 18,
+    # TrueType rather than matplotlib's default Type 3. Both are vector, but
+    # Type 3 embeds glyphs as bare charprocs with no dependable encoding, so
+    # text in the saved PDF cannot be searched, copied or re-edited as text --
+    # and arXiv and several publishers reject it outright.
+    "pdf.fonttype": 42,
+    "axes.grid": True,
+    "grid.color": "0.85",
+    "grid.linewidth": 0.5,
+    "grid.alpha": 0.6,
+    "grid.linestyle": "--",
+    "lines.markerfacecolor": "none",
+}
+
+
+@contextmanager
+def _style() -> Generator[None]:
+    """Apply the package's figure style, restoring the caller's on the way out.
+
+    Goes on every public `plot_*` function, as `@_style()`. It has to cover the
+    save as well as the drawing: `pdf.fonttype` and the LaTeX preamble are read
+    when the file is written, not when an artist is made.
+    """
+    style: dict[RcKeyType, Any] = dict(_STYLE)
+    if _has_latex_package("cochineal.sty"):
+        style["text.latex.preamble"] = r"\usepackage{cochineal}"
+    with mpl.rc_context(rc=style):
+        yield
 
 
 # One place for the figure's visual hierarchy, rather than seven literals
 # scattered through `_hist_ratio_panel`: Deconvolve's curve must read as the method
 # under test, not a baseline drawn at equal or greater prominence.
-COLOR_NATURE: Final[str] = "C0"  # Data / Truth
-COLOR_MC: Final[str] = "C1"  # Sim / Gen
-COLOR_IBU: Final[str] = "green"
+COLOR_NATURE: Final[str] = "C1"  # Data / Truth
+COLOR_MC: Final[str] = "0.35"  # Sim / Gen; dark, as it is only drawn at ALPHA_FILL
+# Bright, because it is drawn as thin dots over Deconvolve's violet, and cyan
+# because green against OmniFold's crimson is lost to red-green colour blindness.
+COLOR_IBU: Final[str] = "#00D5E0"
 COLOR_OMNIFOLD: Final[str] = "#E31A1C"  # crimson; the third baseline curve
 COLOR_DECONVOLVE: Final[str] = "#6A3D9A"  # deep violet; greyscales to a dark mid-tone
+# `selection.pdf`, which shares no axes with the above.
+COLOR_DETECTOR_MMD: Final[str] = "C0"
+COLOR_PARTICLE_MMD: Final[str] = "green"
+COLOR_SELECTION: Final[str] = "C1"  # its scatter and effective sample size
 
 ALPHA_FILL: Final[float] = 0.35  # the two filled background histograms
-ALPHA_IBU: Final[float] = 0.75
-ALPHA_OMNIFOLD: Final[float] = 0.75
 ALPHA_DECONVOLVE: Final[float] = 0.90
-
-# Paint order, which is not legend order: baselines are created after Deconvolve so
-# they read last in the legend, but must not paint over it. Matplotlib's
-# default for lines is 2.
-Z_BASELINE: Final[int] = 2
-Z_DECONVOLVE: Final[int] = 3
 
 
 # `weighted_mmd` is the unbiased U-statistic estimator, which is negative
@@ -148,96 +166,83 @@ class _LevelStyle(NamedTuple):
     bins_span_both: bool  # default binning covers both samples, not just nature
 
 
-class _PanelOverlay(NamedTuple):
-    """One baseline's curve on one panel: weights already picked per dimension."""
+class CurveStyle(NamedTuple):
+    """How one method's curve is drawn, on the histogram and on the ratio."""
 
     label: str
-    weights: EventArray
     color: str
     linestyle: str
     marker: str
-    alpha: float
+    linewidth: float
+    zorder: int
+    alpha: float = 1.0
+    ratio_zorder: int = 2
 
 
 class BaselineOverlay(NamedTuple):
     """A comparison baseline's weights, and how its curve is drawn.
 
-    A list of these threads through `plot_levels` and `_hist_ratio_panel`,
-    so a third baseline costs one constructor rather than a new parameter in
-    every signature between them.
+    A list of these reaches every panel, so a third baseline costs one
+    constructor rather than a new parameter in every signature on the way.
 
     `weights` holds one full-length weight vector **per dimension**, because
     IBU unfolds each observable separately and its weights genuinely differ
-    between them. A method producing one vector for every observable, as
-    OmniFold and Deconvolve do, repeats it; `from_shared` is that, said once.
+    between them. OmniFold produces one vector for every observable, so
+    `omnifold_overlay` repeats it.
     """
 
-    label: str
+    style: CurveStyle
     weights: list[EventArray]
-    color: str
-    linestyle: str
-    marker: str
-    alpha: float
 
-    @classmethod
-    def from_shared(
-        cls,
-        label: str,
-        weights: EventArray,
-        dim: int,
-        color: str,
-        linestyle: str,
-        marker: str,
-        alpha: float,
-    ) -> BaselineOverlay:
-        """A baseline whose single weight vector applies to every dimension."""
-        return cls(label, [weights] * dim, color, linestyle, marker, alpha)
 
-    def at(self, i: int, /) -> _PanelOverlay:
-        return _PanelOverlay(
-            self.label,
-            self.weights[i],
-            self.color,
-            self.linestyle,
-            self.marker,
-            self.alpha,
-        )
+# On a converged run the three curves agree nearly everywhere, so all of them have
+# to be visible while drawn on top of one another. In the histogram Deconvolve is
+# a wide solid band underneath, and each baseline a thin broken line over it; IBU
+# goes last because its dots leave OmniFold's dash-dot showing, and not the other
+# way round. The ratio panel's lines are all equally thin with open markers, so
+# there Deconvolve goes on top.
+_DECONVOLVE = CurveStyle(
+    label=r"\textsc{Deconvolve}",
+    color=COLOR_DECONVOLVE,
+    linestyle="-",
+    marker="o",
+    linewidth=4,
+    zorder=2,
+    alpha=ALPHA_DECONVOLVE,
+    ratio_zorder=3,
+)
+# Distinguished by linestyle as well as colour, so the panels survive being
+# printed in greyscale.
+_IBU = CurveStyle(
+    label="IBU",
+    color=COLOR_IBU,
+    linestyle=":",
+    marker="s",
+    linewidth=1.8,
+    zorder=4,
+)
+_OMNIFOLD = CurveStyle(
+    label=r"\textsc{OmniFold}",
+    color=COLOR_OMNIFOLD,
+    linestyle="-.",
+    marker="^",
+    linewidth=1.8,
+    zorder=3,
+)
 
 
 def ibu_overlay(weights: list[EventArray]) -> BaselineOverlay:
-    """IBU: dotted, green, square markers. One weight vector per observable."""
-    return BaselineOverlay(
-        label="IBU",
-        weights=weights,
-        color=COLOR_IBU,
-        linestyle=":",
-        marker="s",
-        alpha=ALPHA_IBU,
-    )
+    """IBU: dotted, cyan, square markers. One weight vector per observable."""
+    return BaselineOverlay(_IBU, weights)
 
 
 def omnifold_overlay(weights: EventArray, dim: int) -> BaselineOverlay:
     """OmniFold: dash-dot, crimson, triangles.
 
     One weight vector covers every observable --- OmniFold reweights events,
-    not observables --- so it is repeated across the dimensions rather than
-    indexed. Distinguished from IBU by linestyle as well as colour, so the
-    panels survive being printed in greyscale.
+    not observables --- so it is repeated across the dimensions.
     """
-    return BaselineOverlay.from_shared(
-        label=r"\textsc{OmniFold}",
-        weights=weights,
-        dim=dim,
-        color=COLOR_OMNIFOLD,
-        linestyle="-.",
-        marker="^",
-        alpha=ALPHA_OMNIFOLD,
-    )
-
-
-def _collect_data(dataset: ArrayDataset) -> Populations:
-    """Return the split as the four physics populations, each (n, dim)."""
-    return dataset.as_arrays().partition()
+    return BaselineOverlay(_OMNIFOLD, [weights] * dim)
 
 
 def _hist_ratio_panel(
@@ -251,7 +256,7 @@ def _hist_ratio_panel(
     mc_label: str,
     xlabel: str,
     title: str,
-    overlays: Sequence[_PanelOverlay] = (),
+    overlays: Sequence[tuple[CurveStyle, EventArray]] = (),
 ) -> None:
     h_nature: AxesHist = cast(
         typ=AxesHist,
@@ -275,96 +280,58 @@ def _hist_ratio_panel(
             label=mc_label,
         ),
     )
-    h_ran: AxesHist = cast(
-        typ=AxesHist,
-        val=ax.hist(
-            x_mc,
-            bins=cast(typ=Sequence[float], val=h_nature[1]),
-            weights=w_ran,
-            histtype="step",
-            color=COLOR_DECONVOLVE,
-            linestyle="-",
-            linewidth=4,
-            alpha=ALPHA_DECONVOLVE,
-            label=r"\textsc{Deconvolve}",
-            # Above every baseline. Overlays draw after this call, putting
-            # them last in the legend, but at linewidth 4 the last curve
-            # drawn would otherwise bury Deconvolve wherever they agree -- which on
-            # a converged run is everywhere. `zorder` keeps paint order
-            # separate from legend order.
-            zorder=Z_DECONVOLVE,
-        ),
-    )
-
     bin_edges: NDArray[np.double] = h_nature[1]
     centres: NDArray[np.double] = (bin_edges[:-1] + bin_edges[1:]) / 2
     safe: NDArray[np.bool] = h_nature[0] > 0
-    ratio_mc: NDArray[np.double] = np.full_like(
-        a=h_nature[0],
-        fill_value=np.nan,
-        dtype=np.double,
-    )
-    ratio_ran: NDArray[np.double] = np.full_like(
-        a=h_ran[0],
-        fill_value=np.nan,
-        dtype=np.double,
-    )
-    ratio_mc[safe] = h_mc[0][safe] / h_nature[0][safe]
-    ratio_ran[safe] = h_ran[0][safe] / h_nature[0][safe]
+
+    def ratio_to_nature(counts: NDArray[np.double]) -> NDArray[np.double]:
+        """Per-bin ratio, NaN (so not drawn) where nature has no events."""
+        ratio: NDArray[np.double] = np.full_like(
+            a=counts, fill_value=np.nan, dtype=np.double
+        )
+        ratio[safe] = counts[safe] / h_nature[0][safe]
+        return ratio
 
     _ = ax_r.plot(
         centres,
-        ratio_mc,
+        ratio_to_nature(h_mc[0]),
         color=COLOR_MC,
         marker="d",
         linestyle="--",
         alpha=ALPHA_FILL,
     )
-    _ = ax_r.plot(
-        centres,
-        ratio_ran,
-        color=COLOR_DECONVOLVE,
-        marker="o",
-        linestyle="--",
-        alpha=ALPHA_DECONVOLVE,
-        zorder=Z_DECONVOLVE,
-    )
-
-    for overlay in overlays:
-        h_baseline: AxesHist = cast(
+    for style, weights in ((_DECONVOLVE, w_ran), *overlays):
+        h_curve: AxesHist = cast(
             typ=AxesHist,
             val=ax.hist(
                 x_mc,
                 bins=cast(typ=Sequence[float], val=h_nature[1]),
-                weights=overlay.weights,
+                weights=weights,
                 histtype="step",
-                color=overlay.color,
-                linestyle=overlay.linestyle,
-                linewidth=4,
-                alpha=overlay.alpha,
-                label=overlay.label,
-                zorder=Z_BASELINE,
+                color=style.color,
+                linestyle=style.linestyle,
+                linewidth=style.linewidth,
+                alpha=style.alpha,
+                label=style.label,
+                zorder=style.zorder,
             ),
         )
-        ratio_baseline: NDArray[np.double] = np.full_like(
-            a=h_baseline[0], fill_value=np.nan, dtype=np.double
-        )
-        ratio_baseline[safe] = h_baseline[0][safe] / h_nature[0][safe]
         _ = ax_r.plot(
             centres,
-            ratio_baseline,
-            color=overlay.color,
-            marker=overlay.marker,
+            ratio_to_nature(h_curve[0]),
+            color=style.color,
+            marker=style.marker,
             linestyle="--",
-            alpha=overlay.alpha,
-            zorder=Z_BASELINE,
+            alpha=style.alpha,
+            zorder=style.ratio_zorder,
         )
     # Every panel gets a label, a title and a legend, whether or not a
     # baseline overlay was drawn: `ax.legend()` runs once here, after the
     # overlay loop, and picks up whichever handles that loop created.
     _ = ax.set_ylabel(ylabel="Events")
     _ = ax.set_title(label=title)
-    _ = ax.legend()
+    # Smaller than the other text, or five entries cover the rising edge.
+    _ = ax.legend(fontsize=13, handlelength=1.5, handletextpad=0.6, labelspacing=0.35)
     _ = ax_r.axhline(y=1, color="gray", linewidth=0.5, alpha=0.75)
     width: float = 0.5
     _ = ax_r.set_ylim(bottom=1 - width, top=1 + width)
@@ -434,22 +401,34 @@ _PARTICLE = _LevelStyle(
 )
 
 
-def _panel_spec(
-    i: int,
-    dim: int,
-    nature: EventArray,
-    mc: EventArray,
-    var_info: list[VarInfo] | None,
-    style: _LevelStyle,
-) -> _PanelSpec:
+class _Level(NamedTuple):
+    """One physics level's figure: the samples, the weights and how to draw them."""
+
+    nature: EventArray
+    mc: EventArray
+    w: EventArray
+    style: _LevelStyle
+    var_info: list[VarInfo] | None
+    baselines: Sequence[BaselineOverlay]
+
+    @property
+    def dim(self) -> int:
+        dim: int = self.nature.shape[1]
+        return dim
+
+
+def _panel_spec(level: _Level, i: int) -> _PanelSpec:
     """Decide what dimension `i` shows: the arrays, binning, and labels."""
-    if var_info is not None:
-        cfg: VarInfo = var_info[i]
+    nature_i: EventArray = level.nature[:, i]
+    mc_i: EventArray = level.mc[:, i]
+    style: _LevelStyle = level.style
+    if level.var_info is not None:
+        cfg: VarInfo = level.var_info[i]
         mu: float = cfg["mu"]
         sigma: float = cfg["sigma"]
         return _PanelSpec(
-            nature=nature[:, i] * sigma + mu,
-            mc=mc[:, i] * sigma + mu,
+            nature=nature_i * sigma + mu,
+            mc=mc_i * sigma + mu,
             bins=np.linspace(start=cfg["xlim"][0], stop=cfg["xlim"][1], num=21),
             xlabel=cfg["symbol"],
             # No "(detector/particle level)" suffix here: at a 4-inch panel
@@ -460,8 +439,6 @@ def _panel_spec(
             title=cfg["xlabel"],
         )
 
-    nature_i: EventArray = nature[:, i]
-    mc_i: EventArray = mc[:, i]
     lo: EVENT_DTYPE = (
         min(nature_i.min(), mc_i.min()) if style.bins_span_both else nature_i.min()
     )
@@ -474,29 +451,18 @@ def _panel_spec(
         bins=np.linspace(start=lo, stop=hi, num=51),
         xlabel=(
             f"${style.symbol}_{{{i}}}$ ({style.level} level)"
-            if dim > 1
+            if level.dim > 1
             else f"{style.symbol} ({style.level} level)"
         ),
         # `_plot_level`'s `figure.suptitle` already states `style.title_prefix`
         # once for the whole figure, so a panel title would duplicate it.
         # `dim > 1` still names which dimension a panel is; `dim == 1` has
         # nothing left to say.
-        title=(f"Dim {i}" if dim > 1 else ""),
+        title=(f"Dim {i}" if level.dim > 1 else ""),
     )
 
 
-def _draw_panel(
-    figure: Figure,
-    cell: SubplotSpec,
-    i: int,
-    dim: int,
-    nature: EventArray,
-    mc: EventArray,
-    w: EventArray,
-    var_info: list[VarInfo] | None,
-    style: _LevelStyle,
-    baselines: Sequence[BaselineOverlay],
-) -> None:
+def _draw_panel(figure: Figure, cell: SubplotSpec, level: _Level, i: int) -> None:
     """Draw dimension `i`'s stacked hist+ratio panel into `cell`."""
     inner_grid: GridSpecFromSubplotSpec = cell.subgridspec(
         nrows=2, ncols=1, height_ratios=[3, 1], hspace=0.0
@@ -505,38 +471,31 @@ def _draw_panel(
     ax_r: Axes = figure.add_subplot(inner_grid[1], sharex=ax)
     ax.tick_params(labelbottom=False)
 
-    panel: _PanelSpec = _panel_spec(i, dim, nature, mc, var_info, style)
+    panel: _PanelSpec = _panel_spec(level, i)
     _hist_ratio_panel(
         ax,
         ax_r,
         x_nature=panel.nature,
         x_mc=panel.mc,
-        w_ran=w,
+        w_ran=level.w,
         bins=panel.bins.tolist(),
-        nature_label=style.nature_label,
-        mc_label=style.mc_label,
+        nature_label=level.style.nature_label,
+        mc_label=level.style.mc_label,
         xlabel=panel.xlabel,
         title=panel.title,
-        overlays=[baseline.at(i) for baseline in baselines],
+        overlays=[(b.style, b.weights[i]) for b in level.baselines],
     )
 
 
 def _page_figure(
-    indices: Sequence[int],
-    page: int,
-    pages: int,
-    dim: int,
-    nature: EventArray,
-    mc: EventArray,
-    w: EventArray,
-    var_info: list[VarInfo] | None,
-    style: _LevelStyle,
-    baselines: Sequence[BaselineOverlay],
+    level: _Level, indices: Sequence[int], page: int, pages: int
 ) -> Figure:
     """One page of the level figure: up to `PANELS_PER_PAGE` panels."""
     ncols: int = min(PANEL_COLUMNS, len(indices))
     nrows = int(np.ceil(len(indices) / ncols))
-    figure = Figure(figsize=(PANEL_WIDTH_INCHES * ncols, style.height_per_dim * nrows))
+    figure = Figure(
+        figsize=(PANEL_WIDTH_INCHES * ncols, level.style.height_per_dim * nrows)
+    )
     figure.canvas = FigureCanvasPdf(figure)
     # Absolute margins in inches do not survive a figure whose height varies
     # with `nrows`; `tight_layout` at the end replaces them. Row/column spacing
@@ -551,25 +510,14 @@ def _page_figure(
     # `_panel_spec`. The page counter only appears when there is more than
     # one page.
     title: str = (
-        style.title_prefix
+        level.style.title_prefix
         if pages == 1
-        else f"{style.title_prefix} ({page} of {pages})"
+        else f"{level.style.title_prefix} ({page} of {pages})"
     )
     _ = figure.suptitle(t=title, fontsize="x-large", y=0.995)
 
     for position, i in enumerate(iterable=indices):
-        _draw_panel(
-            figure,
-            outer_grid[position // ncols, position % ncols],
-            i,
-            dim,
-            nature,
-            mc,
-            w,
-            var_info,
-            style,
-            baselines,
-        )
+        _draw_panel(figure, outer_grid[position // ncols, position % ncols], level, i)
     # `rect`'s top leaves a fixed-fraction band for the suptitle that
     # `tight_layout`'s own margin computation does not know to reserve --
     # verified (see the test below) not to collide with the top row's panel
@@ -579,13 +527,8 @@ def _page_figure(
 
 
 def _plot_level(
-    nature: EventArray,
-    mc: EventArray,
-    w: EventArray,
-    style: _LevelStyle,
-    save_path: str | Path,
-    var_info: list[VarInfo] | None,
-    baselines: Sequence[BaselineOverlay],
+    level: _Level,
+    save_path: Path,
     variables: tuple[str, ...] | None = None,
 ) -> None:
     r"""Draw one stacked hist+ratio panel per dimension, paginated.
@@ -600,79 +543,22 @@ def _plot_level(
     the same per-page count `report.py` needs to know how many
     `\includegraphics[page=...]` blocks to emit, without opening the file.
     """
-    dim: int = nature.shape[1]
     order: Sequence[int] = display_order(
-        variables if variables is not None else [f"dim_{i}" for i in range(dim)]
+        variables if variables is not None else [f"dim_{i}" for i in range(level.dim)]
     )
     chunks: list[Sequence[int]] = [
         order[i : i + PANELS_PER_PAGE] for i in range(0, len(order), PANELS_PER_PAGE)
     ]
     _save_pages(
         [
-            _page_figure(
-                chunk,
-                page,
-                len(chunks),
-                dim,
-                nature,
-                mc,
-                w,
-                var_info,
-                style,
-                baselines,
-            )
+            _page_figure(level, chunk, page, len(chunks))
             for page, chunk in enumerate(iterable=chunks, start=1)
         ],
-        save_path=Path(save_path),
-    )
-
-
-def plot_detector_level(
-    test_dataset: ArrayDataset,
-    g: DeconvolveModel,
-    save_path: Path = Path("plots/detector_level.pdf"),
-    var_info: list[VarInfo] | None = None,
-    baselines: Sequence[BaselineOverlay] = (),
-    variables: tuple[str, ...] | None = None,
-) -> None:
-    """Detector level: data against simulation, before and after reweighting."""
-    test: Populations = _collect_data(test_dataset)
-
-    _plot_level(
-        nature=test.data,
-        mc=test.mc.x,
-        w=_get_weights(g, z_gen=test.mc.z),
-        style=_DETECTOR,
         save_path=save_path,
-        var_info=var_info,
-        baselines=baselines,
-        variables=variables,
     )
 
 
-def plot_particle_level(
-    test_dataset: ArrayDataset,
-    g: DeconvolveModel,
-    save_path: Path = Path("plots/particle_level.pdf"),
-    var_info: list[VarInfo] | None = None,
-    baselines: Sequence[BaselineOverlay] = (),
-    variables: tuple[str, ...] | None = None,
-) -> None:
-    """Particle level: truth against generation, before and after reweighting."""
-    test: Populations = _collect_data(test_dataset)
-
-    _plot_level(
-        nature=test.require_truth(),
-        mc=test.mc.z,
-        w=_get_weights(g, z_gen=test.mc.z),
-        style=_PARTICLE,
-        save_path=save_path,
-        var_info=var_info,
-        baselines=baselines,
-        variables=variables,
-    )
-
-
+@_style()
 def plot_levels(
     test_dataset: ArrayDataset,
     g: DeconvolveModel,
@@ -683,30 +569,17 @@ def plot_levels(
     variables: tuple[str, ...] | None = None,
 ) -> None:
     """Draw both physics levels from one partition and generator evaluation."""
-    test: Populations = _collect_data(test_dataset)
+    test: Populations = test_dataset.as_arrays().partition()
     weights: EventArray = _get_weights(g, z_gen=test.mc.z)
-    _plot_level(
-        nature=test.data,
-        mc=test.mc.x,
-        w=weights,
-        style=_DETECTOR,
-        save_path=detector_path,
-        var_info=var_info,
-        baselines=baselines,
-        variables=variables,
+    detector = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
+    particle = _Level(
+        test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines
     )
-    _plot_level(
-        nature=test.require_truth(),
-        mc=test.mc.z,
-        w=weights,
-        style=_PARTICLE,
-        save_path=particle_path,
-        var_info=var_info,
-        baselines=baselines,
-        variables=variables,
-    )
+    _plot_level(detector, detector_path, variables)
+    _plot_level(particle, particle_path, variables)
 
 
+@_style()
 def plot_losses(
     history: dict[str, list[float]],
     save_path: Path = Path("plots/losses.pdf"),
@@ -839,7 +712,7 @@ def _mmd_scatter(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> 
     """
     detector = np.array(history["val_mmd"], dtype=np.double)
     particle = np.array(history["val_mmd_particle"], dtype=np.double)
-    _ = ax.scatter(detector, particle, s=8, alpha=0.6, color=COLOR_MC)
+    _ = ax.scatter(detector, particle, s=8, alpha=0.6, color=COLOR_SELECTION)
     if 0 <= best_epoch < detector.size:
         _ = ax.scatter(
             x=detector[best_epoch], y=particle[best_epoch], s=40, color="k", marker="x"
@@ -889,7 +762,7 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
         ax,
         epochs,
         values=np.array(object=history["val_mmd"], dtype=np.double),
-        color=COLOR_NATURE,
+        color=COLOR_DETECTOR_MMD,
         ls="-",
         label="Detector MMD$^2$ (criterion)",
     )
@@ -898,7 +771,7 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
             ax,
             epochs,
             values=np.array(object=history["val_mmd_particle"], dtype=np.double),
-            color=COLOR_IBU,
+            color=COLOR_PARTICLE_MMD,
             ls="--",
             label="Particle MMD$^2$ (diagnostic)",
         )
@@ -949,7 +822,7 @@ def _ess_panel(ax: Axes, history: dict[str, list[float]]) -> None:
     ess: NDArray[np.double] = np.array(object=history["val_ess"], dtype=np.double)
     ess_pct: NDArray[np.double] = 100 * ess / ess[0]
 
-    _ = ax.plot(epochs, ess_pct, color=COLOR_MC, lw=1.5)
+    _ = ax.plot(epochs, ess_pct, color=COLOR_SELECTION, lw=1.5)
     _ = ax.set_xlabel(xlabel="Epoch")
     # Rotated 90 deg, a label's rendered height is set by its *longest line's
     # width*, not by the font size alone. This panel is short (height-ratio 3),
@@ -976,6 +849,7 @@ def _selection_legend(legend_ax: Axes, mmd_ax: Axes) -> None:
     _ = legend_ax.legend(handles=handles, labels=labels, loc="center", frameon=True)
 
 
+@_style()
 def plot_selection(
     history: dict[str, list[float]],
     best_epoch: int,

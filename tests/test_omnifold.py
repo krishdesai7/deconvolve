@@ -17,6 +17,7 @@ import json
 import logging
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
+import tomllib
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -92,7 +93,9 @@ with np.load(sys.argv[1], allow_pickle=False) as payload:
 @pytest.fixture
 def stub_worker(tmp_path: Path) -> Path:
     path: Path = tmp_path / "stub_worker.py"
-    _ = path.write_text(STUB_WORKER.format(device="/physical_device:GPU:0"))
+    _ = path.write_text(
+        STUB_WORKER.format(device="/physical_device:GPU:0"), encoding="utf-8"
+    )
     return path
 
 
@@ -137,6 +140,34 @@ class TestQuarantine:
             assert script.is_file()
             assert script.name == "_omnifold_worker.py"
 
+    def test_the_lock_ships_beside_the_worker(self) -> None:
+        """`uv run --locked` looks for it there and refuses to run without it."""
+        with omnifold_host.worker_script() as script:
+            assert script.with_name(f"{script.name}.lock").is_file()
+
+    @pytest.mark.parametrize("package", ["h5py", "tensorflow"])
+    @pytest.mark.parametrize("tag", ["cp312", "cp313", "cp314"])
+    def test_the_lock_has_wheels_for_every_supported_python(
+        self, package: str, tag: str
+    ) -> None:
+        """TensorFlow's `h5py` requirement differs by wheel, and a lock reads one.
+
+        Without the header's overrides the lock holds only an `h5py` that has no
+        3.14 wheel, so the worker would need HDF5 to build it from source.
+        """
+        with omnifold_host.worker_script() as script:
+            lock = tomllib.loads(
+                script.with_name(f"{script.name}.lock").read_text(encoding="utf-8")
+            )
+        urls: list[str] = [
+            wheel["url"]
+            for entry in lock["package"]
+            if entry["name"] == package
+            for wheel in entry["wheels"]
+        ]
+        for platform in ("macosx", "manylinux"):
+            assert any(f"-{tag}-" in url and platform in url for url in urls)
+
     def test_the_worker_compiles_under_this_interpreter(self) -> None:
         """Syntax-only check, without importing it.
 
@@ -146,6 +177,24 @@ class TestQuarantine:
         """
         with omnifold_host.worker_script() as script:
             _ = compile(script.read_text(), str(script), "exec")
+
+
+class TestInvocation:
+    def test_the_worker_is_run_locked(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Otherwise uv rewrites a stale lock and changes the baseline silently."""
+        commands: list[list[str]] = []
+
+        def fake_run(
+            command: list[str], **_: object
+        ) -> subprocess.CompletedProcess[str]:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(omnifold_host.subprocess, "run", fake_run)
+        omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
+        assert "--locked" in commands[0]
 
 
 class TestUnfold:
@@ -163,6 +212,9 @@ class TestUnfold:
             z_gen=np.zeros((8, 2), dtype=EVENT_DTYPE),
             z_target=z_target,
             out_dir=tmp_path / "artifacts",
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
             worker=stub_worker,
         )
         assert weights.shape == (16,)
@@ -184,7 +236,8 @@ class TestUnfold:
             "        device=np.array(str(int(p['niter'])) + '/' +\n"
             "                        str(int(p['epochs'])) + '/' +\n"
             "                        str(int(p['batch_size'])) + ' GPU'),\n"
-            "    )\n"
+            "    )\n",
+            encoding="utf-8",
         )
         # The device is reported at INFO, which the logger's effective level
         # discards before any handler runs -- hence `at_level`, not a bare handler.
@@ -203,12 +256,38 @@ class TestUnfold:
 
         assert "7/11/64" in caplog.text
 
+    def test_the_worker_does_not_inherit_ld_library_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A system CUDA on that path can shadow TensorFlow's own libraries.
+
+        The rest of the environment must still arrive: uv needs `PATH` and its
+        cache settings.
+        """
+        seen: list[dict[str, str]] = []
+
+        def _record(
+            command: list[str], *, env: dict[str, str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            seen.append(env)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/local/cuda-13.2/lib64")
+        monkeypatch.setenv("DECONVOLVE_TEST_SENTINEL", "kept")
+        monkeypatch.setattr(subprocess, "run", _record)
+        omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
+
+        assert len(seen) == 1
+        assert "LD_LIBRARY_PATH" not in seen[0]
+        assert seen[0]["DECONVOLVE_TEST_SENTINEL"] == "kept"
+
     def test_a_failing_worker_raises_with_its_stderr(self, tmp_path: Path) -> None:
         """A worker crash must surface the reason, not just an exit code."""
         broken: Path = tmp_path / "broken_worker.py"
         _ = broken.write_text(
             "import sys\nprint('the CUDA thing went wrong', file=sys.stderr)\n"
-            "raise SystemExit(3)\n"
+            "raise SystemExit(3)\n",
+            encoding="utf-8",
         )
         with pytest.raises(RuntimeError, match="the CUDA thing went wrong"):
             _ = omnifold_host.unfold(
@@ -217,6 +296,9 @@ class TestUnfold:
                 z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
+                n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                 worker=broken,
             )
 
@@ -236,6 +318,9 @@ class TestUnfold:
                 z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
+                n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
             )
 
 
@@ -243,9 +328,8 @@ class TestCpuFallbackIsReported:
     """The one silent failure this baseline has.
 
     TensorFlow that cannot load its CUDA libraries runs on the CPU and raises
-    nothing, so without this warning a Perlmutter run missing
-    `module load cudatoolkit/12.9` would look like a successful, very slow
-    baseline. Asserted at the `_warn_if_on_cpu` seam rather than end to end
+    nothing, so without this warning such a run would look like a successful,
+    very slow baseline. Asserted at the `_warn_if_on_cpu` seam rather than end to end
     because the condition is a string from the worker either way.
     """
 
@@ -253,7 +337,7 @@ class TestCpuFallbackIsReported:
         with caplog.at_level(logging.WARNING, logger=omnifold_host.logger.name):
             omnifold_host._warn_if_on_cpu("/physical_device:CPU:0")
         assert any(r.levelno == logging.WARNING for r in caplog.records)
-        assert "cudatoolkit/12.9" in caplog.text
+        assert "_tf_probe_worker.py" in caplog.text
 
     def test_a_gpu_device_does_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):
@@ -289,7 +373,13 @@ class TestEvaluateSingle:
             return np.ones(len(target), dtype=EVENT_DTYPE)
 
         monkeypatch.setattr(omnifold_host, "unfold", _stub_unfold)
-        metrics = omnifold_host.evaluate_single(run_dir)
+        metrics = omnifold_host.evaluate_single(
+            run_dir,
+            force=False,
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
+        )
 
         artifacts: Path = run_dir / "artifacts"
         assert (artifacts / "metrics_omnifold.json").is_file()
@@ -298,9 +388,10 @@ class TestEvaluateSingle:
         # a positional `np.savez` would store it as `arr_0` instead.
         with np.load(artifacts / "omnifold_weights.npz", allow_pickle=False) as saved:
             assert saved.files == ["weights"]
-        assert set(metrics) == {
+        # In order, as `evaluate_run` and IBU write them.
+        assert list(metrics) == [
             f"{level}_dim_{i}" for level in ("detector", "particle") for i in range(dim)
-        } | {"joint"}
+        ] + ["joint"]
         assert set(metrics["joint"]) == {"detector", "particle"}
 
         # A second call must not re-run the unfolding.
@@ -308,7 +399,13 @@ class TestEvaluateSingle:
             raise AssertionError("evaluate_single did not use the cached metrics")
 
         monkeypatch.setattr(omnifold_host, "unfold", _explode)
-        again = omnifold_host.evaluate_single(run_dir)
+        again = omnifold_host.evaluate_single(
+            run_dir,
+            force=False,
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
+        )
         assert again == metrics
 
 
@@ -375,6 +472,9 @@ class TestWorkerTimings:
                     z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
+                    n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                    n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                    batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                     worker=worker,
                 )
             return list(timing.phases())
@@ -427,6 +527,9 @@ class TestWorkerTimings:
                     z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
+                    n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                    n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                    batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                     worker=stub_worker,
                 )
             names = [p.name for p in timing.phases()]

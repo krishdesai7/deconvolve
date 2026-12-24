@@ -740,14 +740,14 @@ provisions TensorFlow in an interpreter that cannot import
 measures.
 
 ```zsh
-module load cudatoolkit/12.9                       # mandatory -- see below
 uv run --no-project benchmarks/_tf_probe_worker.py # warm the env on a login node
 uv run benchmarks/gpu_coexistence.py --json coexistence.json
 ```
 
 ### The answer is yes, in every configuration
 
-One A100-40GB, Perlmutter, September 2026. All five arms pass:
+One A100-40GB, Perlmutter, September 2026, with `cudatoolkit/12.9` loaded (no
+longer needed, see below). All five arms pass:
 
 | Arm                   | Parent                                | Free MiB before the worker | Worker |
 | --------------------- | ------------------------------------- | -------------------------- | ------ |
@@ -767,19 +767,22 @@ and `JAX_PLATFORMS` are recorded above because they were the candidate fixes and
 because a larger OmniFold model could still need them, not because anything is
 currently broken.
 
-### `module load cudatoolkit/12.9` is mandatory, and its absence is silent
+### No CUDA module is needed, but a CPU fallback is silent
 
-Without it every arm returns `cpu_fallback` --- TensorFlow runs, on the CPU,
-reporting nothing a caller would notice. There is no error and no exception; the
-baseline would simply be tens of times slower and its numbers would look fine.
-That is the failure this benchmark exists to catch, and it is why the worker
-pins `tf.device("/GPU:0")` rather than letting TF place the op: soft placement
-turns this into a silent pass.
+TensorFlow 2.22.0 gets the GPU in Perlmutter's default environment, and with
+`LD_LIBRARY_PATH` unset (both checked with the worker alone, 2026-12-24). Its CUDA
+12 libraries come from the pip wheels.
 
-The cause is a version clash, not coexistence. Perlmutter's default environment
-leads `LD_LIBRARY_PATH` with four CUDA **13.2** trees, and the `tensorflow`
-2.21 wheel is a CUDA **12** build. Exactly one library goes unreachable ---
-`libcusolver.so.11` --- and one is enough for TF to skip registering every GPU.
+An older TensorFlow (2.19) needed `module load cudatoolkit/12.9`. Without it every
+arm returned `cpu_fallback`: TensorFlow could not open `libcusolver.so.11`, and one
+missing library is enough for it to skip every GPU. The default environment leads
+`LD_LIBRARY_PATH` with CUDA **13.2** trees, which probably shadowed a CUDA 12
+library of the same name; see `notes/agent/omnifold.md`.
+
+There is no error and no exception when this happens; the baseline would simply be
+tens of times slower and its numbers would look fine. That is why the worker pins
+`tf.device("/GPU:0")` rather than letting TF place the op: soft placement turns
+this into a silent pass.
 
 ### Do not read the `dlopen` table as the verdict
 

@@ -231,7 +231,7 @@ def test_particle_curve_is_recorded_when_truth_exists(
     """
     monkeypatch.chdir(tmp_path)
     config_path: Path = tmp_path / "gaussian.yaml"
-    _ = config_path.write_text(data=_GAUSSIAN_CONFIG)
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
 
     workflow.run(
         128,
@@ -280,7 +280,7 @@ def test_a_completed_run_keeps_only_two_files_at_its_root(
     """The run root is for humans; everything else lives in `artifacts/`."""
     monkeypatch.chdir(tmp_path)
     config_path: Path = tmp_path / "gaussian.yaml"
-    _ = config_path.write_text(data=_GAUSSIAN_CONFIG)
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
 
     workflow.run(
         32,
@@ -792,7 +792,7 @@ class TestBaselineDiscovery:
             run_dir=tmp_path, dim=2
         )
 
-        assert [o.label for o in overlays] == [r"\textsc{OmniFold}"]
+        assert [o.style.label for o in overlays] == [r"\textsc{OmniFold}"]
         # One vector, repeated: OmniFold reweights events, not observables.
         assert len(overlays[0].weights) == 2
         assert np.array_equal(a1=overlays[0].weights[0], a2=overlays[0].weights[1])
@@ -813,6 +813,6 @@ class TestBaselineDiscovery:
             run_dir=tmp_path, dim=2
         )
 
-        assert [o.label for o in overlays] == ["IBU", r"\textsc{OmniFold}"]
+        assert [o.style.label for o in overlays] == ["IBU", r"\textsc{OmniFold}"]
         # IBU's per-observable vectors must stay distinct, not be collapsed.
         assert not np.array_equal(a1=overlays[0].weights[0], a2=overlays[0].weights[1])

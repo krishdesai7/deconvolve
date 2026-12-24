@@ -86,8 +86,6 @@ because the `cache_dir=` defaults throughout `deconvolve.data` bind to
 # also turns on the file lock, which is otherwise absent.
 COMPILE_CACHE_DIR: Final = CACHE_DIR / "jax"
 
-RUN_DIR: Final = Path("runs")
-
 # Every distance metric is *displayed* multiplied by this -- in the report, the
 # terminal table and the leakage-check log alike -- and *stored* unscaled.
 # `metrics.json` is a machine interface, so it holds the divergences as
@@ -310,7 +308,7 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
     return ordered if len(ordered) == len(variables) else tuple(range(len(variables)))
 
 
-DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5)
+DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=EVENT_DTYPE)
 TRUTH_SENTINEL: Final = np.double(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 

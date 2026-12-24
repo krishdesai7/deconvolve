@@ -6,8 +6,9 @@ reason selection is built on this instead.
 """
 
 from itertools import pairwise
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from deconvolve.coretypes import EVENT_DTYPE
@@ -32,7 +33,7 @@ def _samples(n: int = 1024, d: int = 6, shift: float = 0.0, seed: int = 0) -> Ar
     return jnp.asarray(rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=EVENT_DTYPE)
 
 
-def _cache(x: Array, y: Array) -> MMDCache:
+def _cache(x: Array, y: Array) -> MMDCache[Any]:
     return build_cache(x, y, sigmas=bandwidths(x))
 
 
@@ -139,7 +140,7 @@ class TestWeightedMMD:
     def test_rescaling_the_raw_weights_changes_nothing(self) -> None:
         """Only normalized weights enter, so callers need not pre-normalize."""
         x, y = _samples(512, 6, seed=13), _samples(512, 6, shift=0.3, seed=14)
-        cache: MMDCache = _cache(x, y)
+        cache = _cache(x, y)
         rng: Generator = np.random.default_rng(seed=15)
         w: Array = jnp.asarray(
             rng.uniform(low=0.1, high=3.0, size=512), dtype=EVENT_DTYPE
@@ -150,7 +151,7 @@ class TestWeightedMMD:
 
     def test_ess_is_the_inverse_sum_of_squared_normalized_weights(self) -> None:
         x, y = _samples(256, 6, seed=16), _samples(256, 6, seed=17)
-        cache: MMDCache = _cache(x, y)
+        cache = _cache(x, y)
         _, flat = weighted_mmd(cache, jnp.ones(256))
         np.testing.assert_allclose(float(flat), 256.0, rtol=1e-4)
         w: Array = jnp.asarray(
@@ -181,14 +182,13 @@ class TestWeightedMMD:
         a, _ = weighted_mmd(
             build_cache(x32, y32, sigmas=sig), jnp.asarray(w, EVENT_DTYPE)
         )
-        x64 = np.asarray(x32, dtype=np.float64)
-        y64 = np.asarray(y32, dtype=np.float64)
-        # Passing float64 is the whole point of this test; the signature is
-        # pinned to float32.
-        b, _ = weighted_mmd(
-            build_cache(x64, y64, sigmas=sig),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
-            jnp.asarray(w),
-        )
+        # Without 64-bit mode JAX narrows its inputs to float32, and the
+        # "reference" is this same calculation again.
+        with jax.enable_x64(True):
+            x64 = jnp.asarray(np.asarray(x32), dtype=np.double)
+            y64 = jnp.asarray(np.asarray(y32), dtype=np.double)
+            b, _ = weighted_mmd(build_cache(x64, y64, sigmas=sig), jnp.asarray(w))
+            assert b.dtype == np.double
         np.testing.assert_allclose(float(a), float(b), atol=1e-6)
 
     def test_monotone_along_the_path_to_the_exact_weights(self) -> None:

@@ -32,6 +32,7 @@ runs/2026-09-19T164500Z/
     ├── omnifold_weights.npz
     ├── timings_omnifold.json
     ├── timings_shared.json      # drawing the figures, for every method
+    ├── inputs.json              # hashes of what the figures and report were made from
     └── report.tex               # the report's LaTeX source
 ```
 
@@ -39,7 +40,7 @@ The two timing files are written by default, unless `DECONVOLVE_TIMING=0` is exp
 
 Training runs for a fixed number of epochs, and the saved networks are those from the single epoch with the lowest detector-level validation MMD. `selection.pdf` shows that choice.
 
-The figures are drawn when training finishes, before any baseline exists. Once the baselines have been run, `deconvolve plot RUN_DIR` reloads the saved generator and redraws the figures with IBU and OmniFold overlaid. Nothing is retrained or rescored.
+The figures are drawn when training finishes, before any baseline exists. Once a baseline has been run, `deconvolve report RUN_DIR` redraws them with it overlaid. Nothing is retrained or rescored.
 
 ---
 
@@ -54,15 +55,16 @@ This writes `report.pdf` at the top of the run directory. It requires `pdflatex`
 !!! tip
     `pdflatex` can be loaded on many HPC systems through `module load texlive`.
 
-If `report.pdf` already exists, the command only overwrites it if `--force` is passed.
+The command compares the files in the run directory with the hashes in `artifacts/inputs.json`. It redraws the figures if their inputs have changed, recompiles the PDF if anything in it has, and otherwise leaves the existing `report.pdf` alone. `--force` recompiles regardless. A run from before `inputs.json` existed is redrawn once.
+
+Redrawing needs the run's dataset. If a jet run's data is not cached, the command stops rather than downloading it; `deconvolve plot RUN_DIR` downloads it and redraws the figures. Changes to the plotting code are not detected, so run `deconvolve plot` after making one.
 
 For the fullest report, run the baselines first:
 
 ```shell
 deconvolve baseline ibu runs/2026-09-19T164500Z
 deconvolve baseline omnifold runs/2026-09-19T164500Z
-deconvolve plot runs/2026-09-19T164500Z              # redraw figures with the baselines
-deconvolve report runs/2026-09-19T164500Z
+deconvolve report runs/2026-09-19T164500Z            # redraws the figures with the baselines
 ```
 
 ### Contents
@@ -82,7 +84,7 @@ All distances in the tables are multiplied by \(10^3\) (see [Display scale](eval
 
 - **A baseline that has not been run** shows dashes (—) in its columns. The rest of the report is unaffected.
 - **An observable IBU could not unfold** because of purity-based binning collapsing to a single bin is marked with a dagger (†).
-- **The absence of a `metrics.json`** is indicated by a note in place of the tables. Run `deconvolve evaluate RUN_DIR` and rebuild the report with `--force`.
+- **The absence of a `metrics.json`** is indicated by a note in place of the tables. Run `deconvolve evaluate RUN_DIR`, then `deconvolve report RUN_DIR` again.
 - **A `metrics.json` without joint metrics** (written before they existed) is indicated by a note in the sliced Wasserstein table. Rerun `deconvolve evaluate RUN_DIR --force`, and the baselines with `--force` to fill their columns too.
 
 ---
