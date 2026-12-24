@@ -86,8 +86,6 @@ because the `cache_dir=` defaults throughout `deconvolve.data` bind to
 # also turns on the file lock, which is otherwise absent.
 COMPILE_CACHE_DIR: Final = CACHE_DIR / "jax"
 
-RUN_DIR: Final = Path("runs")
-
 # Every distance metric is *displayed* multiplied by this -- in the report, the
 # terminal table and the leakage-check log alike -- and *stored* unscaled.
 # `metrics.json` is a machine interface, so it holds the divergences as
