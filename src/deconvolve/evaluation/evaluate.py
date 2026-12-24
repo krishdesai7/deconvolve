@@ -140,10 +140,6 @@ def _get_weights(
     return np.asarray(a=raw / (jnp.sum(a=raw) / n))
 
 
-def _dim(x: EventArray, /) -> int:
-    return x.shape[1] if x.ndim > 1 else 1
-
-
 def _as_columns(ref: EventArray, comp: EventArray) -> tuple[EventArray, EventArray]:
     """Both samples as `(n, dim)`, so every kernel below is one shape.
 
