@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from itertools import starmap
 from pathlib import (
     Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
 )
@@ -20,7 +19,6 @@ from deconvolve.coretypes import (
     load_run_config,
 )
 from deconvolve.data import load_jet_dataset
-from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import (
     MMD_SUBSAMPLE,
@@ -42,6 +40,11 @@ from deconvolve.training.models import (
     set_random_seed,
 )
 from jax import Array
+
+try:
+    from benchmarks._report import report_level
+except ModuleNotFoundError:  # Direct execution puts benchmarks/ on sys.path.
+    from _report import report_level  # pyrefly: ignore[missing-import]
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -205,33 +208,6 @@ def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]
     return raw * (len(raw) / raw.sum())
 
 
-def _report_level(
-    name: str,
-    reference: EventArray,
-    comparison: EventArray,
-    weights: EventArray,
-    variables: tuple[str, ...],
-    /,
-) -> None:
-    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
-    before: NDArray[np.double] = _wd_per_dim(samples.unweighted())
-    after: NDArray[np.double] = _wd_per_dim(samples)
-    logger.info("  %s level", name)
-    for i, var in enumerate(iterable=variables):
-        logger.info(
-            "    %-6s W %.5f -> %.5f  (%+.1f%%)",
-            var,
-            before[i],
-            after[i],
-            _improvement(before[i], after[i]),
-        )
-    logger.info(
-        "    %-6s %+.1f%%",
-        "mean",
-        float(np.mean(a=list(starmap(_improvement, zip(before, after, strict=True))))),
-    )
-
-
 def _weight_stats(w: EventArray, /) -> None:
     """Effective sample size is what a degenerate reweighting destroys first."""
     ess: np.double = w.sum() ** 2 / np.square(w).sum()
@@ -299,9 +275,11 @@ def diagnostic_b(
     _weight_stats(w)
     # Particle level is the level w* was fitted to separate, so a large
     # improvement here is a check that the fit worked, not a result.
-    _report_level("particle", test_pop.require_truth(), test_pop.mc.z, w, variables)
+    _ = report_level(
+        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables, log=logger
+    )
     # Detector level is the result: the same per-event weights, unmodified.
-    _report_level("detector", test_pop.data, test_pop.mc.x, w, variables)
+    _ = report_level("detector", test_pop.data, test_pop.mc.x, w, variables, log=logger)
     return w
 
 

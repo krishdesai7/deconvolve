@@ -64,7 +64,7 @@ from __future__ import annotations
 
 import argparse
 import logging
-from itertools import combinations_with_replacement, starmap
+from itertools import combinations_with_replacement
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
@@ -72,9 +72,13 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import numpy as np
 from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import DeconvolveDataset, load_jet_dataset
-from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from scipy.optimize import root
+
+try:
+    from benchmarks._report import report_level
+except ModuleNotFoundError:  # Direct execution puts benchmarks/ on sys.path.
+    from _report import report_level  # pyrefly: ignore[missing-import]
 
 if TYPE_CHECKING:
     from deconvolve.coretypes import DatasetSplits, EventArray, Populations
@@ -296,31 +300,6 @@ def _report_first_moments(
     )
 
 
-def _report_level(
-    name: str,
-    reference: EventArray,
-    comparison: EventArray,
-    w: EventArray,
-    variables: tuple[str, ...],
-    /,
-) -> float:
-    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=w)
-    before = _wd_per_dim(samples.unweighted())
-    after = _wd_per_dim(samples)
-    logger.info("  %s level", name)
-    for i, var in enumerate(variables):
-        logger.info(
-            "    %-6s W %.5f -> %.5f  (%+.1f%%)",
-            var,
-            before[i],
-            after[i],
-            _improvement(before[i], after[i]),
-        )
-    mean = float(np.mean(list(starmap(_improvement, zip(before, after, strict=True)))))
-    logger.info("    %-6s %+.1f%%", "mean", mean)
-    return mean
-
-
 def _load(args: argparse.Namespace) -> tuple[DatasetSplits, tuple[str, ...]]:
     """Either data source, reduced to splits plus the column names."""
     if args.dataset == "jets":
@@ -399,10 +378,12 @@ def main() -> None:
         100.0 * ess / len(w),
     )
     _report_first_moments(test_pop.require_truth(), test_pop.mc.z, w, variables)
-    particle = _report_level(
-        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables
+    particle = report_level(
+        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables, log=logger
     )
-    detector = _report_level("detector", test_pop.data, test_pop.mc.x, w, variables)
+    detector = report_level(
+        "detector", test_pop.data, test_pop.mc.x, w, variables, log=logger
+    )
 
     logger.info("")
     logger.info("SUMMARY  degree %d, %d parameters", args.degree, tilt.n_params)
