@@ -29,10 +29,9 @@ from ..evaluation import (
     apply_to_runs,
     render_metrics,
     score_populations,
-    warn_if_no_joint,
 )
 from ..instrumentation import timing
-from ._shared import load_populations
+from ._shared import cached_metrics, load_populations
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -258,12 +257,10 @@ def evaluate_single(
     out_path: Path = artifacts_dir(run_dir) / "metrics_omnifold.json"
     weights_path: Path = artifacts_dir(run_dir) / "omnifold_weights.npz"
 
-    if out_path.exists() and weights_path.exists() and not force:
-        logger.info(
-            "%s: metrics_omnifold.json exists, skipping (use --force)", run_dir.name
-        )
-        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
-        warn_if_no_joint(run_dir.name, out_path.name, existing)
+    existing: dict[str, Any] | None = cached_metrics(
+        run_dir, out_path, weights_path, force=force, log=logger
+    )
+    if existing is not None:
         return existing
 
     with timing.phase("parse_config"):

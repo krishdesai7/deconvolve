@@ -1,4 +1,4 @@
-"""The events every baseline is fitted on and scored on.
+"""What the baselines share: their events, and when to skip a finished run.
 
 A baseline attempts the same task Deconvolve does, so it rebuilds the same run's
 dataset. IBU and OmniFold both load it here, so neither is fitted on test events.
@@ -6,12 +6,18 @@ dataset. IBU and OmniFold both load it here, so neither is fitted on test events
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from ..coretypes import Split, UnfoldingPopulations
+from ..evaluation import warn_if_no_joint
 from ..evaluation.evaluate import _load_splits
 
 if TYPE_CHECKING:
+    from logging import Logger
+    from pathlib import Path
+    from typing import Any
+
     from ..coretypes import DatasetSplits, RunConfig
 
 
@@ -26,3 +32,19 @@ def load_populations(config: RunConfig) -> UnfoldingPopulations:
         fit=splits.select(Split.FIT).partition(),
         test=splits.select(Split.TEST).partition(),
     )
+
+
+def cached_metrics(
+    run_dir: Path, metrics_path: Path, companion: Path, /, *, force: bool, log: Logger
+) -> dict[str, Any] | None:
+    """The metrics an earlier pass saved, or None if the baseline has to run.
+
+    `companion` is the other file that pass writes. Both have to exist: metrics
+    without it are a miss, so an interrupted pass is redone rather than trusted.
+    """
+    if force or not (metrics_path.exists() and companion.exists()):
+        return None
+    log.info("%s: %s exists, skipping (use --force)", run_dir.name, metrics_path.name)
+    existing: dict[str, Any] = json.loads(s=metrics_path.read_text(encoding="utf-8"))
+    warn_if_no_joint(run_dir.name, metrics_path.name, existing)
+    return existing

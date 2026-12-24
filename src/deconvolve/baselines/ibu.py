@@ -33,12 +33,11 @@ from ..evaluation import (
     apply_to_runs,
     joint_entry,
     render_metrics,
-    warn_if_no_joint,
 )
 from ..evaluation.evaluate import _metric_entry, _metrics_per_dim
 from ..instrumentation import timing
 from ..training import EPS
-from ._shared import load_populations
+from ._shared import cached_metrics, load_populations
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -529,12 +528,10 @@ def evaluate_single(
     out_path: Path = artifacts_dir(run_dir) / "metrics_ibu.json"
     outcomes_path: Path = artifacts_dir(run_dir) / "ibu_outcomes.json"
 
-    if out_path.exists() and outcomes_path.exists() and not force:
-        logger.info("%s: metrics_ibu.json exists, skipping (use --force)", run_dir.name)
-        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
-        warn_if_no_joint(
-            run_name=run_dir.name, filename=out_path.name, metrics=existing
-        )
+    existing: dict[str, Any] | None = cached_metrics(
+        run_dir, out_path, outcomes_path, force=force, log=logger
+    )
+    if existing is not None:
         return existing
 
     with timing.phase("parse_config"):
