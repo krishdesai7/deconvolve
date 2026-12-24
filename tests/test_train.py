@@ -28,15 +28,14 @@ from deconvolve.coretypes import (
 from deconvolve.data import DeconvolveDataset, DeviceSplits, train_indices
 from deconvolve.training import engine
 from deconvolve.training.engine import (
+    _OBJECTIVE_FNS,
     EPS,
     TrainResult,
     TrainState,
     _make_steps,
     _use_compilation_cache,
     bce_sums,
-    critic_gap,
     critic_gap_from_sums,
-    critic_loss,
     critic_sums,
     gradient_penalty,
     load_params,
@@ -293,7 +292,7 @@ class TestWeightedBCE:
         w: Array = jnp.asarray(
             rng.uniform(low=0.5, high=1.5, size=10), dtype=EVENT_DTYPE
         )
-        halves: list[tuple[Array, Array]] = [
+        halves: list[Array] = [
             bce_sums(d_out[s], y[s], w[s], jnp.ones(shape=len(y[s]), dtype=EVENT_DTYPE))
             for s in (slice(0, 6), slice(6, 10))
         ]
@@ -435,6 +434,11 @@ class TestTrainSteps:
         assert int(count) == len(batch[2])
 
 
+def _gap(f: Array, y: Array, w: Array, mask: Array, /) -> Array:
+    """The critic gap over one batch."""
+    return critic_gap_from_sums(critic_sums(f, y, w, mask))
+
+
 class TestCriticLoss:
     """The Wasserstein objective's loss math, on hand-checkable batches."""
 
@@ -451,18 +455,20 @@ class TestCriticLoss:
         f, y, w, mask = self._batch()
         # data mean 3; MC weighted mean (1.5*1 + 0.5*3) / 2 = 1.5.
         np.testing.assert_allclose(
-            actual=float(critic_gap(f, y, w, mask)), desired=1.5, rtol=1e-6
+            actual=float(_gap(f, y, w, mask)), desired=1.5, rtol=1e-6
         )
         np.testing.assert_allclose(
-            actual=float(critic_loss(f, y, w, mask)), desired=-1.5, rtol=1e-6
+            actual=float(_OBJECTIVE_FNS[Objective.wasserstein].loss(f, y, w, mask)),
+            desired=-1.5,
+            rtol=1e-6,
         )
 
     def test_gap_ignores_a_constant_offset_in_the_critic(self) -> None:
         """The dual is defined up to a constant, and so is the gap built on it."""
         f, y, w, mask = self._batch()
         np.testing.assert_allclose(
-            actual=float(critic_gap(f + EVENT_DTYPE(7.0), y, w, mask)),
-            desired=float(critic_gap(f, y, w, mask)),
+            actual=float(_gap(f + EVENT_DTYPE(7.0), y, w, mask)),
+            desired=float(_gap(f, y, w, mask)),
             rtol=1e-6,
         )
 
@@ -474,7 +480,7 @@ class TestCriticLoss:
         summed = sum(critic_sums(f[s], y[s], w[s], mask[s]) for s in halves)
         np.testing.assert_allclose(
             actual=float(critic_gap_from_sums(jnp.asarray(summed))),
-            desired=float(critic_gap(f, y, w, mask)),
+            desired=float(_gap(f, y, w, mask)),
             rtol=1e-6,
         )
 
@@ -486,8 +492,8 @@ class TestCriticLoss:
             jnp.append, zip((f, y, w, mask), (9000.0, 0, 5, 0), strict=True)
         )
         np.testing.assert_allclose(
-            actual=float(critic_gap(f_p, y_p, w_p, mask_p)),
-            desired=float(critic_gap(f, y, w, mask)),
+            actual=float(_gap(f_p, y_p, w_p, mask_p)),
+            desired=float(_gap(f, y, w, mask)),
             rtol=1e-6,
         )
 

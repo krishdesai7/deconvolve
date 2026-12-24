@@ -326,17 +326,24 @@ def bce_sums(
     w: Float[Array, " n"],
     mask: Float[Array, " n"],
     /,
-) -> tuple[Float[Array, ""], Float[Array, ""]]:
-    """Masked weighted BCE, unnormalized, paired with the count it divides by.
+) -> Float[Array, " 2"]:
+    """Masked weighted BCE, unnormalized, and the count it divides by.
 
-    So a scan can accumulate across batches and divide once with
-    `jnp.sum(...) / n` rather than a mean.
+    Kept as sums so a scan can accumulate them across batches and divide once
+    in `bce_from_sums`, giving a true mean rather than a mean of batch means.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=d_out)
     terms: Float[Array, " n"] = w * y * jnp.log(d_out + EPS) + w * (one - y) * jnp.log(
         one - d_out + EPS
     )
-    return -jnp.sum(a=mask * terms), jnp.sum(a=mask)
+    return jnp.stack(arrays=[-jnp.sum(a=mask * terms), jnp.sum(a=mask)])
+
+
+@jaxtyped(typechecker=beartype)
+@static_jaxtyping("")
+def bce_from_sums(sums: Float[Array, " 2"], /) -> Float[Array, ""]:
+    """The mean weighted BCE."""
+    return sums[0] / sums[1]
 
 
 @jaxtyped(typechecker=beartype)
@@ -353,8 +360,7 @@ def weighted_bce(
     Returns:
         The scalar loss; the shape annotation catches a dropped reduction.
     """
-    total, count = bce_sums(d_out, y, w, mask)
-    return total / count
+    return bce_from_sums(bce_sums(d_out, y, w, mask))
 
 
 @jaxtyped(typechecker=beartype)
@@ -389,26 +395,13 @@ def critic_sums(
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("")
 def critic_gap_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
-    """`E_data[f] - E_sim,w[f]`: the Wasserstein-1 estimate, at an optimal critic."""
-    return sums[0] / (sums[1] + EPS) - sums[2] / (sums[3] + EPS)
-
-
-@jaxtyped(typechecker=beartype)
-@static_jaxtyping("n")
-def critic_gap(
-    f_out: Float[Array, " n"],
-    y: Float[Array, " n"],
-    w: Float[Array, " n"],
-    mask: Float[Array, " n"],
-    /,
-) -> Float[Array, ""]:
-    """The critic gap over one batch: `critic_sums`, combined.
+    """`E_data[f] - E_sim,w[f]`: the Wasserstein-1 estimate, at an optimal critic.
 
     The critic ascends it and `g` descends it. Because `normalize_weights` fixes
     the MC weights' sum, a constant offset in `f` cancels out of `g`'s gradient
     exactly as it cancels out of the dual itself.
     """
-    return critic_gap_from_sums(critic_sums(f_out, y, w, mask))
+    return sums[0] / (sums[1] + EPS) - sums[2] / (sums[3] + EPS)
 
 
 @jaxtyped(typechecker=beartype)
@@ -440,37 +433,41 @@ def gradient_penalty(
 
 
 @jaxtyped(typechecker=beartype)
-@static_jaxtyping("n")
-def critic_loss(
-    f_out: Float[Array, " n"],
-    y: Float[Array, " n"],
-    w: Float[Array, " n"],
-    mask: Float[Array, " n"],
-    /,
-) -> Float[Array, ""]:
+@static_jaxtyping("")
+def _critic_loss_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
     """The critic's unpenalised loss: it ascends the gap, so the negation."""
-    return -critic_gap(f_out, y, w, mask)
+    return -critic_gap_from_sums(sums)
 
 
-@static_jaxtyping("n")
-def _bce_sum_vector(
-    d_out: Float[Array, " n"],
-    y: Float[Array, " n"],
-    w: Float[Array, " n"],
-    mask: Float[Array, " n"],
-    /,
-) -> Float[Array, " 2"]:
-    return jnp.stack(arrays=bce_sums(d_out, y, w, mask))
+class _ObjectiveFns(NamedTuple):
+    """`d`'s unpenalised loss under one objective, split in two.
+
+    `sums` reduces a batch to `n_sums` numbers that add across batches, and
+    `from_sums` turns them into the loss. Training combines them batch by batch,
+    validation once per split, so both report the same quantity.
+    """
+
+    sums: Callable[..., Array]
+    from_sums: Callable[[Array], Array]
+    n_sums: int
+
+    @static_jaxtyping("n")
+    def loss(
+        self,
+        d_out: Float[Array, " n"],
+        y: Float[Array, " n"],
+        w: Float[Array, " n"],
+        mask: Float[Array, " n"],
+        /,
+    ) -> Float[Array, ""]:
+        """The loss over one batch."""
+        return self.from_sums(self.sums(d_out, y, w, mask))
 
 
-_OBJECTIVE_FNS: Final[
-    dict[Objective, tuple[Callable[..., Array], Callable[..., Array]]]
-] = {
-    Objective.bce: (weighted_bce, _bce_sum_vector),
-    Objective.wasserstein: (critic_loss, critic_sums),
+_OBJECTIVE_FNS: Final[dict[Objective, _ObjectiveFns]] = {
+    Objective.bce: _ObjectiveFns(bce_sums, bce_from_sums, n_sums=2),
+    Objective.wasserstein: _ObjectiveFns(critic_sums, _critic_loss_from_sums, n_sums=4),
 }
-"""Each objective's `(loss over a batch, eval sums over a batch)`: `d`'s
-unpenalised loss, and the sums `_make_eval` accumulates to rebuild it."""
 
 
 @static_jaxtyping("n d")
@@ -546,7 +543,7 @@ def _make_steps(
             jnp.squeeze(a=raw_w, axis=-1), y, mask
         ), g_non_trainable
 
-    d_loss, d_sums = _OBJECTIVE_FNS[objective]
+    fns: _ObjectiveFns = _OBJECTIVE_FNS[objective]
 
     @jaxtyped(typechecker=beartype)
     @static_jaxtyping("n d")
@@ -564,7 +561,7 @@ def _make_steps(
             inputs=x,
             training=True,
         )
-        loss: Float[Array, ""] = d_loss(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
+        loss: Float[Array, ""] = fns.loss(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
         if not wasserstein:
             return loss, (d_non_trainable, loss)
         # Penalised for the gradient, reported without, as `_gen_loss` does.
@@ -596,7 +593,7 @@ def _make_steps(
         )
         # g maximizes the loss that d minimizes, so its loss is the negation:
         # minus the BCE, or the critic gap itself.
-        adversarial: Float[Array, ""] = -d_loss(
+        adversarial: Float[Array, ""] = -fns.loss(
             jnp.squeeze(a=d_out, axis=-1), y, w, mask
         )
         # The penalty steers the gradient but is kept out of the reported
@@ -697,7 +694,7 @@ def _make_steps(
             inputs=x,
             training=False,
         )
-        return d_sums(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
+        return fns.sums(jnp.squeeze(a=d_out, axis=-1), y, w, mask)
 
     return disc_step, gen_step, eval_step
 
@@ -755,22 +752,15 @@ def _make_pass(
 
 
 def _make_eval(
-    eval_step: EvalStep,
-    *,
-    objective: Objective = Objective.bce,
+    eval_step: EvalStep, objective: Objective
 ) -> Callable[[TrainState, EvalSplit], Float[Array, ""]]:
     """Build the scanned forward pass over a pre-batched, masked split.
 
-    The scan adds up whatever sums `eval_step` hands back; `objective` says
-    how they combine into the one validation number once the split is done.
+    The scan adds up the sums `eval_step` hands back, and `objective` combines
+    them into the one validation number once the split is done.
     """
 
-    # Four sums or two, depending on `objective`, so the length goes unnamed.
-    @static_jaxtyping("")
-    def _combine(sums: Float[Array, " _"]) -> Float[Array, ""]:
-        if objective == Objective.wasserstein:
-            return -critic_gap_from_sums(sums)
-        return sums[0] / sums[1]
+    fns: _ObjectiveFns = _OBJECTIVE_FNS[objective]
 
     @static_jaxtyping("k")
     def evaluate(state: TrainState, split: EvalSplit) -> Float[Array, ""]:
@@ -782,13 +772,11 @@ def _make_eval(
             z, x, y, mask = batch
             return acc + eval_step(state, z, x, y, mask), None
 
-        # `critic_sums` has four, `bce_sums` two.
-        k: int = 4 if objective == Objective.wasserstein else 2
-        zero: Float[Array, " k"] = jnp.zeros(shape=(k,), dtype=split.z.dtype)
+        zero: Float[Array, " k"] = jnp.zeros(shape=(fns.n_sums,), dtype=split.z.dtype)
         sums, _ = lax.scan(
             f=_body, init=zero, xs=(split.z, split.x, split.y, split.mask)
         )
-        return _combine(sums)
+        return fns.from_sums(sums)
 
     return evaluate
 
@@ -1207,7 +1195,7 @@ def train(
         n_disc_steps=n_disc_steps,
     )
     evaluate: Callable[[TrainState, EvalSplit], Float[Array, ""]] = _make_eval(
-        eval_step, objective=objective
+        eval_step, objective
     )
     epoch: Callable[
         [RunCarry, Int[Array, ""]],

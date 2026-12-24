@@ -463,9 +463,7 @@ def evaluate_joint(
 ) -> dict[str, JointMetricRecord]:
     """Both levels' joint (sliced Wasserstein) records, for `JOINT_METRICS_KEY`.
 
-    `weights` is one weight per test event, applied to every observable at
-    once -- the joint distribution a method actually produces, which is the
-    thing the per-dimension scores cannot see.
+    `weights` is one weight per test event, applied to every observable.
     """
     return {
         "detector": joint_entry(
