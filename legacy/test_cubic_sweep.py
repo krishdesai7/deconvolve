@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from deconvolve.coretypes import EVENT_DTYPE
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -26,24 +27,24 @@ if TYPE_CHECKING:
 
 
 def test_response_identity_at_zero() -> None:
-    z = np.linspace(-3, 3, 100, dtype=np.single)
-    (out,) = response(np.single(0.0), z)
+    z = np.linspace(-3, 3, 100, dtype=EVENT_DTYPE)
+    (out,) = response(EVENT_DTYPE(0.0), z)
     np.testing.assert_array_equal(out, z)
 
 
 def test_response_monotonic_for_positive_s() -> None:
-    z = np.linspace(-3, 3, 1000, dtype=np.single)
-    (out,) = response(np.single(5.0), z)
+    z = np.linspace(-3, 3, 1000, dtype=EVENT_DTYPE)
+    (out,) = response(EVENT_DTYPE(5.0), z)
     assert np.all(np.diff(out) > 0)
 
 
 def test_response_maps_each_sample_in_order() -> None:
     """One array in, one array out, however many are passed at once."""
     z1, z2 = (
-        np.linspace(-3, 3, 100, dtype=np.single),
-        np.linspace(-1, 1, 100, dtype=np.single),
+        np.linspace(-3, 3, 100, dtype=EVENT_DTYPE),
+        np.linspace(-1, 1, 100, dtype=EVENT_DTYPE),
     )
-    both = response(np.single(2.0), z1, z2)
+    both = response(EVENT_DTYPE(2.0), z1, z2)
     assert len(both) == 2
     for got, z in zip(both, (z1, z2), strict=True):
         np.testing.assert_array_equal(got, z + 2.0 * z**3)
@@ -59,8 +60,8 @@ def test_make_particles_shapes_and_means() -> None:
 
 def test_unfolded_wasserstein_uniform_weights_equals_unweighted() -> None:
     rng = np.random.default_rng(0)
-    z_truth = rng.normal(0, 1, 5000).astype(np.single)
-    z_gen = rng.normal(-1, 1, 5000).astype(np.single)
+    z_truth = rng.normal(0, 1, 5000).astype(EVENT_DTYPE)
+    z_gen = rng.normal(-1, 1, 5000).astype(EVENT_DTYPE)
     w = np.ones_like(z_gen)
     got = unfolded_wasserstein(z_truth, z_gen, w)
     expected: float = wasserstein_distance(z_truth, z_gen)
@@ -179,6 +180,6 @@ def test_ibu_point_scores_the_same_sample_ran_is_scored_on() -> None:
     # not measuring what the sweep claims it measures.
     if outcome.status == "completed":
         baseline = unfolded_wasserstein(
-            pops.require_truth(), pops.mc.z, np.ones(len(pops.mc.z), dtype=np.single)
+            pops.require_truth(), pops.mc.z, np.ones(len(pops.mc.z), dtype=EVENT_DTYPE)
         )
         assert ibu_wd < baseline

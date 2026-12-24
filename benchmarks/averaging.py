@@ -55,7 +55,7 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import jax.numpy as jnp
 import numpy as np
 import typer
-from deconvolve.coretypes import Split, artifacts_dir, load_run_config
+from deconvolve.coretypes import EVENT_DTYPE, Split, artifacts_dir, load_run_config
 from deconvolve.evaluation.evaluate import _improvement, _load_splits, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
@@ -128,13 +128,13 @@ def _strategies(
         ),
         Strategy(
             name="tied-mean",
-            weights=normalized[tied].mean(axis=0, dtype=np.single),
+            weights=normalized[tied].mean(axis=0, dtype=EVENT_DTYPE),
             n_epochs=len(tied),
             note=f"epochs within {floor:.0e} of the detector minimum",
         ),
         Strategy(
             name="all-mean",
-            weights=normalized.mean(axis=0, dtype=np.single),
+            weights=normalized.mean(axis=0, dtype=EVENT_DTYPE),
             n_epochs=len(normalized),
             note="every epoch",
         ),

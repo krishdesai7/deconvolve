@@ -9,6 +9,7 @@ import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import ibu
 from deconvolve.coretypes import (
+    EVENT_DTYPE,
     ZXY,
     DatasetSplits,
     Events,
@@ -28,13 +29,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from deconvolve.baselines import VariableUnfolding
+    from deconvolve.coretypes import EventArray
     from numpy.typing import NDArray
 
 
 def _split(z: list[list[float]], x: list[list[float]], y: list[int]) -> ArrayDataset:
     return ArrayDataset(
         ZXY(
-            Events(np.asarray(z, dtype=np.single), np.asarray(x, dtype=np.single)),
+            Events(np.asarray(z, dtype=EVENT_DTYPE), np.asarray(x, dtype=EVENT_DTYPE)),
             np.asarray(y, dtype=np.ubyte),
         ),
         batch_size=8,
@@ -62,8 +64,8 @@ def _config(**overrides: Any) -> RunConfig:
 
 
 def test_assign_bins_saturates_underflow_and_overflow() -> None:
-    edges = np.array([0.0, 1.0, 2.0], dtype=np.single)
-    values = np.array([-3.0, 0.0, 0.4, 1.0, 2.0, 8.0], dtype=np.single)
+    edges = np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE)
+    values = np.array([-3.0, 0.0, 0.4, 1.0, 2.0, 8.0], dtype=EVENT_DTYPE)
 
     indices = ibu._assign_bins(values, edges)
 
@@ -72,8 +74,8 @@ def test_assign_bins_saturates_underflow_and_overflow() -> None:
 
 
 def test_saturating_counts_conserve_observed_population() -> None:
-    edges = np.array([0.0, 1.0, 2.0], dtype=np.single)
-    observed = np.array([-2.0, 0.5, 4.0], dtype=np.single)
+    edges = np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE)
+    observed = np.array([-2.0, 0.5, 4.0], dtype=EVENT_DTYPE)
 
     counts = ibu._bin_counts(ibu._assign_bins(observed, edges), 2)
 
@@ -143,8 +145,8 @@ def test_prepare_data_rejects_empty_test_data_population() -> None:
 
 def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
     weights = ibu._unfolded_to_bin_weights(
-        np.array([4.0, 0.0], dtype=np.single),
-        np.array([2.0, 0.0], dtype=np.single),
+        np.array([4.0, 0.0], dtype=EVENT_DTYPE),
+        np.array([2.0, 0.0], dtype=EVENT_DTYPE),
     )
 
     np.testing.assert_array_equal(weights, [2.0, 0.0])
@@ -153,8 +155,8 @@ def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
 def test_unfolded_to_bin_weights_rejects_mass_without_prior() -> None:
     with pytest.raises(ValueError, match="zero-prior"):
         _ = ibu._unfolded_to_bin_weights(
-            np.array([4.0, 1.0], dtype=np.single),
-            np.array([2.0, 0.0], dtype=np.single),
+            np.array([4.0, 1.0], dtype=EVENT_DTYPE),
+            np.array([2.0, 0.0], dtype=EVENT_DTYPE),
         )
 
 
@@ -168,14 +170,14 @@ def test_unfolded_to_bin_weights_rejects_mass_without_prior() -> None:
     ],
 )
 def test_normalize_weights_rejects_invalid_vectors(
-    weights: NDArray[np.single], message: str
+    weights: EventArray, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
         _ = ibu._normalize_weights(weights)
 
 
 def test_normalize_weights_returns_mean_one() -> None:
-    normalized = ibu._normalize_weights(np.array([1.0, 2.0, 3.0], dtype=np.single))
+    normalized = ibu._normalize_weights(np.array([1.0, 2.0, 3.0], dtype=EVENT_DTYPE))
 
     assert normalized.mean() == pytest.approx(1.0)
     assert np.all(normalized >= 0)
@@ -187,14 +189,14 @@ def testunfold_variable_reports_insufficient_bins_as_skip(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=np.single),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=EVENT_DTYPE),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8], dtype=np.single),
-        mc_sim=np.array([0.3, 0.7], dtype=np.single),
-        observed=np.array([-1.0, 2.0], dtype=np.single),
+        mc_gen=np.array([0.2, 0.8], dtype=EVENT_DTYPE),
+        mc_sim=np.array([0.3, 0.7], dtype=EVENT_DTYPE),
+        observed=np.array([-1.0, 2.0], dtype=EVENT_DTYPE),
         n_iterations=2,
         purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
     )
@@ -203,7 +205,7 @@ def testunfold_variable_reports_insufficient_bins_as_skip(
     assert result.outcome.skip_reason == "fewer than two purity bins"
     assert result.reweighting is None
     np.testing.assert_array_equal(
-        result.weights_for(np.array([0.4, 0.6], dtype=np.single)), [1.0, 1.0]
+        result.weights_for(np.array([0.4, 0.6], dtype=EVENT_DTYPE)), [1.0, 1.0]
     )
 
 
@@ -213,19 +215,19 @@ def testunfold_variable_returns_safe_mean_one_weights(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=np.single),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=np.single),
-        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=np.single),
-        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=np.single),
+        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=EVENT_DTYPE),
+        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
+        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
         purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
     )
-    weights: NDArray[np.single] = result.weights_for(
-        gen=np.array(object=[0.2, 1.8], dtype=np.single)
+    weights: EventArray = result.weights_for(
+        gen=np.array(object=[0.2, 1.8], dtype=EVENT_DTYPE)
     )
 
     assert result.outcome.status == "completed"
@@ -244,13 +246,13 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
     """
     rng: np.random.Generator = np.random.default_rng(seed=0)
     n = 20_000
-    mc_gen: NDArray[np.single] = rng.normal(size=n).astype(dtype=np.single)
-    mc_sim: NDArray[np.single] = (
-        mc_gen + 0.3 * rng.normal(size=n).astype(dtype=np.single)
-    ).astype(np.single)
-    observed: NDArray[np.single] = (
-        0.5 + rng.normal(size=n).astype(dtype=np.single)
-    ).astype(dtype=np.single)
+    mc_gen: EventArray = rng.normal(size=n).astype(dtype=EVENT_DTYPE)
+    mc_sim: EventArray = (
+        mc_gen + 0.3 * rng.normal(size=n).astype(dtype=EVENT_DTYPE)
+    ).astype(EVENT_DTYPE)
+    observed: EventArray = (0.5 + rng.normal(size=n).astype(dtype=EVENT_DTYPE)).astype(
+        dtype=EVENT_DTYPE
+    )
 
     result: VariableUnfolding = ibu.unfold_variable(
         variable_name="dim_0",
@@ -263,12 +265,12 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
 
     assert result.outcome.status == "completed"
     assert result.reweighting is not None
-    assert result.reweighting.bin_weights.dtype == np.single
-    assert result.reweighting.edges.dtype == np.single
+    assert result.reweighting.bin_weights.dtype == EVENT_DTYPE
+    assert result.reweighting.edges.dtype == EVENT_DTYPE
 
     weights = result.weights_for(mc_gen)
-    assert weights.dtype == np.single
-    assert weights.mean(dtype=np.single) == pytest.approx(1.0, rel=1e-5)
+    assert weights.dtype == EVENT_DTYPE
+    assert weights.mean(dtype=EVENT_DTYPE) == pytest.approx(1.0, rel=1e-5)
 
 
 def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
@@ -278,14 +280,14 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=np.single),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=np.single),
-        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=np.single),
-        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=np.single),
+        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=EVENT_DTYPE),
+        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
+        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
         purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
     )
@@ -294,7 +296,7 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
     assert result.reweighting.bin_weights.size == 2
     # Any number of events, in any order, so long as they are the same variable.
     for size in (2, 7, 50):
-        gen = np.linspace(0.0, 2.0, size, dtype=np.single)
+        gen = np.linspace(0.0, 2.0, size, dtype=EVENT_DTYPE)
         assert result.weights_for(gen).shape == (size,)
 
 
@@ -308,7 +310,7 @@ def testunfold_variable_reports_population_count_mismatch(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=np.single),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
     )
     real_bin_counts: Callable[[NDArray[np.intp], int], NDArray[np.intp]] = (
         ibu._bin_counts
@@ -329,9 +331,9 @@ def testunfold_variable_reports_population_count_mismatch(
     with pytest.raises(ValueError, match=rf"{population}.*3.*4"):
         _ = ibu.unfold_variable(
             variable_name="dim_0",
-            mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=np.single),
-            mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=np.single),
-            observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=np.single),
+            mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=EVENT_DTYPE),
+            mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=EVENT_DTYPE),
+            observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=EVENT_DTYPE),
             n_iterations=2,
             purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
         )
@@ -339,9 +341,9 @@ def testunfold_variable_reports_population_count_mismatch(
 
 def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
     record = shared.evaluate_dimension(
-        reference=np.array([0.0, 1.0, 2.0], dtype=np.single),
-        comparison=np.array([0.0, 1.5, 3.0], dtype=np.single),
-        weights=np.ones(3, dtype=np.single),
+        reference=np.array([0.0, 1.0, 2.0], dtype=EVENT_DTYPE),
+        comparison=np.array([0.0, 1.5, 3.0], dtype=EVENT_DTYPE),
+        weights=np.ones(3, dtype=EVENT_DTYPE),
     )
 
     assert set(record) == {
@@ -365,7 +367,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=np.single),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=EVENT_DTYPE),
     )
     config = _config(dim=1)
 
@@ -375,7 +377,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
     assert result.variable_names == ("dim_0",)
     assert result.weights.shape == (1, 2)
     # Cast at IBU's boundary: the splits above are the float64 Deconvolve trains on.
-    assert result.weights.dtype == np.single
+    assert result.weights.dtype == EVENT_DTYPE
     assert len(result.outcomes) == 1
     assert result.outcomes[0].status == "skipped"
     assert set(result.metrics) == {"detector_dim_0", "particle_dim_0"}
@@ -392,7 +394,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
         (True, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
         (1, np.double(np.nan), "purity_threshold"),
         (1, np.double(-0.1), "purity_threshold"),
-        (1, np.single(1.1), "purity_threshold"),
+        (1, EVENT_DTYPE(1.1), "purity_threshold"),
     ],
 )
 def test_run_and_evaluate_validates_controls_before_loading_data(
@@ -422,13 +424,13 @@ def _jets_like_splits(dim: int, n: int = 64, seed: int = 51) -> DatasetSplits:
     `tests/test_workflow.py` for the same construction without truth.
     """
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: NDArray[np.single] = rng.normal(size=(n, dim)).astype(dtype=np.single)
-    x_sim: NDArray[np.single] = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
-        dtype=np.single
+    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE)
+    x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
+        dtype=EVENT_DTYPE
     )
-    x_data: NDArray[np.single] = rng.normal(size=(n, dim)).astype(dtype=np.single)
-    truth: NDArray[np.single] = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
-        dtype=np.single
+    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE)
+    truth: EventArray = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
+        dtype=EVENT_DTYPE
     )
     pops: Populations = Populations.create(
         mc=Events(z_gen, x_sim), data=x_data, truth=truth
@@ -447,14 +449,14 @@ def _skip_forcing_splits(dim: int = 2, n: int = 64, seed: int = 51) -> DatasetSp
     monkeypatch of `_purity_bins`/`unfold_variable` involved.
     """
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: NDArray[np.single] = rng.normal(size=(n, dim)).astype(dtype=np.single)
-    z_gen[:, 1] = np.single(5.0)
-    x_sim: NDArray[np.single] = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
-        dtype=np.single
+    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE)
+    z_gen[:, 1] = EVENT_DTYPE(5.0)
+    x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
+        dtype=EVENT_DTYPE
     )
-    x_data: NDArray[np.single] = rng.normal(size=(n, dim)).astype(dtype=np.single)
-    truth: NDArray[np.single] = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
-        dtype=np.single
+    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE)
+    truth: EventArray = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
+        dtype=EVENT_DTYPE
     )
     pops: Populations = Populations.create(
         mc=Events(z_gen, x_sim), data=x_data, truth=truth
@@ -563,18 +565,18 @@ def test_ibu_and_ran_both_record_a_joint_score_per_level(
 
 def test_joint_weights_are_the_normalized_product_of_the_1d_weights() -> None:
     """IBU's implied joint: the observables reweighted as if independent."""
-    weights = np.array([[1.0, 2.0, 3.0, 2.0], [2.0, 1.0, 1.0, 4.0]], dtype=np.single)
+    weights = np.array([[1.0, 2.0, 3.0, 2.0], [2.0, 1.0, 1.0, 4.0]], dtype=EVENT_DTYPE)
 
     joint = ibu.joint_weights(weights)
 
     product = np.array([2.0, 2.0, 3.0, 8.0])
     np.testing.assert_allclose(joint, product / product.mean(), rtol=1e-6)
-    assert joint.dtype == np.single
+    assert joint.dtype == EVENT_DTYPE
 
 
 def test_a_refused_variable_drops_out_of_the_joint_weights() -> None:
     """A skipped variable is weight one everywhere, so a factor of one."""
-    unfolded = np.array([0.5, 1.5, 1.0, 1.0], dtype=np.single)
+    unfolded = np.array([0.5, 1.5, 1.0, 1.0], dtype=EVENT_DTYPE)
     weights = np.stack([unfolded, np.ones_like(unfolded)])
 
     np.testing.assert_allclose(ibu.joint_weights(weights), unfolded, rtol=1e-6)

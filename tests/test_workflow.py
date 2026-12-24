@@ -21,7 +21,14 @@ from typing import TYPE_CHECKING, override
 import msgspec
 import numpy as np
 import pytest
-from deconvolve.coretypes import ZXY, DatasetName, Events, Objective, Populations
+from deconvolve.coretypes import (
+    EVENT_DTYPE,
+    ZXY,
+    DatasetName,
+    Events,
+    Objective,
+    Populations,
+)
 from deconvolve.coretypes.events import DatasetSplits
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
 from deconvolve.training.engine import TrainResult, train
@@ -34,7 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import DatasetSplits, GaussianConfig
+    from deconvolve.coretypes import DatasetSplits, EventArray, GaussianConfig
     from deconvolve.evaluation.plotting import BaselineOverlay
     from numpy.typing import NDArray
 
@@ -325,11 +332,11 @@ class TestParticleCurve:
         measurement's would be -- see `tests/test_datasets.py`.
         """
         rng: np.random.Generator = np.random.default_rng(seed=51)
-        z_gen: NDArray[np.single] = rng.normal(size=(n, 1)).astype(dtype=np.single)
-        x_sim: NDArray[np.single] = (z_gen + rng.normal(0, 0.4, size=(n, 1))).astype(
-            dtype=np.single
+        z_gen: EventArray = rng.normal(size=(n, 1)).astype(dtype=EVENT_DTYPE)
+        x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, 1))).astype(
+            dtype=EVENT_DTYPE
         )
-        x_data: NDArray[np.single] = rng.normal(size=(n, 1)).astype(dtype=np.single)
+        x_data: EventArray = rng.normal(size=(n, 1)).astype(dtype=EVENT_DTYPE)
         pops: Populations = Populations.create(mc=Events(z_gen, x_sim), data=x_data)
         assert not pops.has_truth
         return DeconvolveDataset(batch_size=32, seed=9).splits_from_data(
@@ -360,9 +367,9 @@ class TestParticleCurve:
         """
         rng: np.random.Generator = np.random.default_rng(seed=52)
         n = 384
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(
-            dtype=np.single
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(
+            dtype=EVENT_DTYPE
         )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)]
@@ -778,7 +785,7 @@ class TestBaselineDiscovery:
         """OmniFold without IBU must work; the two are independent."""
         np.savez(
             file=self._artifacts(tmp_path) / "omnifold_weights.npz",
-            weights=np.asarray([1.0, 2.0, 3.0], dtype=np.single),
+            weights=np.asarray([1.0, 2.0, 3.0], dtype=EVENT_DTYPE),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(
@@ -794,12 +801,12 @@ class TestBaselineDiscovery:
         artifacts: Path = self._artifacts(tmp_path)
         np.savez(
             file=artifacts / "ibu_weights.npz",
-            weights_0=np.asarray(a=[1.0, 1.0], dtype=np.single),
-            weights_1=np.asarray(a=[2.0, 2.0], dtype=np.single),
+            weights_0=np.asarray(a=[1.0, 1.0], dtype=EVENT_DTYPE),
+            weights_1=np.asarray(a=[2.0, 2.0], dtype=EVENT_DTYPE),
         )
         np.savez(
             file=artifacts / "omnifold_weights.npz",
-            weights=np.asarray(a=[3.0, 3.0], dtype=np.single),
+            weights=np.asarray(a=[3.0, 3.0], dtype=EVENT_DTYPE),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(

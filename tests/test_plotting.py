@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
+    EVENT_DTYPE,
     JET_OBS,
     PANEL_COLUMNS,
     PANELS_PER_PAGE,
@@ -47,8 +48,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from deconvolve.coretypes import DeconvolveModel
-    from numpy.typing import NDArray
+    from deconvolve.coretypes import DeconvolveModel, EventArray
 
 type DrawnCalls = list[tuple[tuple[Any, ...], dict[str, Any]]]
 
@@ -73,15 +73,15 @@ def test_filled_histograms_use_one_artist_per_distribution() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=np.single)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=np.single)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=EVENT_DTYPE)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=EVENT_DTYPE)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=np.single),
+        np.ones(4, dtype=EVENT_DTYPE),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
@@ -99,15 +99,15 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=np.single)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=np.single)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=EVENT_DTYPE)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=EVENT_DTYPE)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=np.single),
+        np.ones(4, dtype=EVENT_DTYPE),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
@@ -127,23 +127,23 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=np.single)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=np.single)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=EVENT_DTYPE)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=EVENT_DTYPE)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=np.single),
+        np.ones(4, dtype=EVENT_DTYPE),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
         xlabel="x",
         title="Detector level",
         overlays=[
-            ibu_overlay([np.ones(4, dtype=np.single)]).at(0),
-            omnifold_overlay(np.ones(4, dtype=np.single), 1).at(0),
+            ibu_overlay([np.ones(4, dtype=EVENT_DTYPE)]).at(0),
+            omnifold_overlay(np.ones(4, dtype=EVENT_DTYPE), 1).at(0),
         ],
     )
 
@@ -196,9 +196,9 @@ def test_the_main_panel_prunes_its_lowest_tick() -> None:
     _hist_ratio_panel(
         ax,
         ax_r,
-        x_nature=rng.normal(size=512).astype(np.single),
-        x_mc=rng.normal(size=512).astype(np.single),
-        w_ran=np.ones(512, dtype=np.single),
+        x_nature=rng.normal(size=512).astype(EVENT_DTYPE),
+        x_mc=rng.normal(size=512).astype(EVENT_DTYPE),
+        w_ran=np.ones(512, dtype=EVENT_DTYPE),
         bins=20,
         nature_label="Data",
         mc_label="Sim",
@@ -223,16 +223,16 @@ def test_multilevel_figure_keeps_rendered_content_inside_page(
 
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
     values = np.array(
-        [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=np.single
+        [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=EVENT_DTYPE
     )
     _plot_level(
         values,
-        values + np.single(0.1),
-        np.ones(4, dtype=np.single),
+        values + EVENT_DTYPE(0.1),
+        np.ones(4, dtype=EVENT_DTYPE),
         _DETECTOR,
         tmp_path / "levels.pdf",
         None,
-        [ibu_overlay([np.ones(4, dtype=np.single), np.ones(4, dtype=np.single)])],
+        [ibu_overlay([np.ones(4, dtype=EVENT_DTYPE), np.ones(4, dtype=EVENT_DTYPE)])],
     )
 
     figure = captured[0]
@@ -298,10 +298,10 @@ def _plot_twelve_dim_level(save_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     """Draw a synthetic 12-column detector-level figure (nature/mc/weights)."""
     rng = np.random.default_rng(seed=0)
     dim = len(SUBSTRUCTURE_VARIABLES)
-    nature = rng.normal(size=(64, dim)).astype(np.single)
-    mc = rng.normal(size=(64, dim)).astype(np.single)
-    w = np.ones(64, dtype=np.single)
-    baselines = [ibu_overlay([np.ones(64, dtype=np.single) for _ in range(dim)])]
+    nature = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+    mc = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+    w = np.ones(64, dtype=EVENT_DTYPE)
+    baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
         nature,
@@ -321,10 +321,10 @@ def _panel_titles_for(
     """Titles of a jet-level figure's panels, in drawn (display) order."""
     rng = np.random.default_rng(seed=1)
     dim = len(variables)
-    nature = rng.normal(size=(64, dim)).astype(np.single)
-    mc = rng.normal(size=(64, dim)).astype(np.single)
-    w = np.ones(64, dtype=np.single)
-    baselines = [ibu_overlay([np.ones(64, dtype=np.single) for _ in range(dim)])]
+    nature = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+    mc = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+    w = np.ones(64, dtype=EVENT_DTYPE)
+    baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
         nature,
@@ -347,10 +347,10 @@ def _panel_titles_for(
 def _one_dim_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Figure:
     """A 1D Gaussian-shaped level figure: no `var_info`, no `variables`."""
     rng = np.random.default_rng(seed=2)
-    nature = rng.normal(size=(64, 1)).astype(np.single)
-    mc = rng.normal(size=(64, 1)).astype(np.single)
-    w = np.ones(64, dtype=np.single)
-    baselines = [ibu_overlay([np.ones(64, dtype=np.single)])]
+    nature = rng.normal(size=(64, 1)).astype(EVENT_DTYPE)
+    mc = rng.normal(size=(64, 1)).astype(EVENT_DTYPE)
+    w = np.ones(64, dtype=EVENT_DTYPE)
+    baselines = [ibu_overlay([np.ones(64, dtype=EVENT_DTYPE)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(nature, mc, w, _DETECTOR, tmp_path / "levels.pdf", None, baselines)
     return _last_drawn_figure()
@@ -474,18 +474,18 @@ def test_plot_levels_evaluates_generator_once_per_chunk(tmp_path: Path) -> None:
     """Chunking may call the model repeatedly, but the second figure must not
     repeat those calls for the identical generator population.
     """
-    z_gen = np.linspace(-1.0, 1.0, num=10_001, dtype=np.single)[:, None]
-    x_sim = z_gen + np.single(0.1)
-    truth = z_gen + np.single(0.2)
-    data = truth + np.single(0.1)
+    z_gen = np.linspace(-1.0, 1.0, num=10_001, dtype=EVENT_DTYPE)[:, None]
+    x_sim = z_gen + EVENT_DTYPE(0.1)
+    truth = z_gen + EVENT_DTYPE(0.2)
+    data = truth + EVENT_DTYPE(0.1)
     populations = Populations.create(mc=Events(z_gen, x_sim), data=data, truth=truth)
     dataset = ArrayDataset(populations.interleave(), batch_size=2)
     calls = 0
 
-    def generator(z: NDArray[np.single]) -> NDArray[np.single]:
+    def generator(z: EventArray) -> EventArray:
         nonlocal calls
         calls += 1
-        return np.ones((len(z), 1), dtype=np.single)
+        return np.ones((len(z), 1), dtype=EVENT_DTYPE)
 
     detector = tmp_path / "detector.pdf"
     particle = tmp_path / "particle.pdf"
@@ -502,8 +502,8 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
     """Both level figures have the same panel geometry; making the particle
     page much taller adds whitespace without adding information.
     """
-    z_gen = np.array([[-1.0], [0.0], [1.0]], dtype=np.single)
-    events = Events(z_gen, z_gen + np.single(0.1))
+    z_gen = np.array([[-1.0], [0.0], [1.0]], dtype=EVENT_DTYPE)
+    events = Events(z_gen, z_gen + EVENT_DTYPE(0.1))
     populations = Populations.create(mc=events, data=z_gen, truth=z_gen)
     dataset = ArrayDataset(populations.interleave(), batch_size=2)
     captured: list[Figure] = []
@@ -512,8 +512,8 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
         del save_path
         captured.extend(figures)
 
-    def generator(z: NDArray[np.single]) -> NDArray[np.single]:
-        return np.ones((len(z), 1), dtype=np.single)
+    def generator(z: EventArray) -> EventArray:
+        return np.ones((len(z), 1), dtype=EVENT_DTYPE)
 
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
     plot_levels(
@@ -879,7 +879,7 @@ class TestBaselineOverlays:
         OmniFold's single vector has to reach every panel, and `from_shared`
         is the only place that is said.
         """
-        weights = np.asarray([0.5, 1.5], dtype=np.single)
+        weights = np.asarray([0.5, 1.5], dtype=EVENT_DTYPE)
         overlay = omnifold_overlay(weights, 4)
 
         assert len(overlay.weights) == 4
@@ -888,8 +888,8 @@ class TestBaselineOverlays:
 
     def test_the_two_baselines_differ_in_linestyle_as_well_as_colour(self) -> None:
         """Panels are printed in greyscale, where colour alone says nothing."""
-        ibu = ibu_overlay([np.ones(2, dtype=np.single)])
-        omnifold = omnifold_overlay(np.ones(2, dtype=np.single), 1)
+        ibu = ibu_overlay([np.ones(2, dtype=EVENT_DTYPE)])
+        omnifold = omnifold_overlay(np.ones(2, dtype=EVENT_DTYPE), 1)
 
         assert ibu.color != omnifold.color
         assert ibu.linestyle != omnifold.linestyle
@@ -906,9 +906,9 @@ class TestBaselineOverlays:
         figure = Figure()
         ax = figure.add_subplot(211)
         ax_r = figure.add_subplot(212)
-        nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=np.single)
-        mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=np.single)
-        ones = np.ones(4, dtype=np.single)
+        nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=EVENT_DTYPE)
+        mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=EVENT_DTYPE)
+        ones = np.ones(4, dtype=EVENT_DTYPE)
 
         _hist_ratio_panel(
             ax,
@@ -942,9 +942,9 @@ class TestBaselineOverlays:
         monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
         rng = np.random.default_rng(0)
         dim = 3
-        nature = rng.normal(size=(64, dim)).astype(np.single)
-        mc = rng.normal(size=(64, dim)).astype(np.single)
-        w = np.ones(64, dtype=np.single)
+        nature = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+        mc = rng.normal(size=(64, dim)).astype(EVENT_DTYPE)
+        w = np.ones(64, dtype=EVENT_DTYPE)
 
         _plot_level(
             nature,
@@ -954,8 +954,8 @@ class TestBaselineOverlays:
             tmp_path / "levels.pdf",
             None,
             [
-                ibu_overlay([np.ones(64, dtype=np.single) for _ in range(dim)]),
-                omnifold_overlay(np.ones(64, dtype=np.single), dim),
+                ibu_overlay([np.ones(64, dtype=EVENT_DTYPE) for _ in range(dim)]),
+                omnifold_overlay(np.ones(64, dtype=EVENT_DTYPE), dim),
             ],
         )
 

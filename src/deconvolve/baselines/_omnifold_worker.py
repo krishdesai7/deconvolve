@@ -41,7 +41,7 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from numpy.typing import NDArray
+    from deconvolve.coretypes import EventArray
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
@@ -88,7 +88,7 @@ def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
     return step1, step2
 
 
-def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
+def run(payload: dict[str, EventArray], out_path: Path) -> None:
     import keras
     from omnifold import MLP, DataLoader, MultiFold
     from omnifold.net import weighted_binary_crossentropy
@@ -100,10 +100,10 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
     ] = weighted_binary_crossentropy
 
     started: float = time.perf_counter()
-    x_data: NDArray[np.single] = payload["x_data"]
-    x_sim: NDArray[np.single] = payload["x_sim"]
-    z_gen: NDArray[np.single] = payload["z_gen"]
-    z_target: NDArray[np.single] = payload["z_target"]
+    x_data: EventArray = payload["x_data"]
+    x_sim: EventArray = payload["x_sim"]
+    z_gen: EventArray = payload["z_gen"]
+    z_target: EventArray = payload["z_target"]
 
     out_dir = Path(str(object=payload["out_dir"]))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -132,8 +132,8 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
     # features to weights, and the only one whose output is an unfolding. Step 1
     # lives at detector level and would not be applicable to `z_target`.
     reweight_started: float = time.perf_counter()
-    weights: NDArray[np.single] = (
-        unfold.reweight(z_target, unfold.model2).astype(np.single).ravel()
+    weights: EventArray = (
+        unfold.reweight(z_target, unfold.model2).astype(z_target.dtype).ravel()
     )
     # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
     # are comparable without the caller rescaling either.

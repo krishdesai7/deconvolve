@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, cast
 
 import keras
 
+from ..coretypes import EVENT_DTYPE
+
 if TYPE_CHECKING:
     from os import PathLike
     from typing import Protocol
@@ -14,7 +16,7 @@ if TYPE_CHECKING:
 
     class _InputFactory(Protocol):
         def __call__(
-            self, *, shape: tuple[int | None, ...], dtype: str
+            self, *, shape: tuple[int | None, ...], dtype: type[EVENT_DTYPE]
         ) -> keras.KerasTensor: ...
 
     class _DenseLayer(Protocol):
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
 
     class _DenseFactory(Protocol):
         def __call__(
-            self, units: int, *, activation: str, dtype: str
+            self, units: int, *, activation: str, dtype: type[EVENT_DTYPE]
         ) -> _DenseLayer: ...
 
     class _ModelFactory(Protocol):
@@ -68,11 +70,11 @@ def build_generator(
     dim: int = 1, hidden_units: int = 64, n_layers: int = 2
 ) -> DeconvolveModel:
     """g(z): nominal-level events -> per-event weights."""
-    inputs: KerasTensor = _keras_input(shape=(dim,), dtype="float32")
+    inputs: KerasTensor = _keras_input(shape=(dim,), dtype=EVENT_DTYPE)
     x: KerasTensor = inputs
     for _ in range(n_layers):
-        x = _keras_dense(hidden_units, activation="relu", dtype="float32")(inputs=x)
-    x = _keras_dense(units=1, activation="softplus", dtype="float32")(inputs=x)
+        x = _keras_dense(hidden_units, activation="relu", dtype=EVENT_DTYPE)(inputs=x)
+    x = _keras_dense(units=1, activation="softplus", dtype=EVENT_DTYPE)(inputs=x)
     return _keras_model(inputs, outputs=x, name="generator")
 
 
@@ -85,10 +87,10 @@ def build_discriminator(
     the Wasserstein objective, whose Lipschitz bound comes from the gradient
     penalty in the loss rather than from anything in the architecture.
     """
-    inputs: KerasTensor = _keras_input(shape=(dim,), dtype="float32")
+    inputs: KerasTensor = _keras_input(shape=(dim,), dtype=EVENT_DTYPE)
     x: KerasTensor = inputs
     for _ in range(n_layers):
-        x = _keras_dense(hidden_units, activation="relu", dtype="float32")(inputs=x)
+        x = _keras_dense(hidden_units, activation="relu", dtype=EVENT_DTYPE)(inputs=x)
     head: str = "linear" if critic else "sigmoid"
-    x = _keras_dense(units=1, activation=head, dtype="float32")(inputs=x)
+    x = _keras_dense(units=1, activation=head, dtype=EVENT_DTYPE)(inputs=x)
     return _keras_model(inputs, outputs=x, name="discriminator")

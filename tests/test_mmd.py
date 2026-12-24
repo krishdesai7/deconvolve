@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import numpy as np
+from deconvolve.coretypes import EVENT_DTYPE
 from deconvolve.training.mmd import (
     MMDCache,
     bandwidths,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
 def _samples(n: int = 1024, d: int = 6, shift: float = 0.0, seed: int = 0) -> Array:
     rng: Generator = np.random.default_rng(seed)
-    return jnp.asarray(rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=jnp.float32)
+    return jnp.asarray(rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=EVENT_DTYPE)
 
 
 def _cache(x: Array, y: Array) -> MMDCache:
@@ -115,7 +116,7 @@ class TestWeightedMMD:
         sig: tuple[float, ...] = bandwidths(x)
         rng: Generator = np.random.default_rng(30)
         w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=jnp.float32
+            rng.uniform(low=0.1, high=3.0, size=512), dtype=EVENT_DTYPE
         )
 
         def _k(a: Array, b: Array) -> Literal[0] | Array:
@@ -141,7 +142,7 @@ class TestWeightedMMD:
         cache: MMDCache = _cache(x, y)
         rng: Generator = np.random.default_rng(seed=15)
         w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=jnp.float32
+            rng.uniform(low=0.1, high=3.0, size=512), dtype=EVENT_DTYPE
         )
         a, _ = weighted_mmd(cache, w)
         b, _ = weighted_mmd(cache, w * 1000.0)
@@ -154,7 +155,7 @@ class TestWeightedMMD:
         np.testing.assert_allclose(float(flat), 256.0, rtol=1e-4)
         w: Array = jnp.asarray(
             a=np.concatenate([np.ones(shape=1), np.full(shape=255, fill_value=1e-6)]),
-            dtype=jnp.float32,
+            dtype=EVENT_DTYPE,
         )
         _, spiked = weighted_mmd(cache, w)
         assert float(spiked) < 2.0
@@ -163,7 +164,7 @@ class TestWeightedMMD:
         """As ESS -> 1 the unbiased estimator is undefined: one effective
         sample cannot estimate E[k(y,y')]. Selection must never pick it."""
         x, y = _samples(256, 6, seed=18), _samples(256, 6, seed=19)
-        w = np.zeros(256, dtype=np.float32)
+        w = np.zeros(256, dtype=EVENT_DTYPE)
         w[0] = 1.0
         mmd, ess = weighted_mmd(_cache(x, y), jnp.asarray(w))
         assert np.isinf(float(mmd))
@@ -178,7 +179,7 @@ class TestWeightedMMD:
         w = rng.uniform(0.1, 3.0, 1024)
         sig = bandwidths(x32)
         a, _ = weighted_mmd(
-            build_cache(x32, y32, sigmas=sig), jnp.asarray(w, jnp.float32)
+            build_cache(x32, y32, sigmas=sig), jnp.asarray(w, EVENT_DTYPE)
         )
         x64 = np.asarray(x32, dtype=np.float64)
         y64 = np.asarray(y32, dtype=np.float64)
@@ -215,7 +216,7 @@ class TestCurve:
         x, y = _samples(512, 6, seed=25), _samples(512, 6, shift=0.3, seed=26)
         cache = _cache(x, y)
         rng = np.random.default_rng(27)
-        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=jnp.float32)
+        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=EVENT_DTYPE)
         mmds, esss = mmd_curve(cache, w)
         assert mmds.shape == (7,)
         assert esss.shape == (7,)

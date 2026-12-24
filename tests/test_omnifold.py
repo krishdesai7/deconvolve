@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import omnifold_host
-from deconvolve.coretypes import ZXY, DatasetSplits, Events
+from deconvolve.coretypes import EVENT_DTYPE, ZXY, DatasetSplits, Events
 from deconvolve.data import ArrayDataset
 from deconvolve.instrumentation import timing
 
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 def _split(z: list[list[float]], x: list[list[float]], y: list[int]) -> ArrayDataset:
     return ArrayDataset(
         ZXY(
-            Events(np.asarray(z, dtype=np.single), np.asarray(x, dtype=np.single)),
+            Events(np.asarray(z, dtype=EVENT_DTYPE), np.asarray(x, dtype=EVENT_DTYPE)),
             np.asarray(y, dtype=np.ubyte),
         ),
         batch_size=8,
@@ -154,11 +154,13 @@ class TestUnfold:
     def test_it_returns_the_workers_weights(
         self, stub_worker: Path, tmp_path: Path
     ) -> None:
-        z_target: EventArray = np.linspace(0.0, 1.0, 32, dtype=np.single).reshape(16, 2)
+        z_target: EventArray = np.linspace(0.0, 1.0, 32, dtype=EVENT_DTYPE).reshape(
+            16, 2
+        )
         weights: EventArray = omnifold_host.unfold(
-            x_data=np.zeros((8, 2), dtype=np.single),
-            x_sim=np.zeros((8, 2), dtype=np.single),
-            z_gen=np.zeros((8, 2), dtype=np.single),
+            x_data=np.zeros((8, 2), dtype=EVENT_DTYPE),
+            x_sim=np.zeros((8, 2), dtype=EVENT_DTYPE),
+            z_gen=np.zeros((8, 2), dtype=EVENT_DTYPE),
             z_target=z_target,
             out_dir=tmp_path / "artifacts",
             worker=stub_worker,
@@ -188,10 +190,10 @@ class TestUnfold:
         # discards before any handler runs -- hence `at_level`, not a bare handler.
         with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=np.single),
-                x_sim=np.zeros((4, 1), dtype=np.single),
-                z_gen=np.zeros((4, 1), dtype=np.single),
-                z_target=np.zeros((4, 1), dtype=np.single),
+                x_data=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                x_sim=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
                 n_iterations=7,
                 n_epochs=11,
@@ -210,10 +212,10 @@ class TestUnfold:
         )
         with pytest.raises(RuntimeError, match="the CUDA thing went wrong"):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=np.single),
-                x_sim=np.zeros((4, 1), dtype=np.single),
-                z_gen=np.zeros((4, 1), dtype=np.single),
-                z_target=np.zeros((4, 1), dtype=np.single),
+                x_data=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                x_sim=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
                 worker=broken,
             )
@@ -229,10 +231,10 @@ class TestUnfold:
         monkeypatch.setattr(subprocess, "run", _no_uv)
         with pytest.raises(RuntimeError, match="uv` was not found on PATH"):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=np.single),
-                x_sim=np.zeros((4, 1), dtype=np.single),
-                z_gen=np.zeros((4, 1), dtype=np.single),
-                z_target=np.zeros((4, 1), dtype=np.single),
+                x_data=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                x_sim=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
             )
 
@@ -284,7 +286,7 @@ class TestEvaluateSingle:
         def _stub_unfold(**kwargs: object) -> EventArray:
             target = kwargs["z_target"]
             assert isinstance(target, np.ndarray)
-            return np.ones(len(target), dtype=np.single)
+            return np.ones(len(target), dtype=EVENT_DTYPE)
 
         monkeypatch.setattr(omnifold_host, "unfold", _stub_unfold)
         metrics = omnifold_host.evaluate_single(run_dir)
@@ -368,10 +370,10 @@ class TestWorkerTimings:
         try:
             with timing.phase("omnifold"):
                 _ = omnifold_host.unfold(
-                    x_data=np.zeros((4, 1), dtype=np.single),
-                    x_sim=np.zeros((4, 1), dtype=np.single),
-                    z_gen=np.zeros((4, 1), dtype=np.single),
-                    z_target=np.zeros((4, 1), dtype=np.single),
+                    x_data=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    x_sim=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
                     worker=worker,
                 )
@@ -420,10 +422,10 @@ class TestWorkerTimings:
         try:
             with timing.phase("omnifold"):
                 _ = omnifold_host.unfold(
-                    x_data=np.zeros((4, 1), dtype=np.single),
-                    x_sim=np.zeros((4, 1), dtype=np.single),
-                    z_gen=np.zeros((4, 1), dtype=np.single),
-                    z_target=np.zeros((4, 1), dtype=np.single),
+                    x_data=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    x_sim=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
+                    z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
                     worker=stub_worker,
                 )

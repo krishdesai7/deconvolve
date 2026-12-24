@@ -39,7 +39,7 @@ _N_LAYERS: int = 2
 _IBU_ITERATIONS: int = 10
 
 
-def response(s: np.single, *zs: EventArray) -> tuple[EventArray, ...]:
+def response(s: EVENT_DTYPE, *zs: EventArray) -> tuple[EventArray, ...]:
     """Deterministic non-linear detector response r(s, z) = z + s * z**3."""
     # NumPy-stub loses specific float precision. There is no type promotion at runtime
     return tuple(z + s * z**3.0 for z in zs)
@@ -78,8 +78,8 @@ def unfolded_wasserstein(
 
 def _sweep_point(
     s_index: int, n_points: int, n_samples: int, seed: int
-) -> tuple[np.single, Populations]:
-    s: np.single = np.linspace(start=0.0, stop=20.0, num=n_points, dtype=EVENT_DTYPE)[
+) -> tuple[EVENT_DTYPE, Populations]:
+    s: EVENT_DTYPE = np.linspace(start=0.0, stop=20.0, num=n_points, dtype=EVENT_DTYPE)[
         s_index
     ]
     z_truth, z_gen = make_particles(n_samples, seed=seed)

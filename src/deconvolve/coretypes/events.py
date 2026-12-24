@@ -62,7 +62,7 @@ class Events:
             )
 
     @property
-    def dtype(self) -> np.dtype[np.single]:
+    def dtype(self) -> np.dtype[EVENT_DTYPE]:
         return self.z.dtype
 
     def __len__(self) -> int:
@@ -262,7 +262,7 @@ class ZXY:
         return self.events.x
 
     @property
-    def dtype(self) -> np.dtype[np.single]:
+    def dtype(self) -> np.dtype[EVENT_DTYPE]:
         return self.events.dtype
 
     @classmethod

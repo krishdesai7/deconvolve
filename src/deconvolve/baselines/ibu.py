@@ -23,6 +23,7 @@ import numpy as np
 
 from ..coretypes import (
     DEFAULT_PURITY_THRESHOLD,
+    EVENT_DTYPE,
     JOINT_METRICS_KEY,
     IBUResult,
     VariableOutcome,
@@ -158,7 +159,7 @@ def _normalize_weights(weights: EventArray) -> EventArray:
     if np.any(a=weights < 0):
         raise ValueError("weights must be nonnegative")
 
-    mean: np.single = np.mean(a=weights)
+    mean: EVENT_DTYPE = np.mean(a=weights)
     if not np.isfinite(mean) or mean <= 0:
         raise ValueError("weights mean must be finite and strictly positive")
 
@@ -176,11 +177,11 @@ def _next_pure_edge(
     gen_sorted: EventArray,
     upper_sorted: EventArray,
     lower_by_upper: EventArray,
-    lo: np.single,
-    gen_max: np.single,
+    lo: EVENT_DTYPE,
+    gen_max: EVENT_DTYPE,
     purity_threshold: float,
     n_candidates: int = 100,
-) -> np.single | None:
+) -> EVENT_DTYPE | None:
     """Find the first candidate edge whose bin exceeds the purity threshold.
 
     Returns:
@@ -233,7 +234,7 @@ def _next_pure_edge(
     if qualifying.size == 0:
         return None
 
-    return np.single(candidates[qualifying[0]])
+    return EVENT_DTYPE(candidates[qualifying[0]])
 
 
 def _purity_bins(
@@ -266,9 +267,9 @@ def _purity_bins(
     edges[0] = gen.min()
     n_edges = 1
 
-    gen_max: Final[np.single] = gen.max()
+    gen_max: Final[EVENT_DTYPE] = gen.max()
     while n_edges <= max_bins and edges[n_edges - 1] < gen_max:
-        edge: np.single | None = _next_pure_edge(
+        edge: EVENT_DTYPE | None = _next_pure_edge(
             gen_sorted=gen_sorted,
             upper_sorted=upper_sorted,
             lower_by_upper=lower_by_upper,
@@ -376,7 +377,7 @@ def unfold_variable(
         `weights_for(gen)` gives per-event weights for whichever sample is
         being scored.
     """
-    dtype: np.dtype[np.single] = mc_gen.dtype
+    dtype: np.dtype[EVENT_DTYPE] = mc_gen.dtype
     bins: EventArray = _purity_bins(mc_gen, mc_sim, purity_threshold)
     n_bins: int = bins.size - 1
     if n_bins < 2:
@@ -425,7 +426,7 @@ def unfold_variable(
     )
 
 
-def joint_weights(weights: NDArray[np.single]) -> NDArray[np.single]:
+def joint_weights(weights: EventArray) -> EventArray:
     """One weight per event from IBU's `(dim, n)` per-variable weights.
 
     IBU unfolds each variable on its own, so it never produces a joint
@@ -440,7 +441,7 @@ def joint_weights(weights: NDArray[np.single]) -> NDArray[np.single]:
     back.
     """
     product: NDArray[np.double] = np.prod(a=weights, axis=0, dtype=np.double)
-    return _normalize_weights((product / product.mean()).astype(np.single))
+    return _normalize_weights((product / product.mean()).astype(EVENT_DTYPE))
 
 
 def _run_and_evaluate(
@@ -459,10 +460,8 @@ def _run_and_evaluate(
     detail: str = f"{config.dataset.value} (n={config.n_samples}, dim={config.dim})"
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
-    test_truth: NDArray[np.single] = test.require_truth()
-    weights: NDArray[np.single] = np.empty(
-        shape=(config.dim, len(test.mc)), dtype=np.single
-    )
+    test_truth: EventArray = test.require_truth()
+    weights: EventArray = np.empty(shape=(config.dim, len(test.mc)), dtype=EVENT_DTYPE)
     detector: dict[str, MetricRecord] = {}
     particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []

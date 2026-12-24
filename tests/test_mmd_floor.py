@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from deconvolve.coretypes import EVENT_DTYPE
 
 from benchmarks.mmd_floor import FloorEstimate, null_floor
 
 
 def _one_population(n: int, dim: int = 3, seed: int = 0) -> np.ndarray:
-    return np.random.default_rng(seed).normal(size=(n, dim)).astype(np.single)
+    return np.random.default_rng(seed).normal(size=(n, dim)).astype(EVENT_DTYPE)
 
 
 class TestNullFloor:

@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import deconvolve  # ruff: ignore[unused-import]  -- pins the backend and the dtype
 import jax.numpy as jnp
 import numpy as np
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
+from deconvolve.coretypes import EVENT_DTYPE, SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import MMD_SUBSAMPLE
@@ -55,7 +55,7 @@ from rich.table import Table
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from numpy.typing import NDArray
+    from deconvolve.coretypes import EventArray
 
 logger: logging.Logger = logging.getLogger("deconvolve.mmd_floor")
 
@@ -106,9 +106,7 @@ class FloorEstimate(NamedTuple):
         return float(self.sd / np.sqrt(2.0 * (len(self.values) - 1)))
 
 
-def null_floor(
-    x: NDArray[np.single], /, *, m: int, repeats: int, seed: int
-) -> FloorEstimate:
+def null_floor(x: EventArray, /, *, m: int, repeats: int, seed: int) -> FloorEstimate:
     """Estimate MMD^2 between two disjoint halves of one population.
 
     Both halves are the same distribution by construction, so the true value is
@@ -138,7 +136,7 @@ def null_floor(
         # Bandwidths from the reference side, as `train` takes them from the
         # data side of the comparison it is about to make.
         cache = build_cache(left, right, sigmas=bandwidths(left))
-        mmd2, _ess = weighted_mmd(cache, jnp.ones(m, dtype=jnp.float32))
+        mmd2, _ess = weighted_mmd(cache, jnp.ones(m, dtype=EVENT_DTYPE))
         values.append(float(mmd2))
     return FloorEstimate(values=tuple(values))
 

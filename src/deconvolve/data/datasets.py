@@ -47,7 +47,7 @@ _ONE_SOURCE_ONLY: Final[LiteralString] = (
 _RNG_VERSION: Final[LiteralString] = "jax-v2"
 
 
-def _savez_atomic(path: Path, /, **arrays: NDArray[np.single | np.ubyte]) -> None:
+def _savez_atomic(path: Path, /, **arrays: NDArray[EVENT_DTYPE | np.ubyte]) -> None:
     """Write an `.npz` that a concurrent reader either misses or sees whole.
 
     `np.savez` streams into the destination it is handed, so a reader that
@@ -162,7 +162,7 @@ class ArrayDataset:
         return len(self.data)
 
     @property
-    def dtype(self) -> np.dtype[np.single]:
+    def dtype(self) -> np.dtype[EVENT_DTYPE]:
         return self.data.dtype
 
     def __len__(self) -> int:
@@ -193,7 +193,7 @@ class DeconvolveDataset:
         self.batch_size: int = batch_size
         self.seed: int = seed
         self.cache_dir: Path = cache_dir
-        self.dtype: np.dtype[np.single] = np.dtype(EVENT_DTYPE)
+        self.dtype: np.dtype[EVENT_DTYPE] = np.dtype(EVENT_DTYPE)
 
         if test_fraction < 0 or test_fraction > 1:
             raise ValueError("test_fraction must be between 0 and 1")

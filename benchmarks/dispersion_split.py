@@ -37,6 +37,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from deconvolve.coretypes import EVENT_DTYPE
+
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
 import keras
@@ -107,7 +109,7 @@ class Standardizer:
         self.sd = ref.std(axis=0) + 1e-8
 
     def __call__(self, a: np.ndarray) -> np.ndarray:
-        return ((a - self.mu) / self.sd).astype(np.float32)
+        return ((a - self.mu) / self.sd).astype(EVENT_DTYPE)
 
 
 def _ratio(
@@ -118,7 +120,7 @@ def _ratio(
     std = Standardizer(den_train)
     x = np.concatenate([std(num_train), std(den_train)])
     y = np.concatenate([np.ones(len(num_train)), np.zeros(len(den_train))]).astype(
-        np.float32
+        EVENT_DTYPE
     )
     # Balance the classes so the odds are the density ratio up to a constant.
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
@@ -127,7 +129,7 @@ def _ratio(
     _ = model.fit(
         x,
         y,
-        sample_weight=sw.astype(np.float32),
+        sample_weight=sw.astype(EVENT_DTYPE),
         batch_size=args.batch_size,
         epochs=args.epochs,
         validation_split=0.2,
@@ -162,7 +164,7 @@ def _split(
     h_model = _fit(
         _mlp(x_train.shape[1], "softplus", args.width, args.depth),
         std(x_train),
-        w_train.astype(np.float32),
+        w_train.astype(EVENT_DTYPE),
         "mse",
         args,
     )

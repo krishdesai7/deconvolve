@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from deconvolve.coretypes import (
     COMPILE_CACHE_DIR,
+    EVENT_DTYPE,
     LOG2,
     TRUTH_SENTINEL,
     ZXY,
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
         DatasetSplits,
         DeconvolveModel,
         EvalStep,
+        EventArray,
         StatelessOptimizer,
         TrainStep,
         Variables,
@@ -78,32 +80,32 @@ def test_backend_is_jax_pinned_to_single_precision() -> None:
     import jax.numpy as jnp
 
     assert backend() == "jax"
-    assert jnp.zeros(shape=1).dtype == np.float32
+    assert jnp.zeros(shape=1).dtype == EVENT_DTYPE
     with pytest.warns(expected_warning=UserWarning, match="float64"):
-        assert jnp.zeros(shape=1, dtype="float64").dtype == np.float32
+        assert jnp.zeros(shape=1, dtype="float64").dtype == EVENT_DTYPE
 
 
 class TestNormalizeWeights:
     def test_data_events_are_pinned_to_one(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=0)
-        raw: NDArray[np.single] = rng.uniform(low=0.1, high=3.0, size=64).astype(
-            dtype=np.single
+        raw: EventArray = rng.uniform(low=0.1, high=3.0, size=64).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=64) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = np.asarray(
-            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+        y: EventArray = (rng.random(size=64) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(
+            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
         )
         np.testing.assert_allclose(actual=w[y == 1], desired=1.0)
 
     def test_mc_weights_preserve_event_count(self) -> None:
         """Reweighted MC must keep the same total as unweighted MC."""
         rng: np.random.Generator = np.random.default_rng(seed=1)
-        raw: NDArray[np.single] = rng.uniform(low=0.1, high=3.0, size=256).astype(
-            dtype=np.single
+        raw: EventArray = rng.uniform(low=0.1, high=3.0, size=256).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=256) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = np.asarray(
-            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+        y: EventArray = (rng.random(size=256) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(
+            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
         )
         np.testing.assert_allclose(
             actual=w[y == 0].sum(),
@@ -113,14 +115,14 @@ class TestNormalizeWeights:
 
     def test_mc_weights_stay_proportional_to_raw_output(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=2)
-        raw: NDArray[np.single] = rng.uniform(low=0.1, high=3.0, size=128).astype(
-            dtype=np.single
+        raw: EventArray = rng.uniform(low=0.1, high=3.0, size=128).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=128) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = np.asarray(
-            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+        y: EventArray = (rng.random(size=128) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(
+            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
         )
-        ratio: NDArray[np.single] = w[y == 0] / raw[y == 0]
+        ratio: EventArray = w[y == 0] / raw[y == 0]
         np.testing.assert_allclose(actual=ratio, desired=ratio[0], rtol=1e-6)
 
     def test_generator_output_on_data_rows_cannot_change_the_result(self) -> None:
@@ -130,19 +132,19 @@ class TestNormalizeWeights:
         weights, z_true would be reachable from the loss.
         """
         rng: np.random.Generator = np.random.default_rng(seed=3)
-        raw: NDArray[np.single] = rng.uniform(low=0.1, high=3.0, size=128).astype(
-            dtype=np.single
+        raw: EventArray = rng.uniform(low=0.1, high=3.0, size=128).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=128) < 0.5).astype(dtype=np.single)
-        poisoned: NDArray[np.single] = raw.copy()
+        y: EventArray = (rng.random(size=128) < 0.5).astype(dtype=EVENT_DTYPE)
+        poisoned: EventArray = raw.copy()
         poisoned[y == 1] = -999.0
         np.testing.assert_allclose(
             actual=np.asarray(
-                a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+                a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
             ),
             desired=np.asarray(
                 a=normalize_weights(
-                    poisoned, y, np.ones(shape=poisoned.size, dtype=np.single)
+                    poisoned, y, np.ones(shape=poisoned.size, dtype=EVENT_DTYPE)
                 )
             ),
         )
@@ -159,18 +161,18 @@ def test_a_missing_particle_level_cannot_poison_the_batch() -> None:
     instead reach every weight in the batch through the normalizing sum.
     """
     rng: np.random.Generator = np.random.default_rng(seed=6)
-    mc_z: NDArray[np.single] = rng.normal(size=(6, 1)).astype(dtype=np.single)
-    y: NDArray[np.single] = np.array(object=[1.0] * 4 + [0.0] * 6, dtype=np.single)
+    mc_z: EventArray = rng.normal(size=(6, 1)).astype(dtype=EVENT_DTYPE)
+    y: EventArray = np.array(object=[1.0] * 4 + [0.0] * 6, dtype=EVENT_DTYPE)
     g: DeconvolveModel = build_generator(dim=1)
 
-    def weights(nature_fill: float) -> NDArray[np.single]:
-        z: NDArray[np.single] = np.concatenate(
-            [np.full(shape=(4, 1), fill_value=nature_fill, dtype=np.single), mc_z],
+    def weights(nature_fill: float) -> EventArray:
+        z: EventArray = np.concatenate(
+            [np.full(shape=(4, 1), fill_value=nature_fill, dtype=EVENT_DTYPE), mc_z],
             axis=0,
         )
-        raw: NDArray[np.single] = np.squeeze(a=np.asarray(a=g(z)), axis=-1)
+        raw: EventArray = np.squeeze(a=np.asarray(a=g(z)), axis=-1)
         return np.asarray(
-            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+            a=normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
         )
 
     np.testing.assert_allclose(
@@ -192,12 +194,12 @@ class TestWeightedBCE:
         pipeline at float32, but the reduction is still the thing being pinned.
         """
         rng: np.random.Generator = np.random.default_rng(seed=4)
-        d_out: NDArray[np.single] = rng.uniform(low=0.01, high=0.99, size=512).astype(
-            dtype=np.single
+        d_out: EventArray = rng.uniform(low=0.01, high=0.99, size=512).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=512) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = rng.uniform(low=0.5, high=1.5, size=512).astype(
-            dtype=np.single
+        y: EventArray = (rng.random(size=512) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = rng.uniform(low=0.5, high=1.5, size=512).astype(
+            dtype=EVENT_DTYPE
         )
 
         wide: tuple[NDArray[np.double], NDArray[np.double], NDArray[np.double]] = (
@@ -210,24 +212,22 @@ class TestWeightedBCE:
             + wide[2] * (1 - wide[1]) * np.log(1 - wide[0] + EPS)
         )
         got = float(
-            weighted_bce(d_out, y, w, np.ones(shape=d_out.size, dtype=np.single))
+            weighted_bce(d_out, y, w, np.ones(shape=d_out.size, dtype=EVENT_DTYPE))
         )
         np.testing.assert_allclose(actual=got, desired=expected, rtol=1e-6)
 
     def test_perfect_classifier_scores_near_zero(self) -> None:
-        y: NDArray[np.single] = np.array(object=[1.0, 1.0, 0.0, 0.0], dtype=np.single)
-        d_out: NDArray[np.single] = np.array(
-            object=[1.0, 1.0, 0.0, 0.0], dtype=np.single
-        )
-        w: NDArray[np.single] = np.ones(shape=4, dtype=np.single)
-        mask: NDArray[np.single] = np.ones(shape=d_out.size, dtype=np.single)
+        y: EventArray = np.array(object=[1.0, 1.0, 0.0, 0.0], dtype=EVENT_DTYPE)
+        d_out: EventArray = np.array(object=[1.0, 1.0, 0.0, 0.0], dtype=EVENT_DTYPE)
+        w: EventArray = np.ones(shape=4, dtype=EVENT_DTYPE)
+        mask: EventArray = np.ones(shape=d_out.size, dtype=EVENT_DTYPE)
         assert float(weighted_bce(d_out, y, w, mask)) < 1e-6
 
     def test_uninformative_classifier_scores_log2(self) -> None:
-        y: NDArray[np.single] = np.array(object=[1.0, 1.0, 0.0, 0.0], dtype=np.single)
-        d_out: NDArray[np.single] = np.full(shape=4, fill_value=0.5, dtype=np.single)
-        w: NDArray[np.single] = np.ones(shape=4, dtype=np.single)
-        mask: NDArray[np.single] = np.ones(shape=d_out.size, dtype=np.single)
+        y: EventArray = np.array(object=[1.0, 1.0, 0.0, 0.0], dtype=EVENT_DTYPE)
+        d_out: EventArray = np.full(shape=4, fill_value=0.5, dtype=EVENT_DTYPE)
+        w: EventArray = np.ones(shape=4, dtype=EVENT_DTYPE)
+        mask: EventArray = np.ones(shape=d_out.size, dtype=EVENT_DTYPE)
         np.testing.assert_allclose(
             actual=float(weighted_bce(d_out, y, w, mask)),
             desired=np.log(2),
@@ -242,20 +242,18 @@ class TestWeightedBCE:
         not.
         """
         rng: np.random.Generator = np.random.default_rng(seed=9)
-        d_out: NDArray[np.single] = rng.uniform(low=0.01, high=0.99, size=8).astype(
-            dtype=np.single
+        d_out: EventArray = rng.uniform(low=0.01, high=0.99, size=8).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=8) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = rng.uniform(low=0.5, high=1.5, size=8).astype(
-            dtype=np.single
-        )
-        mask: NDArray[np.single] = np.ones(shape=8, dtype=np.single)
+        y: EventArray = (rng.random(size=8) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = rng.uniform(low=0.5, high=1.5, size=8).astype(dtype=EVENT_DTYPE)
+        mask: EventArray = np.ones(shape=8, dtype=EVENT_DTYPE)
         mask[-2:] = 0.0
         np.testing.assert_allclose(
             actual=float(weighted_bce(d_out, y, w, mask)),
             desired=float(
                 weighted_bce(
-                    d_out[:-2], y[:-2], w[:-2], np.ones(shape=6, dtype=np.single)
+                    d_out[:-2], y[:-2], w[:-2], np.ones(shape=6, dtype=EVENT_DTYPE)
                 )
             ),
             rtol=1e-6,
@@ -264,14 +262,14 @@ class TestWeightedBCE:
     def test_sums_divide_to_the_mean(self) -> None:
         """`bce_sums` is the reduction split in two, so a scan can accumulate."""
         rng: np.random.Generator = np.random.default_rng(seed=10)
-        d_out: NDArray[np.single] = rng.uniform(low=0.01, high=0.99, size=16).astype(
-            dtype=np.single
+        d_out: EventArray = rng.uniform(low=0.01, high=0.99, size=16).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=16) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = rng.uniform(low=0.5, high=1.5, size=16).astype(
-            dtype=np.single
+        y: EventArray = (rng.random(size=16) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = rng.uniform(low=0.5, high=1.5, size=16).astype(
+            dtype=EVENT_DTYPE
         )
-        mask: NDArray[np.single] = np.ones(shape=16, dtype=np.single)
+        mask: EventArray = np.ones(shape=16, dtype=EVENT_DTYPE)
         total, count = bce_sums(d_out, y, w, mask)
         assert int(count) == 16
         np.testing.assert_allclose(
@@ -284,15 +282,15 @@ class TestWeightedBCE:
         """Accumulating (total, count) across batches gives the true mean --
         not the mean of per-batch means the old host loop computed."""
         rng: np.random.Generator = np.random.default_rng(seed=12)
-        d_out: NDArray[np.single] = rng.uniform(low=0.01, high=0.99, size=10).astype(
-            dtype=np.single
+        d_out: EventArray = rng.uniform(low=0.01, high=0.99, size=10).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=10) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = rng.uniform(low=0.5, high=1.5, size=10).astype(
-            dtype=np.single
+        y: EventArray = (rng.random(size=10) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = rng.uniform(low=0.5, high=1.5, size=10).astype(
+            dtype=EVENT_DTYPE
         )
         halves: list[tuple[Array, Array]] = [
-            bce_sums(d_out[s], y[s], w[s], np.ones(shape=len(y[s]), dtype=np.single))
+            bce_sums(d_out[s], y[s], w[s], np.ones(shape=len(y[s]), dtype=EVENT_DTYPE))
             for s in (slice(0, 6), slice(6, 10))
         ]
         combined: float = sum(float(t) for t, _ in halves) / sum(
@@ -301,27 +299,27 @@ class TestWeightedBCE:
         np.testing.assert_allclose(
             actual=combined,
             desired=float(
-                weighted_bce(d_out, y, w, np.ones(shape=10, dtype=np.single))
+                weighted_bce(d_out, y, w, np.ones(shape=10, dtype=EVENT_DTYPE))
             ),
             rtol=1e-6,
         )
 
     def test_zero_weight_events_are_ignored(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=5)
-        d_out: NDArray[np.single] = rng.uniform(low=0.01, high=0.99, size=8).astype(
-            dtype=np.single
+        d_out: EventArray = rng.uniform(low=0.01, high=0.99, size=8).astype(
+            dtype=EVENT_DTYPE
         )
-        y: NDArray[np.single] = (rng.random(size=8) < 0.5).astype(dtype=np.single)
-        w: NDArray[np.single] = np.ones(shape=8, dtype=np.single)
-        w_masked: NDArray[np.single] = w.copy()
+        y: EventArray = (rng.random(size=8) < 0.5).astype(dtype=EVENT_DTYPE)
+        w: EventArray = np.ones(shape=8, dtype=EVENT_DTYPE)
+        w_masked: EventArray = w.copy()
         w_masked[-2:] = 0.0
         full: float = float(
-            weighted_bce(d_out, y, w_masked, np.ones(shape=8, dtype=np.single))
+            weighted_bce(d_out, y, w_masked, np.ones(shape=8, dtype=EVENT_DTYPE))
         )
         trimmed: float = (
             float(
                 weighted_bce(
-                    d_out[:-2], y[:-2], w[:-2], np.ones(shape=6, dtype=np.single)
+                    d_out[:-2], y[:-2], w[:-2], np.ones(shape=6, dtype=EVENT_DTYPE)
                 )
             )
             * 6
@@ -372,8 +370,8 @@ class TestTrainSteps:
         batch: tuple[Array, ...] = tuple(
             jnp.asarray(a)
             for a in (
-                rng.normal(size=(n, dim)).astype(dtype=np.single),
-                rng.normal(size=(n, dim)).astype(dtype=np.single),
+                rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE),
+                rng.normal(size=(n, dim)).astype(dtype=EVENT_DTYPE),
                 (rng.random(size=n) < 0.5).astype(dtype=np.double),
                 # On the training path the mask is always all ones.
                 np.ones(shape=n),
@@ -438,13 +436,13 @@ class TestCriticLoss:
     """The Wasserstein objective's loss math, on hand-checkable batches."""
 
     @staticmethod
-    def _batch() -> tuple[NDArray[np.single], ...]:
+    def _batch() -> tuple[EventArray, ...]:
         """Two data rows, two MC rows, all real."""
-        y = np.array([1, 1, 0, 0], dtype=np.single)
-        f = np.array([2.0, 4.0, 1.0, 3.0], dtype=np.single)
+        y = np.array([1, 1, 0, 0], dtype=EVENT_DTYPE)
+        f = np.array([2.0, 4.0, 1.0, 3.0], dtype=EVENT_DTYPE)
         # Normalized as `normalize_weights` leaves them: data 1, MC summing to 2.
-        w = np.array([1.0, 1.0, 1.5, 0.5], dtype=np.single)
-        return f, y, w, np.ones(shape=4, dtype=np.single)
+        w = np.array([1.0, 1.0, 1.5, 0.5], dtype=EVENT_DTYPE)
+        return f, y, w, np.ones(shape=4, dtype=EVENT_DTYPE)
 
     def test_gap_is_data_mean_minus_weighted_mc_mean(self) -> None:
         f, y, w, mask = self._batch()
@@ -460,7 +458,7 @@ class TestCriticLoss:
         """The dual is defined up to a constant, and so is the gap built on it."""
         f, y, w, mask = self._batch()
         np.testing.assert_allclose(
-            actual=float(critic_gap(f + np.single(7.0), y, w, mask)),
+            actual=float(critic_gap(f + EVENT_DTYPE(7.0), y, w, mask)),
             desired=float(critic_gap(f, y, w, mask)),
             rtol=1e-6,
         )
@@ -482,7 +480,7 @@ class TestCriticLoss:
         # A steep MC score with a large weight, which would swamp the gap if
         # the mask let it in.
         f_p, y_p, w_p, mask_p = (
-            np.append(a, v).astype(np.single)
+            np.append(a, v).astype(EVENT_DTYPE)
             for a, v in zip((f, y, w, mask), (9e3, 0, 5, 0), strict=True)
         )
         np.testing.assert_allclose(
@@ -500,7 +498,7 @@ class TestCriticLoss:
         unit = jnp.asarray([[0.6, 0.8], [1.0, 0.0]])
         flat = jnp.zeros(shape=(2, 2))
         double = jnp.asarray([[1.2, 1.6], [2.0, 0.0]])
-        ones = np.ones(shape=2, dtype=np.single)
+        ones = np.ones(shape=2, dtype=EVENT_DTYPE)
         assert float(gradient_penalty(unit, ones)) < 1e-6
         assert float(gradient_penalty(flat, ones)) < 1e-6
         np.testing.assert_allclose(
@@ -508,7 +506,9 @@ class TestCriticLoss:
         )
         # A masked row does not count, however steep.
         steep = jnp.asarray([[0.6, 0.8], [30.0, 40.0]])
-        assert float(gradient_penalty(steep, np.array([1, 0], dtype=np.single))) < 1e-6
+        assert (
+            float(gradient_penalty(steep, np.array([1, 0], dtype=EVENT_DTYPE))) < 1e-6
+        )
 
 
 class TestWassersteinSteps:
@@ -575,18 +575,18 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     """A few epochs on a tiny problem: shapes, history, and a saveable model."""
     n = 512
     rng: np.random.Generator = np.random.default_rng(seed=7)
-    z_true: NDArray[np.single] = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(
-        dtype=np.single
+    z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(
+        dtype=EVENT_DTYPE
     )
-    z_gen: NDArray[np.single] = rng.normal(loc=0.5, scale=1.0, size=(n, 1)).astype(
-        dtype=np.single
+    z_gen: EventArray = rng.normal(loc=0.5, scale=1.0, size=(n, 1)).astype(
+        dtype=EVENT_DTYPE
     )
-    z: NDArray[np.single] = np.concatenate([z_true, z_gen]) + rng.normal(
+    z: EventArray = np.concatenate([z_true, z_gen]) + rng.normal(
         loc=0.0, scale=0.5, size=(2 * n, 1)
-    ).astype(dtype=np.single)
-    x: NDArray[np.single] = np.concatenate([z_true, z_gen]) + rng.normal(
+    ).astype(dtype=EVENT_DTYPE)
+    x: EventArray = np.concatenate([z_true, z_gen]) + rng.normal(
         loc=0.0, scale=0.5, size=(2 * n, 1)
-    ).astype(dtype=np.single)
+    ).astype(dtype=EVENT_DTYPE)
     y: NDArray[np.ubyte] = np.concatenate(
         [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
     )
@@ -614,13 +614,13 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     assert set(history) == {"train_d", "train_g", "val_d", "val_mmd", "val_ess"}
     # History values are only SupportsFloat, as the rest of the pipeline reads
     # them: `plot_losses` and `_save_run` both name a dtype to convert them.
-    curves: dict[str, NDArray[np.single]] = {
-        k: np.array(object=v, dtype=np.single) for k, v in history.items()
+    curves: dict[str, EventArray] = {
+        k: np.array(object=v, dtype=EVENT_DTYPE) for k, v in history.items()
     }
     assert all(len(v) == 3 for v in curves.values())
     assert all(np.isfinite(v).all() for v in curves.values())
 
-    w: NDArray[np.single] = np.asarray(a=g(z_gen))
+    w: EventArray = np.asarray(a=g(z_gen))
     assert w.shape == (n, 1)
     assert np.all(a=w > 0), "softplus output must stay positive"
 
@@ -639,10 +639,10 @@ class TestParameterHistory:
     @staticmethod
     def _splits(n: int = 512) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=31)
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = z + rng.normal(
-            loc=0, scale=0.4, size=(2 * n, 1)
-        ).astype(dtype=np.single)
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
+        )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         )
@@ -712,9 +712,9 @@ class TestParameterHistory:
         """`scan` has a fixed trip count: no early stop, so no patience."""
         rng: np.random.Generator = np.random.default_rng(seed=32)
         n: int = 512
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(
-            dtype=np.single
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = rng.normal(size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
         )  # x carries nothing
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
@@ -733,10 +733,10 @@ class TestMMDSelection:
     @staticmethod
     def _splits(n: int = 768) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=41)
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = z + rng.normal(
-            loc=0, scale=0.4, size=(2 * n, 1)
-        ).astype(dtype=np.single)
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
+        )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         )
@@ -804,15 +804,15 @@ def test_training_never_reads_the_truth_rows_of_z() -> None:
     """
     n = 512
     rng: np.random.Generator = np.random.default_rng(seed=42)
-    z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-    x: NDArray[np.single] = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
-        dtype=np.single
+    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+    x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
+        dtype=EVENT_DTYPE
     )
     y: NDArray[np.ubyte] = np.concatenate(
         [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
     )
 
-    poisoned: NDArray[np.single] = z.copy()
+    poisoned: EventArray = z.copy()
     poisoned[y == 1] = -999.0
 
     clean_r: TrainResult = train(
@@ -849,10 +849,10 @@ class TestSeeding:
     @staticmethod
     def _splits(n: int = 384) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=11)
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = z + rng.normal(
-            loc=0, scale=0.3, size=(2 * n, 1)
-        ).astype(dtype=np.single)
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = z + rng.normal(loc=0, scale=0.3, size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
+        )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         )
@@ -880,8 +880,8 @@ class TestSeeding:
             actual=np.asarray(a=a.g(probe)), desired=np.asarray(a=b.g(probe))
         )
         np.testing.assert_allclose(
-            actual=np.array(object=a.history["train_d"], dtype=np.single),
-            desired=np.array(object=b.history["train_d"], dtype=np.single),
+            actual=np.array(object=a.history["train_d"], dtype=EVENT_DTYPE),
+            desired=np.array(object=b.history["train_d"], dtype=EVENT_DTYPE),
             rtol=0,
         )
 
@@ -954,10 +954,10 @@ class TestFusion:
     @staticmethod
     def _splits(n: int = 512) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=21)
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 1)).astype(dtype=np.single)
-        x: NDArray[np.single] = z + rng.normal(
-            loc=0, scale=0.3, size=(2 * n, 1)
-        ).astype(dtype=np.single)
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = z + rng.normal(loc=0, scale=0.3, size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
+        )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         )
@@ -1114,10 +1114,8 @@ class TestTrainingNeverSeesTheTestSplit:
     @staticmethod
     def _splits(n: int = 600) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=0)
-        z: NDArray[np.single] = rng.normal(size=(2 * n, 2)).astype(dtype=np.single)
-        x: NDArray[np.single] = (z + 0.3 * rng.normal(size=z.shape)).astype(
-            dtype=np.single
-        )
+        z: EventArray = rng.normal(size=(2 * n, 2)).astype(dtype=EVENT_DTYPE)
+        x: EventArray = (z + 0.3 * rng.normal(size=z.shape)).astype(dtype=EVENT_DTYPE)
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         ).astype(dtype=np.ubyte)
@@ -1139,7 +1137,7 @@ class TestTrainingNeverSeesTheTestSplit:
         return splits
 
     @staticmethod
-    def _variables(result: TrainResult) -> list[NDArray[np.single]]:
+    def _variables(result: TrainResult) -> list[EventArray]:
         """Every array `train` writes back, generator and discriminator alike.
 
         `trainable_variables` rather than `get_weights()`: it is what the
@@ -1220,38 +1218,36 @@ class TestWeightDispersion:
     """
 
     def test_uniform_weights_have_no_dispersion(self) -> None:
-        y: NDArray[np.single] = np.zeros(shape=4, dtype=np.single)
-        w: NDArray[np.single] = np.ones(shape=4, dtype=np.single)
+        y: EventArray = np.zeros(shape=4, dtype=EVENT_DTYPE)
+        w: EventArray = np.ones(shape=4, dtype=EVENT_DTYPE)
 
         assert float(
-            weight_dispersion(w, y, np.ones(shape=4, dtype=np.single))
+            weight_dispersion(w, y, np.ones(shape=4, dtype=EVENT_DTYPE))
         ) == pytest.approx(expected=0.0)
 
     def test_matches_the_variance_of_the_mc_weights(self) -> None:
-        y: NDArray[np.single] = np.zeros(shape=4, dtype=np.single)
-        w: NDArray[np.single] = np.asarray(a=[0.5, 1.5, 0.5, 1.5], dtype=np.single)
+        y: EventArray = np.zeros(shape=4, dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(a=[0.5, 1.5, 0.5, 1.5], dtype=EVENT_DTYPE)
 
         assert float(
-            weight_dispersion(w, y, np.ones(shape=4, dtype=np.single))
+            weight_dispersion(w, y, np.ones(shape=4, dtype=EVENT_DTYPE))
         ) == pytest.approx(expected=0.25)
 
     def test_ignores_the_nature_rows(self) -> None:
         """Nature's weights are fixed at 1 and must not dilute the measure."""
-        y: NDArray[np.single] = np.asarray(a=[1.0, 1.0, 0.0, 0.0], dtype=np.single)
-        w: NDArray[np.single] = np.asarray(a=[1.0, 1.0, 0.5, 1.5], dtype=np.single)
+        y: EventArray = np.asarray(a=[1.0, 1.0, 0.0, 0.0], dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(a=[1.0, 1.0, 0.5, 1.5], dtype=EVENT_DTYPE)
 
         assert float(
-            weight_dispersion(w, y, np.ones(shape=4, dtype=np.single))
+            weight_dispersion(w, y, np.ones(shape=4, dtype=EVENT_DTYPE))
         ) == pytest.approx(expected=0.25)
 
     def test_ignores_padded_rows(self) -> None:
         """A padded batch must report what an unpadded one would."""
-        y: NDArray[np.single] = np.zeros(shape=6, dtype=np.single)
-        w: NDArray[np.single] = np.asarray(
-            a=[0.5, 1.5, 0.5, 1.5, 0.0, 0.0], dtype=np.single
-        )
-        mask: NDArray[np.single] = np.asarray(
-            a=[1.0, 1.0, 1.0, 1.0, 0.0, 0.0], dtype=np.single
+        y: EventArray = np.zeros(shape=6, dtype=EVENT_DTYPE)
+        w: EventArray = np.asarray(a=[0.5, 1.5, 0.5, 1.5, 0.0, 0.0], dtype=EVENT_DTYPE)
+        mask: EventArray = np.asarray(
+            a=[1.0, 1.0, 1.0, 1.0, 0.0, 0.0], dtype=EVENT_DTYPE
         )
 
         assert float(weight_dispersion(w, y, mask)) == pytest.approx(expected=0.25)
@@ -1259,11 +1255,9 @@ class TestWeightDispersion:
     def test_recovers_the_effective_sample_size(self) -> None:
         """The identity that makes the oracle's 80.1% a target for a coefficient."""
         rng: np.random.Generator = np.random.default_rng(seed=0)
-        raw: NDArray[np.single] = rng.lognormal(sigma=0.5, size=4096).astype(
-            dtype=np.single
-        )
-        y: NDArray[np.single] = np.zeros(shape=raw.size, dtype=np.single)
-        w: Array = normalize_weights(raw, y, np.ones(shape=raw.size, dtype=np.single))
+        raw: EventArray = rng.lognormal(sigma=0.5, size=4096).astype(dtype=EVENT_DTYPE)
+        y: EventArray = np.zeros(shape=raw.size, dtype=EVENT_DTYPE)
+        w: Array = normalize_weights(raw, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
 
         ess_fraction = float(np.sum(a=w) ** 2 / (raw.size * np.sum(a=np.square(w))))
 
@@ -1272,7 +1266,7 @@ class TestWeightDispersion:
             / (
                 1.0
                 + float(
-                    weight_dispersion(w, y, np.ones(shape=raw.size, dtype=np.single))
+                    weight_dispersion(w, y, np.ones(shape=raw.size, dtype=EVENT_DTYPE))
                 )
             ),
             rel=1e-5,
@@ -1294,15 +1288,15 @@ class TestDispersionPenalty:
     def _splits(n: int = 1024) -> DatasetSplits:
         """Nature shifted from MC, so `g` has something to reweight toward."""
         rng: np.random.Generator = np.random.default_rng(seed=17)
-        z: NDArray[np.single] = np.concatenate(
+        z: EventArray = np.concatenate(
             [
                 rng.normal(loc=0.6, scale=1.0, size=(n, 1)),
                 rng.normal(loc=0.0, scale=1.0, size=(n, 1)),
             ]
-        ).astype(dtype=np.single)
-        x: NDArray[np.single] = z + rng.normal(
-            loc=0.0, scale=0.4, size=(2 * n, 1)
-        ).astype(dtype=np.single)
+        ).astype(dtype=EVENT_DTYPE)
+        x: EventArray = z + rng.normal(loc=0.0, scale=0.4, size=(2 * n, 1)).astype(
+            dtype=EVENT_DTYPE
+        )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         ).astype(dtype=np.ubyte)

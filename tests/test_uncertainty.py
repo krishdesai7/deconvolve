@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import Events, Populations, Resample, Split
+from deconvolve.coretypes import EVENT_DTYPE, Events, Populations, Resample, Split
 from deconvolve.uncertainty import (
     DesignSpec,
     binned_spectra,
@@ -270,8 +270,8 @@ class TestCorrelation:
 class TestBinning:
     def test_quantile_edges_give_roughly_equal_occupancy(self) -> None:
         """Linear edges over a jet observable put most bins in an empty tail."""
-        column: NDArray[np.single] = (
-            np.random.default_rng(seed=0).lognormal(size=40_000).astype(np.single)
+        column: EventArray = (
+            np.random.default_rng(seed=0).lognormal(size=40_000).astype(EVENT_DTYPE)
         )
 
         counts: NDArray[np.intp] = np.histogram(
@@ -281,7 +281,7 @@ class TestBinning:
         assert counts.min() > 0.9 * counts.max()
 
     def test_the_edges_keep_the_extreme_events(self) -> None:
-        column = np.linspace(0.0, 1.0, 1000, dtype=np.single)
+        column = np.linspace(0.0, 1.0, 1000, dtype=EVENT_DTYPE)
 
         edges = quantile_edges(column, n_bins=10)
 
@@ -289,7 +289,7 @@ class TestBinning:
 
     def test_duplicate_edges_collapse_rather_than_raising(self) -> None:
         """A discrete observable such as `mult` has repeated quantiles."""
-        column = np.repeat(np.arange(3, dtype=np.single), 100)
+        column = np.repeat(np.arange(3, dtype=EVENT_DTYPE), 100)
 
         edges = quantile_edges(column, n_bins=20)
 
@@ -298,11 +298,11 @@ class TestBinning:
 
     def test_a_constant_column_is_refused(self) -> None:
         with pytest.raises(expected_exception=ValueError, match="constant"):
-            _ = quantile_edges(np.ones(shape=100, dtype=np.single), n_bins=5)
+            _ = quantile_edges(np.ones(shape=100, dtype=EVENT_DTYPE), n_bins=5)
 
     def test_binned_spectra_keep_the_design_shape_and_sum_to_one(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=1)
-        column: NDArray[np.single] = rng.normal(size=5_000).astype(dtype=np.single)
+        column: EventArray = rng.normal(size=5_000).astype(dtype=EVENT_DTYPE)
         weights: NDArray[np.double] = rng.gamma(shape=4.0, size=(3, 4, 5_000))
 
         spectra: NDArray[np.double] = binned_spectra(
@@ -313,7 +313,7 @@ class TestBinning:
         assert spectra.sum(axis=-1) == pytest.approx(expected=np.ones(shape=(3, 4)))
 
     def test_a_weight_vector_of_the_wrong_length_is_refused(self) -> None:
-        column: NDArray[np.single] = np.zeros(shape=10, dtype=np.single)
+        column: EventArray = np.zeros(shape=10, dtype=EVENT_DTYPE)
 
         with pytest.raises(expected_exception=ValueError, match="same events"):
             _ = binned_spectra(
@@ -330,7 +330,7 @@ class TestBinning:
 
 
 def test_weighted_means_are_the_unfolded_mean_per_run() -> None:
-    column: NDArray[np.single] = np.array(object=[0.0, 1.0, 2.0], dtype=np.single)
+    column: EventArray = np.array(object=[0.0, 1.0, 2.0], dtype=EVENT_DTYPE)
     weights: NDArray[np.double] = np.array(object=[[[1.0, 1.0, 1.0], [0.0, 0.0, 3.0]]])
 
     assert weighted_means(column, weights)[0] == pytest.approx(expected=[1.0, 2.0])
@@ -338,11 +338,11 @@ def test_weighted_means_are_the_unfolded_mean_per_run() -> None:
 
 def _populations(n: int = 400, seed: int = 0) -> Populations:
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: NDArray[np.single] = rng.normal(size=(n, 2)).astype(dtype=np.single)
-    z_true: NDArray[np.single] = rng.normal(size=(n, 2)).astype(dtype=np.single)
+    z_gen: EventArray = rng.normal(size=(n, 2)).astype(dtype=EVENT_DTYPE)
+    z_true: EventArray = rng.normal(size=(n, 2)).astype(dtype=EVENT_DTYPE)
     return Populations(
-        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=np.single)),
-        data=(z_true + 0.1).astype(dtype=np.single),
+        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=EVENT_DTYPE)),
+        data=(z_true + 0.1).astype(dtype=EVENT_DTYPE),
         truth=z_true,
     )
 
@@ -787,10 +787,8 @@ class TestRunCell:
             target=deconvolve.training.engine, name="train", value=fake_train
         )
 
-        def unit_weights(
-            _g: object, z_gen: NDArray[np.single], **_kw: object
-        ) -> NDArray[np.single]:
-            return np.ones(shape=len(z_gen), dtype=np.single)
+        def unit_weights(_g: object, z_gen: EventArray, **_kw: object) -> EventArray:
+            return np.ones(shape=len(z_gen), dtype=EVENT_DTYPE)
 
         monkeypatch.setattr(
             target=deconvolve.evaluation.evaluate,
@@ -946,9 +944,9 @@ class TestCollect:
             # A dataset effect an order of magnitude above the seed effect, so
             # a working decomposition has to attribute most of the variance to
             # the bootstrap axis.
-            weights: NDArray[np.single] = np.exp(
+            weights: EventArray = np.exp(
                 (alpha[b] + beta[s]) * tilt + 0.01 * rng.normal(size=n_eval),
-                dtype=np.single,
+                dtype=EVENT_DTYPE,
             )
             _write_cell(tmp_path, spec, index, weights)
 

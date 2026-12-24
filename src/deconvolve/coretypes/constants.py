@@ -28,8 +28,11 @@ if TYPE_CHECKING:
 # float64 within 3.5 sigma of each other on unfolding improvement -- see
 # `benchmarks/precision.py`. Everything
 # downstream -- the containers, the models, `JAX_ENABLE_X64` -- follows from
-# this line.
-EVENT_DTYPE: Final = np.single
+# this line, and nothing else names a float32 type.
+#
+# Deliberately without `Final`: a bare assignment is a type alias as well as a
+# value, so `dtype=EVENT_DTYPE` and `NDArray[EVENT_DTYPE]` both resolve here.
+EVENT_DTYPE = np.single
 
 DEFAULT_LAMBDA_DISPERSION: Final = {
     Objective.bce: 0.015,

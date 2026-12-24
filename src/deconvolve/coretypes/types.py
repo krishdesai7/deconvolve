@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, TypedDict
 
-import numpy as np
-
 # `Variables` is used as a runtime annotation by the `@jaxtyped(beartype)`
 # functions in `deconvolve.training.engine`, and beartype has to evaluate the
 # alias to check it -- so `JaxArray` cannot hide under TYPE_CHECKING.
@@ -15,6 +13,7 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from ..training import TrainState
+    from .constants import EVENT_DTYPE
 
 # ---------------------------------
 # Plotting
@@ -183,7 +182,6 @@ class JointMetricRecord(TypedDict):
 # ---------------------------------
 type Nested[T] = T | list[Nested[T]]
 
-# Every event array in the pipeline. The dtype is pinned in
-# `deconvolve.coretypes.constants.EVENT_DTYPE`; this is its annotation-space twin, so
-# changing precision is two lines rather than a sweep through the package.
-type EventArray = NDArray[np.single]
+# Every event array in the pipeline, at the one dtype pinned in
+# `deconvolve.coretypes.constants`.
+type EventArray = NDArray[EVENT_DTYPE]
