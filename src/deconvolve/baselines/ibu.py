@@ -531,7 +531,7 @@ def evaluate_single(
 
     if out_path.exists() and outcomes_path.exists() and not force:
         logger.info("%s: metrics_ibu.json exists, skipping (use --force)", run_dir.name)
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
         warn_if_no_joint(
             run_name=run_dir.name, filename=out_path.name, metrics=existing
         )
@@ -558,7 +558,7 @@ def evaluate_single(
     )
 
     metrics: dict[str, Any] = {**result.metrics, JOINT_METRICS_KEY: result.joint}
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
 
     _ = (artifacts_dir(run_dir) / "ibu_outcomes.json").write_text(
         data=json.dumps(obj=[asdict(obj=o) for o in result.outcomes], indent=2)

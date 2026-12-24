@@ -21,7 +21,7 @@ def _read(path: Path) -> tuple[dict[int, float], str]:
     """Map seed -> mean_improvement for every SUMMARY line in a log."""
     by_seed: dict[int, float] = {}
     dtype: str = "?"
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if not line.startswith("SUMMARY "):
             continue
         fields: dict[str, str] = dict(

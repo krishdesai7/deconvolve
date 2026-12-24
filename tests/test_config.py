@@ -111,7 +111,7 @@ class TestParseGaussianConfig:
 
     def _write_yaml(self, data: dict[str, Any], tmp_path: Path) -> Path:
         p: Path = tmp_path / "config.yaml"
-        _ = p.write_text(data=yaml.dump(data))
+        _ = p.write_text(encoding="utf-8", data=yaml.dump(data))
         return p
 
     def test_valid_2d_config(self, tmp_path: Path) -> None:

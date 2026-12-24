@@ -562,7 +562,7 @@ def skipped_variables(
     """Variables IBU's purity binning refused, from the recorded outcomes."""
     path: Path = run_dir / ARTIFACTS_DIR / "ibu_outcomes.json"
     try:
-        outcomes: list[dict[str, Any]] = json.loads(s=path.read_text())
+        outcomes: list[dict[str, Any]] = json.loads(s=path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         if ibu is None:
             return frozenset()

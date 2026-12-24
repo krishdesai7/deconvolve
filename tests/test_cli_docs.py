@@ -31,7 +31,7 @@ def _sections() -> dict[str, str]:
     """Page text keyed by command path (`""` for the root, `"baseline ibu"`)."""
     sections: dict[str, list[str]] = {}
     current: str | None = None
-    for line in PAGE.read_text().splitlines():
+    for line in PAGE.read_text(encoding="utf-8").splitlines():
         if line == _GLOBAL_HEADING:
             current = ""
         elif match := _COMMAND_HEADING.match(line):

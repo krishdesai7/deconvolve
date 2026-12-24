@@ -521,7 +521,7 @@ def freeze_design(
             f"--force would let a design overwrite its own settings while its "
             f"array is already running"
         )
-    _ = path.write_text(data=payload)
+    _ = path.write_text(encoding="utf-8", data=payload)
     return path
 
 
@@ -533,6 +533,6 @@ def load_frozen(design_dir: Path) -> dict[str, Any]:
             f"{path} not found; run `deconvolve uncertainty freeze "
             f"{design_dir}` once before submitting the array"
         )
-    frozen: dict[str, Any] = json.loads(s=path.read_text())
+    frozen: dict[str, Any] = json.loads(s=path.read_text(encoding="utf-8"))
     config: dict[str, Any] = frozen["config"]
     return config

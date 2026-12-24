@@ -53,7 +53,9 @@ def _scripts() -> Sequence[Path]:
 def _module_lines(script: Path) -> list[int]:
     return [
         n
-        for n, line in enumerate(script.read_text().splitlines(), start=1)
+        for n, line in enumerate(
+            script.read_text(encoding="utf-8").splitlines(), start=1
+        )
         if _MODULE_CALL.match(line)
     ]
 
@@ -103,7 +105,7 @@ def test_a_script_using_module_initialises_it_first(script: Path) -> None:
     with `command not found: module`, and under `set -e` that takes the job with
     it, after the expensive part has already run.
     """
-    text: str = script.read_text()
+    text: str = script.read_text(encoding="utf-8")
     uses: list[int] = _module_lines(script)
 
     sourced: int | None = next(
@@ -160,7 +162,7 @@ class TestLmodHelper:
             assert fallback in helper, f"{LMOD_HELPER} no longer tries {fallback}"
             helper = helper.replace(fallback, f"{missing}{fallback}")
         isolated: Path = tmp_path / LMOD_HELPER
-        _ = isolated.write_text(helper)
+        _ = isolated.write_text(helper, encoding="utf-8")
 
         result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
             [

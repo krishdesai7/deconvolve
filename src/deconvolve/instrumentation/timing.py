@@ -375,7 +375,7 @@ def _existing(path: Path, /) -> dict[str, Any]:
     describe a run, and must never be what ends one.
     """
     try:
-        payload: Any = json.loads(s=path.read_text())
+        payload: Any = json.loads(s=path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return cast(typ="dict[str, Any]", val=payload) if _is_valid_payload(payload) else {}
@@ -481,7 +481,7 @@ def write(
         "phases": phases,
     }
     try:
-        _ = path.write_text(data=json.dumps(obj=payload, indent=2))
+        _ = path.write_text(encoding="utf-8", data=json.dumps(obj=payload, indent=2))
     except OSError as error:
         # An unwritable or full run directory must not take the run down over
         # a report of its own timing -- log and move on.

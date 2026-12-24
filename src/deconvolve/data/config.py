@@ -136,7 +136,7 @@ def gaussian_config_from_params(params: GaussianParams, /) -> GaussianConfig:
 
 def parse_gaussian_config(config_path: Path) -> GaussianConfig:
     """Parse a Gaussian YAML config file, promoting each sigma to a covariance."""
-    with config_path.open() as f:
+    with config_path.open(encoding="utf-8") as f:
         raw: dict[str, Any] = yaml.safe_load(stream=f)
 
     missing: frozenset[str] = REQUIRED_KEYS.difference(raw.keys())

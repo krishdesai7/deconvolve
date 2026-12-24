@@ -663,7 +663,7 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
 
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
         warn_if_no_joint(run_dir.name, out_path.name, existing)
         return existing
 
@@ -682,7 +682,7 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     var_names: list[str] = list(config.variable_names)
     metrics: dict[str, Any] = score_populations(test, w, var_names)
 
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
     logger.info("%s: saved metrics to %s", run_dir.name, out_path)
     render_metrics(run_dir.name, metrics, var_names)
     return metrics

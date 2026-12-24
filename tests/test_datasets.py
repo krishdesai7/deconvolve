@@ -36,7 +36,7 @@ def _write_config(params: dict[str, Any], tmp_path: Path) -> Path:
     already-promoted path a reloaded run uses.
     """
     p: Path = tmp_path / "config.yaml"
-    _ = p.write_text(yaml.dump(params))
+    _ = p.write_text(yaml.dump(params), encoding="utf-8")
     return p
 
 

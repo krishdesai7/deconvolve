@@ -259,7 +259,7 @@ def evaluate_single(
         logger.info(
             "%s: metrics_omnifold.json exists, skipping (use --force)", run_dir.name
         )
-        existing: dict[str, Any] = json.loads(s=out_path.read_text())
+        existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
         warn_if_no_joint(run_dir.name, out_path.name, existing)
         return existing
 
@@ -296,7 +296,7 @@ def evaluate_single(
             data.test, weights, config.variable_names
         )
 
-    json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
+    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
     # Keyword, not positional: np.savez names positional arrays "arr_0", and
     # workflows.train reads this file back as `["weights"]`.
     np.savez(weights_path, weights=weights)

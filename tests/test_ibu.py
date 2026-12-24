@@ -635,7 +635,9 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
     assert outcomes_path.exists()
 
     outcomes_path.unlink()
-    _ = metrics_path.write_text(data="{}")  # simulates the incomplete state
+    _ = metrics_path.write_text(
+        encoding="utf-8", data="{}"
+    )  # simulates the incomplete state
 
     _ = ibu.evaluate_single(
         run_dir,
@@ -645,4 +647,4 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
     )
 
     assert outcomes_path.exists()
-    assert json.loads(metrics_path.read_text()) != {}
+    assert json.loads(metrics_path.read_text(encoding="utf-8")) != {}

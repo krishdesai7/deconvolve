@@ -231,7 +231,7 @@ def test_particle_curve_is_recorded_when_truth_exists(
     """
     monkeypatch.chdir(tmp_path)
     config_path: Path = tmp_path / "gaussian.yaml"
-    _ = config_path.write_text(data=_GAUSSIAN_CONFIG)
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
 
     workflow.run(
         128,
@@ -280,7 +280,7 @@ def test_a_completed_run_keeps_only_two_files_at_its_root(
     """The run root is for humans; everything else lives in `artifacts/`."""
     monkeypatch.chdir(tmp_path)
     config_path: Path = tmp_path / "gaussian.yaml"
-    _ = config_path.write_text(data=_GAUSSIAN_CONFIG)
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
 
     workflow.run(
         32,

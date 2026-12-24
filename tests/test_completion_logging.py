@@ -186,7 +186,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     ]
     assert metrics_path.exists()
     assert weights_path.exists()
-    assert json.loads(metrics_path.read_text()) == {
+    assert json.loads(metrics_path.read_text(encoding="utf-8")) == {
         "detector_mass": metric_record,
         "joint": {},
     }

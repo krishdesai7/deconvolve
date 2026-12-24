@@ -42,13 +42,18 @@ def _read(run_dir: Path, /) -> dict[str, dict[str, str]]:
     path: Path = run_dir / ARTIFACTS_DIR / INPUTS_FILE
     if not path.exists():
         return {}
-    return cast(typ="dict[str, dict[str, str]]", val=json.loads(s=path.read_text()))
+    return cast(
+        typ="dict[str, dict[str, str]]",
+        val=json.loads(s=path.read_text(encoding="utf-8")),
+    )
 
 
 def _write(run_dir: Path, records: Mapping[str, Mapping[str, str]], /) -> None:
     path: Path = artifacts_dir(run_dir) / INPUTS_FILE
     partial: Path = path.with_suffix(".json.partial")
-    _ = partial.write_text(data=json.dumps(obj=records, indent=2) + "\n")
+    _ = partial.write_text(
+        encoding="utf-8", data=json.dumps(obj=records, indent=2) + "\n"
+    )
     _ = partial.replace(target=path)
 
 

@@ -92,7 +92,9 @@ with np.load(sys.argv[1], allow_pickle=False) as payload:
 @pytest.fixture
 def stub_worker(tmp_path: Path) -> Path:
     path: Path = tmp_path / "stub_worker.py"
-    _ = path.write_text(STUB_WORKER.format(device="/physical_device:GPU:0"))
+    _ = path.write_text(
+        STUB_WORKER.format(device="/physical_device:GPU:0"), encoding="utf-8"
+    )
     return path
 
 
@@ -187,7 +189,8 @@ class TestUnfold:
             "        device=np.array(str(int(p['niter'])) + '/' +\n"
             "                        str(int(p['epochs'])) + '/' +\n"
             "                        str(int(p['batch_size'])) + ' GPU'),\n"
-            "    )\n"
+            "    )\n",
+            encoding="utf-8",
         )
         # The device is reported at INFO, which the logger's effective level
         # discards before any handler runs -- hence `at_level`, not a bare handler.
@@ -236,7 +239,8 @@ class TestUnfold:
         broken: Path = tmp_path / "broken_worker.py"
         _ = broken.write_text(
             "import sys\nprint('the CUDA thing went wrong', file=sys.stderr)\n"
-            "raise SystemExit(3)\n"
+            "raise SystemExit(3)\n",
+            encoding="utf-8",
         )
         with pytest.raises(RuntimeError, match="the CUDA thing went wrong"):
             _ = omnifold_host.unfold(
