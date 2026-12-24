@@ -25,7 +25,6 @@ NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
 
 | Where | Why |
 | --- | --- |
-| `data/download.py` | The cache is the only copy of the observables kept, so it is narrowed at load, not on disk |
 | `GaussianConfig`, `data/config.py` | `config.json` has to record the parameters as written |
 | Histogram divergences in `evaluation/metrics.py` | Terms nearly cancel when two histograms agree |
 | `_sliced_directions` | Same draw as the float64 reference in `benchmarks/sliced.py`, rounded once |
@@ -36,14 +35,18 @@ NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
 Setting it to `np.single` runs, but gives those up. A literal `np.double`
 remains only in `benchmarks/precision.py` and `benchmarks/sliced.py`, whose job
 is to be a fixed float64 reference, and in `benchmarks/compare_precision.py`,
-which never imports the package. The jet caches keep the precision they were
-downloaded at.
+which never imports the package.
 
 The evidence, because this is the kind of decision that gets re-litigated:
 
 - Every jet observable is float32-clean. `mass` and `mult` are bit-exact
   through a float32 round trip; `w`, `tau21`, `zg` and `sdm` lose exactly half
   a ULP, the minimum a cast can cost. There is no structure below float32.
+- Computing the observables in float32 rather than rounding afterwards costs
+  nothing either: on 200k synthetic jets every one stayed within 2e-6 standard
+  deviations of its float64 value. The squared mass ratio inside `ln rho` would
+  underflow below about -87, and the smallest real value is -37.9. Jet caches
+  downloaded before this changed hold float64 and are narrowed at load.
 - Weight normalization is stable in float32 out to a 10²⁴ weight dynamic range
   (error ~1e-8), and the batched scan reduction lands within 5e-4 of
   `min_delta`, because summing 8192-element batches then 61 partials is
@@ -74,13 +77,8 @@ rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.
 
-Two things the pin does **not** cover:
+One thing the pin does **not** cover:
 
-- **`deconvolve.data.download` is `EXTENDED_PRECISION` on purpose.** The raw
-  downloads are deleted, so the cache is the only copy left. The narrowing
-  happens in `load_jet_dataset`, so moving the pin does not mean downloading
-  the release again. It is not about protecting degenerate jets: `_get_var`
-  masks those out and uses no ε.
 - **`deconvolve.uncertainty.variance` is `EXTENDED_PRECISION` on purpose.** It measures small
   run-to-run differences between large sums, and `np.histogram` accumulates
   weights at their own precision: in float32 that error is as large as the

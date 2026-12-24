@@ -173,13 +173,17 @@
       implicit-any-lambda = false
 
 
-# Reference only (`just structure`). pyscn leaves near-miss clones (type 3) off and drops pairs more than 50 edits apart, which hid most of the duplication here.
-[tool.pyscn.clones]
-  enabled_clone_types  = ["type1", "type2", "type3"]
-  max_edit_distance    = 400
-  min_lines            = 6
-  min_nodes            = 15
-  similarity_threshold = 0.7
+[tool.pyscn]
+  directory = ".cache/pyscn"
+
+
+  # Reference only (`just structure`). pyscn leaves near-miss clones (type 3) off and drops pairs more than 50 edits apart, which hid most of the duplication here.
+  [tool.pyscn.clones]
+    enabled_clone_types  = ["type1", "type2", "type3", "type4"]
+    max_edit_distance    = 400
+    min_lines            = 6
+    min_nodes            = 15
+    similarity_threshold = 0.7
 
 
 [tool.pytest.ini_options]

@@ -112,11 +112,10 @@ def load_jet_dataset(
             parameters `{var_name: (mu, sigma)}`.
     """
     _reject_unordered(variables)
-    # The npz caches on disk hold whatever EXTENDED_PRECISION was when they were
-    # downloaded (float64 as shipped); changing it later does not rewrite them.
-    # Narrowing happens once here, on the way into the pipeline, so the
-    # standardization statistics below are float32 reductions (pairwise
-    # summation keeps them accurate).
+    # A cache downloaded before the observables were computed in
+    # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
+    # still works. The standardization statistics below are float32 reductions
+    # (pairwise summation keeps them accurate).
     scalar: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
 
     if missing_jet_caches(variables, cache_dir):

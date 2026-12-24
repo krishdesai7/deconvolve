@@ -41,13 +41,6 @@ The one-prong $\tau_{21}$ is assigned zero, matching OmniFold's published
 convention, though it is a convention rather than a measurement -- and not
 obviously the right limit, since zero is what a cleanly two-pronged jet
 approaches, which a one-constituent jet is not.
-
-## Precision
-
-The observables are computed and cached in `EXTENDED_PRECISION`. The raw
-downloads are deleted, so the cache is the only copy left, and
-`load_jet_dataset` narrows it once per run. Narrowing here instead would mean
-downloading the release again to run at a wider `STANDARD_PRECISION`.
 """
 
 from __future__ import annotations
@@ -62,10 +55,10 @@ from rich.progress import Progress, TaskID
 from ..coretypes import (
     CACHE_DIR,
     CACHE_FILENAMES,
-    EXTENDED_PRECISION,
     GENERATORS,
     LOG_RHO_FLOOR,
     N_FILES,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     ZENODO_RECORD,
 )
@@ -122,7 +115,7 @@ _MAX_PID_INDEX: Final[int] = 15
 
 def _constituents(
     data: Mapping[str, NDArray[np.floating]], ptype: str, /
-) -> tuple[NDArray[EXTENDED_PRECISION], NDArray[np.int8]]:
+) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.int8]]:
     """Per-constituent `(pt, charge)` for every jet.
 
     `particles` is `(jets, constituents, 4)` with columns `(pt, y, phi, pid/10)`
@@ -137,8 +130,8 @@ def _constituents(
             f"{ptype}_particles has shape {particles.shape}; "
             "expected (jets, constituents, >=4)"
         )
-    pt: NDArray[EXTENDED_PRECISION] = particles[:, :, 0].astype(
-        dtype=EXTENDED_PRECISION
+    pt: NDArray[STANDARD_PRECISION] = particles[:, :, 0].astype(
+        dtype=STANDARD_PRECISION
     )
     # Widened before the shift: `ubyte * 2` wraps at 128, and the index feeds a
     # shift distance rather than a value, so a wrap is silent corruption.
@@ -156,8 +149,8 @@ def _constituents(
 
 
 def _safe_ratio(
-    numerator: NDArray[EXTENDED_PRECISION], denominator: NDArray[EXTENDED_PRECISION], /
-) -> NDArray[EXTENDED_PRECISION]:
+    numerator: NDArray[STANDARD_PRECISION], denominator: NDArray[STANDARD_PRECISION], /
+) -> NDArray[STANDARD_PRECISION]:
     """`numerator / denominator`, zero where the jet carries no pt at all.
 
     Same `where=` discipline as the tau21 and sdm branches: an empty jet is a
@@ -167,7 +160,7 @@ def _safe_ratio(
     return np.divide(
         numerator,
         denominator,
-        out=np.zeros(shape=denominator.shape, dtype=EXTENDED_PRECISION),
+        out=np.zeros(shape=denominator.shape, dtype=STANDARD_PRECISION),
         where=denominator > 0.0,
     )
 
@@ -180,21 +173,21 @@ _CONSTITUENT_VARS: Final[frozenset[str]] = frozenset({"q", "f_ch", "n_ch", "ptd"
 
 def _stored_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[STANDARD_PRECISION]:
     """Observables the Zenodo release already carries, one value per jet."""
     match var:
         case "m":
-            return data[f"{ptype}_jets"][:, 3].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_jets"][:, 3].astype(dtype=STANDARD_PRECISION)
         case "M":
-            return data[f"{ptype}_mults"].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_mults"].astype(dtype=STANDARD_PRECISION)
         case "w":
-            return data[f"{ptype}_widths"].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_widths"].astype(dtype=STANDARD_PRECISION)
         case "tau21":
-            tau2: NDArray[EXTENDED_PRECISION] = data[f"{ptype}_tau2s"].astype(
-                dtype=EXTENDED_PRECISION
+            tau2: NDArray[STANDARD_PRECISION] = data[f"{ptype}_tau2s"].astype(
+                dtype=STANDARD_PRECISION
             )
-            width: NDArray[EXTENDED_PRECISION] = data[f"{ptype}_widths"].astype(
-                dtype=EXTENDED_PRECISION
+            width: NDArray[STANDARD_PRECISION] = data[f"{ptype}_widths"].astype(
+                dtype=STANDARD_PRECISION
             )
             return np.divide(
                 tau2,
@@ -202,46 +195,46 @@ def _stored_var(
                 out=np.full(
                     shape=width.shape,
                     fill_value=_ONE_PRONG_TAU21,
-                    dtype=EXTENDED_PRECISION,
+                    dtype=STANDARD_PRECISION,
                 ),
                 where=width > 0,
             )
         case "zg":
-            return data[f"{ptype}_zgs"].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_zgs"].astype(dtype=STANDARD_PRECISION)
         case "sdm":
-            sdm: NDArray[EXTENDED_PRECISION] = data[f"{ptype}_sdms"].astype(
-                dtype=EXTENDED_PRECISION
+            sdm: NDArray[STANDARD_PRECISION] = data[f"{ptype}_sdms"].astype(
+                dtype=STANDARD_PRECISION
             )
-            jet_pt: NDArray[EXTENDED_PRECISION] = data[f"{ptype}_jets"][:, 0].astype(
-                dtype=EXTENDED_PRECISION
+            jet_pt: NDArray[STANDARD_PRECISION] = data[f"{ptype}_jets"][:, 0].astype(
+                dtype=STANDARD_PRECISION
             )
-            rho_sq: NDArray[EXTENDED_PRECISION] = (sdm / jet_pt) ** 2
+            rho_sq: NDArray[STANDARD_PRECISION] = (sdm / jet_pt) ** 2
             return np.log(
                 rho_sq,
                 out=np.full(
                     shape=rho_sq.shape,
                     fill_value=LOG_RHO_FLOOR,
-                    dtype=EXTENDED_PRECISION,
+                    dtype=STANDARD_PRECISION,
                 ),
                 where=rho_sq > 0,
             )
         case "lha":
-            return data[f"{ptype}_lhas"].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_lhas"].astype(dtype=STANDARD_PRECISION)
         case "ang2":
-            return data[f"{ptype}_ang2s"].astype(dtype=EXTENDED_PRECISION)
+            return data[f"{ptype}_ang2s"].astype(dtype=STANDARD_PRECISION)
         case _:
             raise ValueError(f"Unknown variable '{var}'")
 
 
 def _constituent_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[STANDARD_PRECISION]:
     """Observables computed from the jet's constituents."""
     pt, charge = _constituents(data, ptype)
     match var:
         case "q":
             # Jet charge, pT^kappa-weighted at kappa = 1/2.
-            root_pt: NDArray[EXTENDED_PRECISION] = np.sqrt(pt)
+            root_pt: NDArray[STANDARD_PRECISION] = np.sqrt(pt)
             return _safe_ratio((charge * root_pt).sum(axis=1), root_pt.sum(axis=1))
         case "f_ch":
             return _safe_ratio((np.abs(charge) * pt).sum(axis=1), pt.sum(axis=1))
@@ -254,7 +247,7 @@ def _constituent_var(
                 "NDArray[np.bool]", (charge != 0) & (pt > 0.0)
             )
             return np.asarray(
-                a=np.count_nonzero(populated, axis=1), dtype=EXTENDED_PRECISION
+                a=np.count_nonzero(populated, axis=1), dtype=STANDARD_PRECISION
             )
         case "ptd":
             # sqrt(sum pt^2) / sum pt: 1 for a one-particle jet, 1/sqrt(n) for
@@ -266,7 +259,7 @@ def _constituent_var(
 
 def _get_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[STANDARD_PRECISION]:
     r"""Extract a substructure variable from raw arrays.
 
     Two of them are undefined for a jet the detector or the groomer has left
@@ -296,7 +289,7 @@ _COLUMN_KEYS: Final[tuple[str, ...]] = tuple(
 )
 
 
-def _shard_observables(path: Path, /) -> dict[str, NDArray[EXTENDED_PRECISION]]:
+def _shard_observables(path: Path, /) -> dict[str, NDArray[STANDARD_PRECISION]]:
     """Every observable, both levels, for one downloaded shard."""
     # Materialized once: an `NpzFile` decompresses on every member access, and
     # four observables read `particles`.
@@ -316,7 +309,7 @@ def _fetch_generator(
     cache_dir: Path,
     progress: Progress,
     all_raw_paths: list[Path],
-) -> dict[str, NDArray[EXTENDED_PRECISION]]:
+) -> dict[str, NDArray[STANDARD_PRECISION]]:
     """One generator's observables, reduced shard by shard.
 
     Returns `{"<ptype>_<var>": values}` over every event, never the raw arrays.
@@ -325,10 +318,10 @@ def _fetch_generator(
 
     Reducing inside the loop rather than concatenating first makes `particles`
     affordable and correct. Affordable: the constituent arrays are the bulk of the
-    release, and holding both generators' at `EXTENDED_PRECISION` would be ~12 GB
-    against ~100 MB of derived observables. Correct: the constituent axis is padded to
-    the longest jet *in that array*, which differs between shards and even between `gen`
-    and `sim` in one shard (116 against 94 in file 0), so a buffer preallocated from the
+    release, and holding both generators' at `STANDARD_PRECISION` would be ~6 GB against
+    ~50 MB of derived observables. Correct: the constituent axis is padded to the
+    longest jet *in that array*, which differs between shards and even between `gen` and
+    `sim` in one shard (116 against 94 in file 0), so a buffer preallocated from the
     first shard cannot hold the rest -- it raises on the first wider one.
 
     Concatenating the reductions also drops the assumption that every shard
@@ -343,7 +336,7 @@ def _fetch_generator(
         all_raw_paths.append(path)
         _ensure_shard(path, gen, i, progress)
 
-    columns: dict[str, list[NDArray[EXTENDED_PRECISION]]] = {
+    columns: dict[str, list[NDArray[STANDARD_PRECISION]]] = {
         key: [] for key in _COLUMN_KEYS
     }
     for path in files:
@@ -357,7 +350,7 @@ def download_jet_data(cache_dir: Path = CACHE_DIR) -> None:
     """Download Pythia26/Herwig data from Zenodo, extract variables, save to cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    raw_data: dict[str, dict[str, NDArray[EXTENDED_PRECISION]]] = {}
+    raw_data: dict[str, dict[str, NDArray[STANDARD_PRECISION]]] = {}
     all_raw_paths: list[Path] = []
 
     with Progress() as progress:
@@ -367,19 +360,19 @@ def download_jet_data(cache_dir: Path = CACHE_DIR) -> None:
             logger.info("%s: %d events loaded", gen, n_events)
 
     # Herwig = data (nature), Pythia26 = MC (synthetic)
-    nature: dict[str, NDArray[EXTENDED_PRECISION]] = raw_data["Herwig"]
-    synthetic: dict[str, NDArray[EXTENDED_PRECISION]] = raw_data["Pythia26"]
+    nature: dict[str, NDArray[STANDARD_PRECISION]] = raw_data["Herwig"]
+    synthetic: dict[str, NDArray[STANDARD_PRECISION]] = raw_data["Pythia26"]
 
     logger.info(msg="Extracting substructure variables...")
     for var in SUBSTRUCTURE_VARIABLES:
         out_path: Path = cache_dir / f"{CACHE_FILENAMES[var]}.npz"
-        # `savez`, not `savez_compressed`. These observables are EXTENDED_PRECISION and
-        # very nearly incompressible: measured on representative data, DEFLATE
-        # lands at ~0.94 of raw for a continuous variable while costing ~20x
-        # on read. Integer-valued variables (e.g. `mult`) compress to ~0.18,
-        # but the read cost is paid on every run while the write happens once,
-        # so uncompressed wins on balance. `np.load` reads either format
-        # identically, so this is a write-side choice only.
+        # `savez`, not `savez_compressed`. These observables are very nearly
+        # incompressible: measured on representative data, DEFLATE lands at ~0.94
+        # of raw for a continuous variable while costing ~20x on read.
+        # Integer-valued variables (e.g. `mult`) compress to ~0.18, but the read
+        # cost is paid on every run while the write happens once, so uncompressed
+        # wins on balance. `np.load` reads either format identically, so this is
+        # a write-side choice only.
         np.savez(
             file=out_path,
             z_true=nature[f"gen_{var}"],
