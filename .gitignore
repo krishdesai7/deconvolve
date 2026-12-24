@@ -21,7 +21,7 @@ runs/*/artifacts/omnifold_checkpoints/
 #runs/
 
 # Logs
-*.log
+*/**/*.log
 *.out
 .DS_Store
 

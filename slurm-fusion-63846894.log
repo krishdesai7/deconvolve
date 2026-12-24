@@ -1,0 +1,112 @@
+device     CudaDevice(id=0) (gpu)
+jax        0.12.1
+XLA_FLAGS  <unset>
+setup      n=200000 per class, dim=12, 30 epochs
+
+bce
+  fused vs fused (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004608631134033203 vs 0.0004608631134033203, weights RMS diff 0.00e+00 (spread 4.74e-01)
+  eager vs eager (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004608631134033203 vs 0.0004608631134033203, weights RMS diff 0.00e+00 (spread 4.74e-01)
+  fused vs eager
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004608631134033203 vs 0.0004608631134033203, weights RMS diff 0.00e+00 (spread 4.74e-01)
+
+wasserstein
+  fused vs fused (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0001404285430908203 vs 0.0001404285430908203, weights RMS diff 0.00e+00 (spread 5.16e-01)
+  eager vs eager (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0001404285430908203 vs 0.0001404285430908203, weights RMS diff 0.00e+00 (spread 5.16e-01)
+  fused vs eager
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0001404285430908203 vs 0.0001404285430908203, weights RMS diff 0.00e+00 (spread 5.16e-01)
+device     CudaDevice(id=0) (gpu)
+jax        0.12.1
+XLA_FLAGS  --xla_gpu_deterministic_ops=true
+setup      n=200000 per class, dim=12, 30 epochs
+
+bce
+  fused vs fused (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004591941833496094 vs 0.0004591941833496094, weights RMS diff 0.00e+00 (spread 4.74e-01)
+  eager vs eager (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004591941833496094 vs 0.0004591941833496094, weights RMS diff 0.00e+00 (spread 4.74e-01)
+  fused vs eager
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.0004591941833496094 vs 0.0004591941833496094, weights RMS diff 0.00e+00 (spread 4.74e-01)
+
+wasserstein
+  fused vs fused (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.00014090538024902344 vs 0.00014090538024902344, weights RMS diff 0.00e+00 (spread 5.13e-01)
+  eager vs eager (noise)
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.00014090538024902344 vs 0.00014090538024902344, weights RMS diff 0.00e+00 (spread 5.13e-01)
+  fused vs eager
+    params    first differ: never      max |diff| first epoch 0.00e+00, last epoch 0.00e+00
+    train_d     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    train_g     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_d       0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_mmd     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    val_ess     0/30 epochs differ, max |diff| 0.00e+00, max relative 0.00e+00
+    selected  epoch 28 vs 28, test MMD^2 0.00014090538024902344 vs 0.00014090538024902344, weights RMS diff 0.00e+00 (spread 5.13e-01)
