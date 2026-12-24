@@ -497,8 +497,7 @@ def _run_and_evaluate(
     particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
 
-    # Two loops rather than one, so the unfolding and the scoring are timed
-    # apart, as OmniFold's are.
+    # Two loops so the unfolding and the scoring are timed apart
     with timing.phase("ibu", detail=f"niter={n_iterations}"):
         for dimension, variable_name in enumerate(iterable=config.variable_names):
             unfolding: VariableUnfolding = unfold_variable(
@@ -547,16 +546,11 @@ def evaluate_single(
     n_iterations: int = 10,
     purity_threshold: np.double = DEFAULT_PURITY_THRESHOLD,
 ) -> dict[str, Any]:
-    """Run IBU on a single run's dataset and save comparison metrics.
-
-    It fits on train+val, then scores the held-out test split with the result,
-    so the sample scored is genuinely not the sample fitted.
+    """Run IBU on a single run's dataset and save comparison metrics. It fits on
+    train+val, then scores the held-out test split with the result.
 
     The cache hit requires both `metrics_ibu.json` and `ibu_outcomes.json` to
-    exist -- a directory holding only the former is an incomplete result (an
-    older run, or one interrupted between the two writes), and the outcomes
-    file is needed to mark variables IBU refused to unfold. Missing either
-    file is treated as a cache miss and recomputes both.
+    exist. Missing either file is treated as a cache miss and recomputes both.
     """
     out_path: Path = artifacts_dir(run_dir) / "metrics_ibu.json"
     outcomes_path: Path = artifacts_dir(run_dir) / "ibu_outcomes.json"
@@ -564,7 +558,9 @@ def evaluate_single(
     if out_path.exists() and outcomes_path.exists() and not force:
         logger.info("%s: metrics_ibu.json exists, skipping (use --force)", run_dir.name)
         existing: dict[str, Any] = json.loads(s=out_path.read_text())
-        warn_if_no_joint(run_dir.name, out_path.name, existing)
+        warn_if_no_joint(
+            run_name=run_dir.name, filename=out_path.name, metrics=existing
+        )
         return existing
 
     with timing.phase("parse_config"):
