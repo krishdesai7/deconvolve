@@ -270,8 +270,8 @@ class TestCorrelation:
 class TestBinning:
     def test_quantile_edges_give_roughly_equal_occupancy(self) -> None:
         """Linear edges over a jet observable put most bins in an empty tail."""
-        column: EventArray = (
-            np.random.default_rng(seed=0).lognormal(size=40_000).astype(EVENT_DTYPE)
+        column: NDArray[np.double] = np.random.default_rng(seed=0).lognormal(
+            size=40_000
         )
 
         counts: NDArray[np.intp] = np.histogram(
@@ -281,7 +281,7 @@ class TestBinning:
         assert counts.min() > 0.9 * counts.max()
 
     def test_the_edges_keep_the_extreme_events(self) -> None:
-        column = np.linspace(0.0, 1.0, 1000, dtype=EVENT_DTYPE)
+        column = np.linspace(0.0, 1.0, 1000)
 
         edges = quantile_edges(column, n_bins=10)
 
@@ -289,7 +289,7 @@ class TestBinning:
 
     def test_duplicate_edges_collapse_rather_than_raising(self) -> None:
         """A discrete observable such as `mult` has repeated quantiles."""
-        column = np.repeat(np.arange(3, dtype=EVENT_DTYPE), 100)
+        column = np.repeat(np.arange(3, dtype=np.double), 100)
 
         edges = quantile_edges(column, n_bins=20)
 
@@ -298,11 +298,11 @@ class TestBinning:
 
     def test_a_constant_column_is_refused(self) -> None:
         with pytest.raises(expected_exception=ValueError, match="constant"):
-            _ = quantile_edges(np.ones(shape=100, dtype=EVENT_DTYPE), n_bins=5)
+            _ = quantile_edges(np.ones(shape=100), n_bins=5)
 
     def test_binned_spectra_keep_the_design_shape_and_sum_to_one(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=1)
-        column: EventArray = rng.normal(size=5_000).astype(dtype=EVENT_DTYPE)
+        column: NDArray[np.double] = rng.normal(size=5_000)
         weights: NDArray[np.double] = rng.gamma(shape=4.0, size=(3, 4, 5_000))
 
         spectra: NDArray[np.double] = binned_spectra(
@@ -313,7 +313,7 @@ class TestBinning:
         assert spectra.sum(axis=-1) == pytest.approx(expected=np.ones(shape=(3, 4)))
 
     def test_a_weight_vector_of_the_wrong_length_is_refused(self) -> None:
-        column: EventArray = np.zeros(shape=10, dtype=EVENT_DTYPE)
+        column: NDArray[np.double] = np.zeros(shape=10)
 
         with pytest.raises(expected_exception=ValueError, match="same events"):
             _ = binned_spectra(
@@ -321,6 +321,22 @@ class TestBinning:
                 np.ones(shape=(2, 2, 9)),
                 edges=np.linspace(start=-1, stop=1, num=4),
             )
+
+    def test_narrow_weights_are_binned_in_double(self) -> None:
+        """`np.histogram` would otherwise sum float32 weights in float32.
+
+        That error is as large as the run-to-run differences the covariance is
+        built from, so a caller the type checker never saw must not cause it.
+        """
+        rng: np.random.Generator = np.random.default_rng(seed=2)
+        column: NDArray[np.double] = rng.normal(size=100_000)
+        narrow = rng.gamma(shape=4.0, size=(1, 100_000)).astype(np.single)
+        edges: NDArray[np.double] = quantile_edges(column, n_bins=20)
+
+        np.testing.assert_array_equal(
+            binned_spectra(column, narrow, edges=edges),  # pyrefly: ignore[bad-argument-type]
+            binned_spectra(column, narrow.astype(np.double), edges=edges),
+        )
 
     def test_the_multinomial_floor_is_the_pure_closure_correlation(self) -> None:
         """A fixed total alone forces -1/(K-1) between equal-occupancy bins."""
@@ -330,7 +346,7 @@ class TestBinning:
 
 
 def test_weighted_means_are_the_unfolded_mean_per_run() -> None:
-    column: EventArray = np.array(object=[0.0, 1.0, 2.0], dtype=EVENT_DTYPE)
+    column: NDArray[np.double] = np.array(object=[0.0, 1.0, 2.0])
     weights: NDArray[np.double] = np.array(object=[[[1.0, 1.0, 1.0], [0.0, 0.0, 3.0]]])
 
     assert weighted_means(column, weights)[0] == pytest.approx(expected=[1.0, 2.0])

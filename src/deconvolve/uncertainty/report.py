@@ -270,7 +270,7 @@ def collect(
     null: dict[str, float] = {}
 
     for i, name in enumerate(iterable=names):
-        column: EventArray = z_eval[:, i]
+        column: NDArray[np.double] = z_eval[:, i].astype(np.double)
         # Averaged over cells: the evaluation variance depends on each run's
         # weights, and the grid samples the distribution of those runs.
         summary[name] = _summary_row(
