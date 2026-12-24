@@ -31,7 +31,7 @@
 # it is a PEP 723 script -- so first use downloads ~3.5GB of CUDA wheels, which a
 # compute node usually cannot do. Warm it on a login node first:
 #
-#     uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+#     uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 #
 # No CUDA module is needed, because those wheels are TensorFlow's own CUDA 12
 # libraries. If TensorFlow finds no GPU it runs on the CPU without raising --

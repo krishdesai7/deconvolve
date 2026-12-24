@@ -212,7 +212,7 @@ deconvolve report runs/2026-03-14T061023Z
 `uv` must be on `PATH`, and its worker environment should be warmed on a login node before running on a cluster with no outbound network:
 
 ```shell
-uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
 ### Leakage Verification

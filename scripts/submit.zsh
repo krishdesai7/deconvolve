@@ -25,7 +25,7 @@
 # `uv.lock`), and first use downloads ~3.5GB of CUDA wheels, which a compute
 # node usually cannot do. Warm it on a login node once:
 #
-#     uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+#     uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 
 set -euo pipefail
 

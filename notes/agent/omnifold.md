@@ -40,12 +40,28 @@ of the installed package, and died with "attempted relative import with no known
 parent package". That is why it is `omnifold_host.py`;
 `TestNothingShadowsTheWorkersImports` stops the collision coming back.
 
-**The worker environment is not in `uv.lock`.** uv resolves the PEP 723 header
-on first use, which needs outbound network, and compute nodes generally have
+**The worker has its own lockfile**, `_omnifold_worker.py.lock`, beside it and
+shipped in the wheel. It is not in `uv.lock`: that would put CUDA 12 and CUDA 13
+wheels in one environment, where cuDNN, NCCL and NVSHMEM overwrite each other's
+files. The lock freezes `omnifold` so that a baseline can be reproduced and an
+upgrade is a visible commit. The host passes `--locked`, so a header edited
+without relocking is an error; CI and `just validate` check the same thing.
+To upgrade on purpose:
+
+```bash
+uv lock --script src/deconvolve/baselines/_omnifold_worker.py --upgrade-package omnifold
+```
+
+**Keep the header's `h5py` overrides in step with TensorFlow.** A lock assumes
+every wheel of a release has the same requirements, and TensorFlow's do not (see
+above), so a plain lock picks an `h5py` with no 3.14 wheel. Recheck them whenever
+TensorFlow is upgraded.
+
+uv still downloads the environment on first use, which needs outbound network, and compute nodes generally have
 none. Warm it on a login node, the way the jet cache is warmed:
 
 ```bash
-uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
 ## It runs on the CPU, silently, if TensorFlow cannot load CUDA

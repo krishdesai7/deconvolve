@@ -51,6 +51,7 @@ audit:
 # Run all local, read-only validation.
 validate:
     uv sync --locked
+    uv lock --check --script src/deconvolve/baselines/_omnifold_worker.py
     just format
     just lint
     just typecheck

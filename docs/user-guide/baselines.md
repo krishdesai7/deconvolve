@@ -60,7 +60,7 @@ flowchart TD
 ```
 
 1. **Host (`deconvolve/baselines/omnifold_host.py`)**: Rebuilds the run's populations from `config.json`, the same way the other baselines do. It writes the arrays <span style="font-variant: small-caps;">OmniFold</span> needs to `in.npz` in a temporary directory: the fit split's `x_data`, `x_sim` and `z_gen`, and the test split's `z_gen`, whose weights will be scored. \(z_\text{true}\) is never written, so the worker cannot see it.
-2. **Worker (`deconvolve/baselines/_omnifold_worker.py`)**: A standalone script whose PEP 723 header declares <span style="font-variant: small-caps;">TensorFlow</span>. The host runs it with `uv run --no-project`, so uv provisions that environment from the header rather than using the project's. It trains <span style="font-variant: small-caps;">MultiFold</span> and writes one weight per test event to `out.npz`.
+2. **Worker (`deconvolve/baselines/_omnifold_worker.py`)**: A standalone script whose PEP 723 header declares <span style="font-variant: small-caps;">TensorFlow</span>. The host runs it with `uv run --no-project --locked`, so uv provisions that environment from the header and the lockfile beside it (`_omnifold_worker.py.lock`) rather than using the project's. It trains <span style="font-variant: small-caps;">MultiFold</span> and writes one weight per test event to `out.npz`.
 3. **Scoring**: The host reads the weights back and scores them with the same metrics as every other method, writing `artifacts/metrics_omnifold.json` and `artifacts/omnifold_weights.npz` (see [Evaluation & Metrics](evaluation.md)).
 
 ### Running <span style="font-variant: small-caps;">OmniFold</span>

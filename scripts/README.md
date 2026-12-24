@@ -105,7 +105,7 @@ is not in `uv.lock`, and first use pulls ~3.5GB of CUDA wheels --- which a compu
 node generally cannot do. Warm it on a login node:
 
 ```shell
-    uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
+    uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 
 ## submit_hparam.zsh

@@ -95,10 +95,13 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     # with inline metadata its own environment, never the project's, which must
     # not contain TensorFlow. `--no-project` states that intent, and keeps uv from
     # syncing the project for a header-less script such as the tests' stubs.
+    # `--locked` makes a worker whose header and lock disagree an error; without
+    # it uv would re-resolve and rewrite the lock, changing the baseline silently.
     command: list[str] = [
         "uv",
         "run",
         "--no-project",
+        "--locked",
         worker.as_posix(),
         in_path.as_posix(),
         out_path.as_posix(),

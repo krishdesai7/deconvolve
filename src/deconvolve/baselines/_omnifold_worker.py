@@ -6,6 +6,12 @@
 #     "tensorflow[and-cuda]; sys_platform == 'linux' and platform_machine == 'x86_64'",
 #     "tensorflow>=2.22",
 # ]
+#
+# [tool.uv]
+# override-dependencies = [
+#     "h5py>=3.11,<3.15; python_version < '3.14'",
+#     "h5py~=3.15.1; python_version >= '3.14'",
+# ]
 # ///
 """
 This file is inside the package but is not part of it. Nothing imports it, and
@@ -21,8 +27,12 @@ The header encodes:
 * `tensorflow>=2.22`, the version checked on Perlmutter without a CUDA module, and
   the first with 3.14 wheels.
 * `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
-* `omnifold` unpinned, since it is the thing under comparison and pinning it
-  here would silently freeze the baseline at whatever version was current.
+* `omnifold` without a bound, because the version is frozen in
+  `_omnifold_worker.py.lock` beside this file. The host runs with `--locked`, so
+  changing the baseline's version takes a deliberate, committed lock upgrade.
+* the `h5py` overrides, which restate TensorFlow's own requirement. It differs by
+  wheel, and a lock reads only one wheel's metadata, so without them the lock
+  picks an `h5py` that has no 3.14 wheel.
 
 No CUDA module is needed: `[and-cuda]` brings the CUDA 12 libraries, and the host
 removes `LD_LIBRARY_PATH` so that a system CUDA cannot shadow them. If TF still

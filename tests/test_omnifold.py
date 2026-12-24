@@ -17,6 +17,7 @@ import json
 import logging
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
+import tomllib
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -139,6 +140,34 @@ class TestQuarantine:
             assert script.is_file()
             assert script.name == "_omnifold_worker.py"
 
+    def test_the_lock_ships_beside_the_worker(self) -> None:
+        """`uv run --locked` looks for it there and refuses to run without it."""
+        with omnifold_host.worker_script() as script:
+            assert script.with_name(f"{script.name}.lock").is_file()
+
+    @pytest.mark.parametrize("package", ["h5py", "tensorflow"])
+    @pytest.mark.parametrize("tag", ["cp312", "cp313", "cp314"])
+    def test_the_lock_has_wheels_for_every_supported_python(
+        self, package: str, tag: str
+    ) -> None:
+        """TensorFlow's `h5py` requirement differs by wheel, and a lock reads one.
+
+        Without the header's overrides the lock holds only an `h5py` that has no
+        3.14 wheel, so the worker would need HDF5 to build it from source.
+        """
+        with omnifold_host.worker_script() as script:
+            lock = tomllib.loads(
+                script.with_name(f"{script.name}.lock").read_text(encoding="utf-8")
+            )
+        urls: list[str] = [
+            wheel["url"]
+            for entry in lock["package"]
+            if entry["name"] == package
+            for wheel in entry["wheels"]
+        ]
+        for platform in ("macosx", "manylinux"):
+            assert any(f"-{tag}-" in url and platform in url for url in urls)
+
     def test_the_worker_compiles_under_this_interpreter(self) -> None:
         """Syntax-only check, without importing it.
 
@@ -148,6 +177,24 @@ class TestQuarantine:
         """
         with omnifold_host.worker_script() as script:
             _ = compile(script.read_text(), str(script), "exec")
+
+
+class TestInvocation:
+    def test_the_worker_is_run_locked(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Otherwise uv rewrites a stale lock and changes the baseline silently."""
+        commands: list[list[str]] = []
+
+        def fake_run(
+            command: list[str], **_: object
+        ) -> subprocess.CompletedProcess[str]:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(omnifold_host.subprocess, "run", fake_run)
+        omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
+        assert "--locked" in commands[0]
 
 
 class TestUnfold:
