@@ -8,9 +8,11 @@ default:
     @printf '  %-26s %s\n' '        lint'        '# Run Ruff lint checks.'
     @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly and ty type checks.'
     @printf '  %-26s %s\n' '        complexity'   '# Run complexity checks.'
+    @printf '  %-26s %s\n' '        workflows'    '# Check the GitHub Actions workflows for security problems.'
     @printf '  %-26s %s\n' '        test *args'  '# Run tests, optionally forwarding arguments to pytest.'
     @printf '  %-26s %s\n' '      audit'        '# Audit locked dependencies for known vulnerabilities.'
     @printf '  %-26s %s\n' '    test-fast *args' '# Run tests, minus the slow ones.'
+    @printf '  %-26s %s\n' '    structure'       '# Report structure and duplication (informational).'
     @printf '  \033[1m\033[33mMutable / writes:\033[0m\n'
     @printf '  %-26s %s\n' '    lint-fix'        '# Apply safe lint fixes, then format.'
     @printf '  %-26s %s\n' '    lint-fix-unsafe' '# Apply unsafe lint fixes, then format.'
@@ -36,6 +38,19 @@ typecheck:
 complexity:
     uv run --locked complexipy --suggest-refactors
 
+# Check the GitHub Actions workflows for security problems.
+workflows:
+    uv run --locked zizmor --offline .github/workflows
+
+# Reports go to .cache/pyscn/. Findings are for reference, so this is not part
+# of `validate` or `ci`.
+# Report module structure, coupling and duplicated code.
+structure:
+    mkdir -p .cache/pyscn
+    uv run --locked pyscn analyze --html --no-open -o .cache/pyscn/report.html src benchmarks scripts
+    uv run --locked pyscn analyze --json --no-open -o .cache/pyscn/report.json src benchmarks scripts > /dev/null
+    uv run --locked pyscn analyze --text --no-open -o .cache/pyscn/report.txt src benchmarks scripts > /dev/null
+
 # Run tests, optionally forwarding arguments to pytest.
 test *args:
     uv run --locked pytest {{ args }}
@@ -56,6 +71,7 @@ validate:
     just lint
     just typecheck
     just complexity
+    just workflows
     just test
 
 # Run the full CI validation suite.

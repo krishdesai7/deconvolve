@@ -417,7 +417,7 @@ Dev work on this repo requires a `uv sync`'ed checkout: `just`, `ruff`,
 `pyrefly` and the rest are managed dependencies, not global installs.
 
 ```shell
-uv run just validate    # all local, read-only validation (format, lint, typecheck, complexity, tests)
+uv run just validate    # all local, read-only validation (format, lint, typecheck, complexity, workflow security, tests)
 uv run just ci          # validate, then audit locked dependencies for known vulnerabilities
 uv run just test        # pytest, forwards extra args
 uv run just test-fast   # pytest, minus tests marked slow
@@ -432,6 +432,8 @@ GitHub Actions runs the same suite on push.
 - [`ruff`](https://docs.astral.sh/ruff/) is used for linting and formatting.
 - [`pyrefly`](https://pyrefly.org/) at `--min-severity info` plus `uv run --locked ty check` for type checking.
 - [`complexipy`](https://github.com/rohaquinlop/complexipy) enforces a maximum cognitive complexity of 10.
+- [`zizmor`](https://docs.zizmor.sh/) checks the GitHub Actions workflows for security problems.
+- [`pyscn`](https://github.com/ludo-technologies/pyscn) reports on structure and duplication (`just structure`), for reference only.
 
 ## Dependencies
 

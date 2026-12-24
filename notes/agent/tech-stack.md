@@ -19,7 +19,7 @@
 - scipy for evaluation metrics (Wasserstein distance, Jensen-Shannon divergence)
 - msgspec for `config.json`: `RunConfig` is a `msgspec.Struct`, validated on load
 - jaxtyping + beartype for shape/dtype checking on the training loop's array seams
-- ruff (lint + format), pyrefly (types, `--min-severity info`) + `ty check`, complexipy (max 10)
+- ruff (lint + format), pyrefly (types, `--min-severity info`) + `ty check`, complexipy (max 10), zizmor (workflow security), pyscn (structure report, never a gate)
 - `jax-pyrefly-stubs` for static array shapes, a dev dependency. Where beartype
   checks a function at run time (`training/engine.py`), keep jaxtyping's syntax
   and declare its dimensions with `coretypes.shapes.static_jaxtyping`; use `""`

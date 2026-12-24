@@ -15,11 +15,17 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+# Nothing here writes to the repository, and the default token could.
+permissions:
+    contents: read
+
 jobs:
     ci:
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Install uv
               uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -46,8 +52,36 @@ jobs:
             - name: Complexity check
               run: uv run --locked complexipy --suggest-refactors
 
+            - name: Workflow security check
+              run: uv run --locked zizmor --offline .github/workflows
+
             - name: Test
               run: uv run --locked pytest -q
 
             - name: Audit
               run: uv audit --locked
+
+            # For reference, never a gate: pyscn's findings need judgement (it reads an
+            # orchestrator importing several packages as a violation). Runs even when
+            # an earlier step fails, and cannot fail the job itself.
+            - name: Structure report
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              run: |
+                  uv run --locked just structure
+                  {
+                    echo '## pyscn structure report'
+                    echo 'Informational. The HTML version is in the `pyscn-report` artifact.'
+                    echo '```text'
+                    cat .cache/pyscn/report.txt
+                    echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload structure report
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: pyscn-report
+                  path: .cache/pyscn/
+                  include-hidden-files: true

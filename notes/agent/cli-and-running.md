@@ -91,12 +91,20 @@ uv run benchmarks/hparam_collect.py --arm-dir runs/hp_...     # paired compariso
 Development recipes go through `just` (`just` alone lists them):
 
 ```bash
-just validate   # format, lint, typecheck, complexity, tests -- all read-only
+just validate   # format, lint, typecheck, complexity, workflow security, tests -- all read-only
 just ci         # validate, then audit locked dependencies for known vulnerabilities
 just lint-fix   # safe lint fixes, then format
 just test -k train   # extra args forward to pytest
 just test-fast  # the same suite minus `slow`, for a check mid-work
+just structure  # pyscn report on structure and duplication, into .cache/pyscn/
 ```
+
+`just structure` is informational and in neither `validate` nor `ci`. CI runs
+it as a step that cannot fail the job, prints the text report in the run
+summary and attaches the HTML and JSON as the `pyscn-report` artifact. Weigh its findings
+rather than obeying them: `coretypes/__init__.py` as a bridge module and
+`workflows/` importing many packages are what a facade and an orchestrator
+look like.
 
 `just test-fast` deselects `@pytest.mark.slow`; `just test`, `just validate`
 and CI run the whole suite. The split exists because the cost is wildly
