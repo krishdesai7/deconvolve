@@ -9,6 +9,7 @@ import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import ibu
 from deconvolve.coretypes import (
+    DEFAULT_PURITY_THRESHOLD,
     EVENT_DTYPE,
     ZXY,
     DatasetSplits,
@@ -179,7 +180,7 @@ def testunfold_variable_reports_insufficient_bins_as_skip(
         mc_sim=np.array([0.3, 0.7], dtype=EVENT_DTYPE),
         observed=np.array([-1.0, 2.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
 
     assert result.outcome.status == "skipped"
@@ -205,7 +206,7 @@ def testunfold_variable_returns_safe_mean_one_weights(
         mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
         observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
     weights: EventArray = result.weights_for(
         gen=np.array(object=[0.2, 1.8], dtype=EVENT_DTYPE)
@@ -270,7 +271,7 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
         mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=EVENT_DTYPE),
         observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=EVENT_DTYPE),
         n_iterations=2,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
 
     assert result.reweighting is not None
@@ -316,7 +317,7 @@ def testunfold_variable_reports_population_count_mismatch(
             mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=EVENT_DTYPE),
             observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=EVENT_DTYPE),
             n_iterations=2,
-            purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+            purity_threshold=DEFAULT_PURITY_THRESHOLD,
         )
 
 
@@ -353,7 +354,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
     config = _config(dim=1)
 
     result = ibu._run_and_evaluate(
-        config, purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD, n_iterations=2
+        config, purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
     )
 
     assert isinstance(result, ibu.IBUResult)
@@ -373,8 +374,8 @@ def test_run_and_evaluate_returns_named_aligned_result(
 @pytest.mark.parametrize(
     ("n_iterations", "purity_threshold", "message"),
     [
-        (0, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
-        (True, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
+        (0, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
+        (True, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
         (1, EVENT_DTYPE(np.nan), "purity_threshold"),
         (1, EVENT_DTYPE(-0.1), "purity_threshold"),
         (1, EVENT_DTYPE(1.1), "purity_threshold"),
@@ -482,7 +483,7 @@ def _run_with_ibu(
     _ = evaluate.evaluate_run(run_dir)
     _ = ibu.evaluate_single(
         run_dir,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
         force=False,
         n_iterations=10,
     )
@@ -638,7 +639,7 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
 
     _ = ibu.evaluate_single(
         run_dir,
-        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
         force=False,
         n_iterations=10,
     )

@@ -4,6 +4,8 @@ import logging
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from collections.abc import Sequence
+from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
@@ -25,13 +27,15 @@ from ..coretypes import (
 from .evaluate import _get_weights
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from logging import Logger
-    from typing import Final
+    from typing import Any, Final
 
     from matplotlib.axes import Axes
     from matplotlib.container import BarContainer
     from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
     from matplotlib.patches import Polygon
+    from matplotlib.typing import RcKeyType
     from numpy.typing import NDArray
 
     from ..coretypes import DeconvolveModel, EventArray, Populations, VarInfo
@@ -46,6 +50,7 @@ type AxesHist = tuple[
 logger: Logger = logging.getLogger(name=__name__)
 
 
+@cache
 def _has_latex_package(name: str, /) -> bool:
     """Whether `kpsewhich` finds `name` on the TeX search path."""
     kpsewhich: str | None = shutil.which("kpsewhich")
@@ -57,27 +62,42 @@ def _has_latex_package(name: str, /) -> bool:
     return bool(found.stdout.strip())
 
 
-mpl.rcParams["font.family"] = "serif"
-# Real LaTeX rather than mathtext, which has no `\textsc` for the method names.
-# LaTeX then draws every glyph, tick labels included, so whether Cochineal is
-# installed as a system font is beside the point: what matters is whether TeX
-# has the package. (NERSC's texlive module has it; the system has no font.)
-mpl.rcParams["text.usetex"] = True
-if _has_latex_package("cochineal.sty"):
-    mpl.rcParams["text.latex.preamble"] = r"\usepackage{cochineal}"
-mpl.rcParams["font.size"] = 18
-# TrueType rather than matplotlib's default Type 3. Both are vector, but Type 3
-# embeds glyphs as bare charprocs with no dependable encoding, so text in the
-# saved PDF cannot be searched, copied or re-edited as text -- and arXiv and
-# several publishers reject it outright. Read at save time, so this one setting
-# covers `_save_fig` and `_save_pages` alike.
-mpl.rcParams["pdf.fonttype"] = 42
-mpl.rcParams["axes.grid"] = True
-mpl.rcParams["grid.color"] = "0.85"
-mpl.rcParams["grid.linewidth"] = 0.5
-mpl.rcParams["grid.alpha"] = 0.6
-mpl.rcParams["grid.linestyle"] = "--"
-mpl.rcParams["lines.markerfacecolor"] = "none"
+_STYLE: Final[dict[RcKeyType, Any]] = {
+    "font.family": "serif",
+    # Real LaTeX rather than mathtext, which has no `\textsc` for the method
+    # names. LaTeX then draws every glyph, tick labels included, so whether
+    # Cochineal is installed as a system font is beside the point: what matters
+    # is whether TeX has the package, which `_style` asks. (NERSC's texlive
+    # module has it; the system has no font.)
+    "text.usetex": True,
+    "font.size": 18,
+    # TrueType rather than matplotlib's default Type 3. Both are vector, but
+    # Type 3 embeds glyphs as bare charprocs with no dependable encoding, so
+    # text in the saved PDF cannot be searched, copied or re-edited as text --
+    # and arXiv and several publishers reject it outright.
+    "pdf.fonttype": 42,
+    "axes.grid": True,
+    "grid.color": "0.85",
+    "grid.linewidth": 0.5,
+    "grid.alpha": 0.6,
+    "grid.linestyle": "--",
+    "lines.markerfacecolor": "none",
+}
+
+
+@contextmanager
+def _style() -> Generator[None]:
+    """Apply the package's figure style, restoring the caller's on the way out.
+
+    Goes on every public `plot_*` function, as `@_style()`. It has to cover the
+    save as well as the drawing: `pdf.fonttype` and the LaTeX preamble are read
+    when the file is written, not when an artist is made.
+    """
+    style: dict[RcKeyType, Any] = dict(_STYLE)
+    if _has_latex_package("cochineal.sty"):
+        style["text.latex.preamble"] = r"\usepackage{cochineal}"
+    with mpl.rc_context(rc=style):
+        yield
 
 
 # One place for the figure's visual hierarchy, rather than seven literals
@@ -526,6 +546,7 @@ def _plot_level(
     )
 
 
+@_style()
 def plot_levels(
     test_dataset: ArrayDataset,
     g: DeconvolveModel,
@@ -546,6 +567,7 @@ def plot_levels(
     _plot_level(particle, particle_path, variables)
 
 
+@_style()
 def plot_losses(
     history: dict[str, list[float]],
     save_path: Path = Path("plots/losses.pdf"),
@@ -815,6 +837,7 @@ def _selection_legend(legend_ax: Axes, mmd_ax: Axes) -> None:
     _ = legend_ax.legend(handles=handles, labels=labels, loc="center", frameon=True)
 
 
+@_style()
 def plot_selection(
     history: dict[str, list[float]],
     best_epoch: int,

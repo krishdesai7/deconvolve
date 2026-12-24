@@ -46,11 +46,23 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from deconvolve.coretypes import DeconvolveModel, EventArray
     from deconvolve.evaluation import BaselineOverlay, CurveStyle
+
+
+@pytest.fixture(autouse=True)
+def _package_style() -> Iterator[None]:
+    """Hold the figure style open for the whole test.
+
+    These tests draw panels directly, or capture a figure and measure it after
+    `plot_levels` has returned and put the caller's style back.
+    """
+    with plotting._style():
+        yield
+
 
 type DrawnCalls = list[tuple[tuple[Any, ...], dict[str, Any]]]
 

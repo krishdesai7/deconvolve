@@ -5,7 +5,7 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import DEFAULT_PURITY_THRESHOLD, EVENT_DTYPE
 
 from tests._run_config import run_config_dict
 
@@ -173,7 +173,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     with caplog.at_level(logging.INFO, logger="deconvolve.baselines.ibu"):
         _ = ibu.evaluate_single(
             run_dir,
-            purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+            purity_threshold=DEFAULT_PURITY_THRESHOLD,
             force=False,
             n_iterations=10,
         )

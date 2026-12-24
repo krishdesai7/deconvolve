@@ -101,7 +101,8 @@ fi
 # whatever else is on PATH.
 source "${PROJECT_DIR}/scripts/_lmod.zsh"
 
-# the figures `train` and `plot` draw are typeset by LaTeX (`text.usetex`), and `plotting` asks `kpsewhich` at import whether `cochineal.sty` exists.
+# `report` draws figures typeset by LaTeX (`text.usetex`) as well as compiling
+# the PDF, and `plotting` asks `kpsewhich` whether `cochineal.sty` exists.
 if (( ! $+commands[pdflatex] )); then
   module load texlive
 fi

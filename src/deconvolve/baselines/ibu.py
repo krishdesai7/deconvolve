@@ -16,13 +16,11 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..coretypes import (
-    DEFAULT_PURITY_THRESHOLD,
     EVENT_DTYPE,
     JOINT_METRICS_KEY,
     IBUResult,
@@ -44,6 +42,7 @@ from ._shared import load_populations
 
 if TYPE_CHECKING:
     from logging import Logger
+    from pathlib import Path
     from typing import Any, Final
 
     from numpy._typing import _DTypeLikeFloat
@@ -598,10 +597,10 @@ def evaluate_single(
 
 
 def evaluate_runs(
-    run_dir: Path = Path("runs"),
-    force: bool = False,
-    n_iterations: int = 10,
-    purity_threshold: EVENT_DTYPE = DEFAULT_PURITY_THRESHOLD,
+    run_dir: Path,
+    force: bool,
+    n_iterations: int,
+    purity_threshold: EVENT_DTYPE,
 ) -> None:
     """Run the IBU baseline on completed Deconvolve runs.
 
