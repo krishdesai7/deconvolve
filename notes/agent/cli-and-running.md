@@ -119,11 +119,14 @@ stub worker over the same `.npz` contract and tests the seam instead — see
 
 ## `scripts/submit.zsh`
 
+Like every script here, a convenience helper for Perlmutter; `scripts/README.md`
+lists what another system would need changed.
+
 The full pipeline rather than a bare `deconvolve train`: it loads `texlive`
 first (the figures are typeset with `text.usetex`, so plotting needs LaTeX too, not
 just the report), trains with `--no-plots` (the redraw below would replace
 them), runs the IBU and then the OmniFold baseline on the same
-run directory (the latter under `cudatoolkit/12.9`, unloaded straight after), then
+run directory, then
 runs `deconvolve report`, which draws the figures with both baselines overlaid
 (`_load_baseline_weights` picks up whichever `*_weights.npz` exist when the plots
 are drawn) and leaves a PDF at the top of the run directory. It defaults to the full **twelve**-observable jet run at

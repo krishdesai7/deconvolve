@@ -109,10 +109,13 @@ deconvolve train -r runs/2026-03-14T061023Z
 # Enable debug logging for any command
 deconvolve -L DEBUG train --config params/1d_default.yaml
 
-# SLURM submission
+# SLURM submission (on Perlmutter; see the note below)
 sbatch scripts/submit.zsh --config params/2d_correlated.yaml
 sbatch scripts/submit.zsh -Djets
 ```
+
+> [!NOTE]
+> The scripts in `scripts/` are convenience helpers designed for use on Perlmutter (NERSC). On another system you may need to modify them; [`scripts/README.md`](scripts/README.md#written-for-perlmutter) lists what to change.
 
 | Long option           | Short option | Type          | Default        | Description                                                                         |
 | --------------------- | ------------ | ------------- | -------------- | ----------------------------------------------------------------------------------- |
@@ -319,7 +322,7 @@ Deconvolve/
 │   ├── 2d_correlated.yaml
 │   ├── 4d_correlated.yaml
 │   └── 6d_correlated.yaml
-├── scripts/                      SLURM submission scripts
+├── scripts/                      SLURM submission scripts, for Perlmutter
 │   ├── submit.zsh                 End-to-end jet run: train, IBU, report
 │   ├── submit_omnifold.zsh        OmniFold against an existing run directory
 │   ├── submit_hparam.zsh          Hyperparameter arm sweep

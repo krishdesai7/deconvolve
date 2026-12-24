@@ -3,7 +3,7 @@
 # dependencies = [
 #     "numpy>=2.5.2",
 #     "tensorflow[and-cuda]; sys_platform == 'linux' and platform_machine == 'x86_64'",
-#     "tensorflow; sys_platform == 'darwin'",
+#     "tensorflow>=2.22",
 # ]
 # ///
 """The TensorFlow half of `gpu_coexistence.py`. Never imported -- only `uv run`.
@@ -175,7 +175,7 @@ def _environment(dlopen: dict[str, str]) -> dict[str, object]:
         },
         "ld_library_path": os.environ.get("LD_LIBRARY_PATH", "<unset>")[:600],
         "nvidia_packages": packages,
-        "wheels_preloaded": os.environ.get("_RAN_PROBE_REEXEC") == "1",
+        "wheels_preloaded": os.environ.get("_DECONVOLVE_PROBE_REEXEC") == "1",
         "dlopen": dlopen,
         "nvidia_wheel_libs": _nvidia_wheel_libs(),
     }

@@ -1,5 +1,8 @@
 #!/usr/bin/env zsh
 #
+# A convenience helper written for Perlmutter (NERSC). On any other system it will
+# probably need changes: see "Written for Perlmutter" in `scripts/README.md`.
+#
 # Packed launcher for the bootstrap x seed variance design.
 #
 # One cell is one `deconvolve uncertainty run`, so cells are independent and pack onto

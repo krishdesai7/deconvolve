@@ -4,7 +4,7 @@
 #     "numpy>=2.5.2",
 #     "omnifold",
 #     "tensorflow[and-cuda]; sys_platform == 'linux' and platform_machine == 'x86_64'",
-#     "tensorflow; sys_platform == 'darwin'",
+#     "tensorflow>=2.22",
 # ]
 # ///
 """
@@ -17,15 +17,17 @@ subprocess rather than a module. `uv run` provisions the PEP 723 header above, a
 The header encodes:
 
 * `requires-python = ">=3.12,<3.15"`, the project's own range. The upper bound is
-  required because TensorFlow publishes no 3.15 wheels. 3.14 needs TensorFlow>=2.22.
+  required because TensorFlow publishes no 3.15 wheels.
+* `tensorflow>=2.22`, the version checked on Perlmutter without a CUDA module, and
+  the first with 3.14 wheels.
 * `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.
 
-**On HPC this needs `module load cudatoolkit/12.9` or equivalent.** Without it TF
-cannot reach `libcusolver.so.11`, skips registering every GPU, and runs on the
-CPU. The reported device is written into the result and the host warns about it. See
-`benchmarks/gpu_coexistence.py`.
+No CUDA module is needed: `[and-cuda]` brings the CUDA 12 libraries, and the host
+removes `LD_LIBRARY_PATH` so that a system CUDA cannot shadow them. If TF still
+finds no GPU it runs on the CPU without raising, so the device is written into the
+result and the host warns about it. `benchmarks/_tf_probe_worker.py` diagnoses it.
 """
 
 from __future__ import annotations

@@ -1,4 +1,7 @@
 #!/usr/bin/env zsh
+#
+# A convenience helper written for Perlmutter (NERSC). On any other system it will
+# probably need changes: see "Written for Perlmutter" in `scripts/README.md`.
 #SBATCH -qshared
 #SBATCH -Cgpu
 #SBATCH -N1
@@ -96,14 +99,12 @@ PY
   TRAIN_ARGS+=("-n${N_SAMPLES}" -l3 -u128)
 fi
 
-# `module` is a shell function that only a login shell has; see the comment in
-# `scripts/_lmod.zsh`. Sourced unconditionally: OmniFold needs `cudatoolkit`
-# whatever else is on PATH.
-source "${PROJECT_DIR}/scripts/_lmod.zsh"
-
 # `report` draws figures typeset by LaTeX (`text.usetex`) as well as compiling
 # the PDF, and `plotting` asks `kpsewhich` whether `cochineal.sty` exists.
+# `module` is a shell function that only a login shell has; see the comment in
+# `scripts/_lmod.zsh`.
 if (( ! $+commands[pdflatex] )); then
+  source "${PROJECT_DIR}/scripts/_lmod.zsh"
   module load texlive
 fi
 
@@ -126,7 +127,6 @@ if [[ -z "${RUN_DIR}" ]]; then
   print -u2 "No run directory under runs/ is newer than the start of training."
   exit 1
 fi
-# Done with it; the EXIT trap is needed below for the CUDA toolkit.
 rm -f "${marker}"
 trap - EXIT
 
@@ -134,22 +134,10 @@ echo "Run dir: ${RUN_DIR}"
 
 uv run deconvolve baseline ibu "${RUN_DIR}"
 
-# Without `cudatoolkit/12.9`, TensorFlow cannot reach `libcusolver.so.11`,
-# registers no GPU, and runs on the CPU without raising -- correct weights, tens
-# of times slower. The package warns when the worker reports a CPU; watch for it
-# in the log.
-#
-# Held only for as long as the worker needs it, and released on the way out
-# however this script exits. Not `{ ... } always { ... }`: under `set -e`,
-# ERR_EXIT leaves the shell before the `always` block runs. An EXIT trap fires
-# on both paths.
-module load cudatoolkit/12.9
-trap 'module unload cudatoolkit/12.9' EXIT
-
+# Needs no CUDA module: the worker's TensorFlow brings its own CUDA 12 libraries.
+# If it finds no GPU it runs on the CPU without raising -- correct weights, tens
+# of times slower. The package warns when that happens; watch for it in the log.
 uv run deconvolve baseline omnifold "${RUN_DIR}"
-
-module unload cudatoolkit/12.9
-trap - EXIT
 
 # Draws the figures with both baselines on them, then compiles the PDF. The
 # metrics are already there: `train` and each baseline score themselves.

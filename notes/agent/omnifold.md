@@ -48,16 +48,28 @@ none. Warm it on a login node, the way the jet cache is warmed:
 uv run --no-project src/deconvolve/baselines/_omnifold_worker.py
 ```
 
-## It runs on the CPU, silently, without a CUDA 12 toolkit
+## It runs on the CPU, silently, if TensorFlow cannot load CUDA
 
-**On Perlmutter `module load cudatoolkit/12.9` is mandatory.** The default
-environment leads `LD_LIBRARY_PATH` with four CUDA **13.2** trees and the
-`tensorflow` wheel is a CUDA **12** build; exactly one library goes unreachable,
-`libcusolver.so.11`, and one is enough for TF to skip registering every GPU. It
-then runs on the CPU and **raises nothing** — the weights come back correct,
-tens of times slower, and the baseline looks like it worked.
+One unreachable CUDA library is enough for TensorFlow to skip registering every
+GPU. It then runs on the CPU and **raises nothing** — the weights come back
+correct, tens of times slower, and the baseline looks like it worked.
 
-So the worker reports the device it used and `_warn_if_on_cpu` warns when it was
+**No CUDA module is needed.** `tensorflow[and-cuda]` installs its own CUDA 12
+libraries. Until December 2026 the scripts loaded `cudatoolkit/12.9`, because an
+older TensorFlow (2.19) could not open `libcusolver.so.11` in Perlmutter's default
+environment, which leads `LD_LIBRARY_PATH` with CUDA **13.2** trees. TensorFlow
+2.22.0 gets the GPU there without the module, both with that path and with it
+unset (checked 2026-12-24 with `benchmarks/_tf_probe_worker.py`). The worker
+requires `tensorflow>=2.22` for that reason.
+
+The likely cause of the old failure, never confirmed, is a soname collision.
+`libcusparse.so.12` and `libcurand.so.10` have the same name in CUDA 12 and 13, so
+the 13.2 path supplies them to a CUDA 12 build, and cuSOLVER depends on cuSPARSE.
+2.22 tolerates this, but `_worker_env` in `omnifold_host.py` removes
+`LD_LIBRARY_PATH` from the worker's environment anyway, so the result does not
+depend on the site's defaults.
+
+The worker therefore reports the device it used, and `_warn_if_on_cpu` warns when it was
 not a GPU. That warning is the only signal this failure produces; do not silence
 it. `benchmarks/gpu_coexistence.py` measures the whole thing and its README
 section records the numbers.
@@ -84,12 +96,8 @@ minutes:
 sbatch scripts/submit_omnifold.zsh runs/<timestamp>Z
 ```
 
-Both scripts load `cudatoolkit/12.9`, run the baseline, unload it, then run
-`deconvolve report`, which redraws the figures and rebuilds the PDF. **The module unload is an EXIT trap,
-not zsh's `{ } always { }`** — `always` does not run under `set -e`, which
-ERR_EXIT leaves before reaching, so a failed unfolding would have left the CUDA
-12 toolkit loaded over whatever deconvolve next in the allocation. Measured, not
-assumed.
+Both scripts then run `deconvolve report`, which redraws the figures and rebuilds
+the PDF.
 
 **`module` is not available in a batch script until it is initialised**, which
 is what `scripts/_lmod.zsh` does and every script calling `module` sources
@@ -99,8 +107,7 @@ interactive or login shell reads; a batch script is neither, so it reads
 dies with `command not found: module` — under `set -e`, taking the job with
 it. The asymmetry is confusing precisely because `whence module` at a login
 prompt finds it; `zsh -c 'whence module'` is what the job actually sees.
-`submit.zsh` had the same latent bug in its `module load texlive`, where it cost
-only the PDF because it sits last. `tests/test_scripts.py` asserts the ordering,
+The scripts now need it only for `texlive`. `tests/test_scripts.py` asserts the ordering,
 and `zsh -n` parses every script — a shell script is otherwise covered by
 nothing here.
 

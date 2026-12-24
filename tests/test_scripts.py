@@ -5,9 +5,9 @@ of the suite cannot see at all: a shell script is never imported, never linted
 by ruff and never type-checked, so a syntax error or a missing shell function
 reaches a compute node intact and costs an allocation to discover.
 
-Both checks exist because both have already happened:
+Both of these have already happened:
 
-* `module load cudatoolkit/12.9` died with `command not found: module`. It is a
+* A `module load` died with `command not found: module`. It is a
   shell function a site defines in an rc file, and a batch script runs zsh
   non-interactive and non-login, which does not read those -- so the function is
   present at a prompt and absent in the job. `scripts/_lmod.zsh` initialises it;

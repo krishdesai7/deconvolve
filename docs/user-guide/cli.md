@@ -181,7 +181,7 @@ deconvolve baseline ibu RUN_DIR [--force] [-i<int>] [--purity-threshold <float>]
 
 ### `deconvolve baseline omnifold`
 
-Runs in a separate Python subprocess; needs `uv` on `PATH`, and CUDA 12 (without it, TensorFlow silently falls back to CPU). On many HPC systems, CUDA 12.9 can be loaded with `module load cudatoolkit/12`.
+Runs in a separate Python subprocess; needs `uv` on `PATH`. TensorFlow installs its own CUDA 12 libraries, so no CUDA module is needed, only a compatible NVIDIA driver. If TensorFlow finds no GPU it runs on the CPU, and `deconvolve` logs a warning.
 
 ```shell
 deconvolve baseline omnifold RUN_DIR [--force] [-i<int>] [-e<int>] [-b<int>]

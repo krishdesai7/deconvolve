@@ -57,7 +57,7 @@ Source files carry no pointers into `notes/`; this is the map. Line numbers drif
 | `instrumentation/timing.py:12` `compile_cache_warm`                              | [timing.md](notes/agent/timing.md), [caching.md](notes/agent/caching.md) |
 | `instrumentation/timing.py:356` `write`, `:252` `_ordered`                       | [timing.md](notes/agent/timing.md)                                       |
 | `baselines/omnifold_host.py:1` module docstring                                  | [omnifold.md](notes/agent/omnifold.md)                                   |
-| `baselines/omnifold_host.py:211` `_record_iteration_timings`, `:321`             | [timing.md](notes/agent/timing.md)                                       |
+| `baselines/omnifold_host.py:227` `_record_iteration_timings`, `:323`             | [timing.md](notes/agent/timing.md)                                       |
 | `config/show.py:1` module docstring                                              | [configuration.md](notes/agent/configuration.md)                         |
 
 ## Maintaining This File

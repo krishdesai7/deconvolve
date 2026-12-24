@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
@@ -74,6 +75,19 @@ def worker_script() -> AbstractContextManager[Path]:
     )
 
 
+def _worker_env() -> dict[str, str]:
+    """This process's environment without `LD_LIBRARY_PATH`.
+
+    TensorFlow's `[and-cuda]` extra brings its own CUDA 12 libraries, and
+    `LD_LIBRARY_PATH` can put a system CUDA ahead of them. Some sonames, such as
+    `libcusparse.so.12`, are the same in CUDA 12 and 13, so the loader cannot
+    tell that it has the wrong one.
+    """
+    env: dict[str, str] = dict(os.environ)
+    _ = env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     """Run the worker, translating the two failures a caller can act on."""
     # Fixed argv, no shell; the interpolated elements are paths this process
@@ -95,6 +109,7 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
             capture_output=True,
             text=True,
             check=False,
+            env=_worker_env(),
             timeout=WORKER_TIMEOUT_SECONDS,
         )
     except FileNotFoundError as error:
@@ -124,9 +139,9 @@ def _warn_if_on_cpu(device: str) -> None:
         return
     logger.warning(
         "OmniFold worker deconvolve on %s, not a GPU. TensorFlow does not raise when "
-        "it cannot load its CUDA libraries, it just runs slowly. On Perlmutter "
-        "this is what `module load cudatoolkit/12.9` fixes; see "
-        "benchmarks/gpu_coexistence.py.",
+        "it cannot load its CUDA libraries, it just runs slowly. Run "
+        "benchmarks/_tf_probe_worker.py with `uv run --no-project` on the same "
+        "node to see which library it could not open.",
         device,
     )
 

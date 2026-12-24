@@ -374,8 +374,8 @@ def omnifold_command(
 ) -> None:
     """Run the OmniFold baseline in a quarantined TensorFlow subprocess.
 
-    Needs `uv` on PATH, and on Perlmutter `module load cudatoolkit/12.9` --
-    without it TensorFlow runs on the CPU without raising.
+    Needs `uv` on PATH. TensorFlow brings its own CUDA libraries, so no CUDA
+    module is needed; if it finds no GPU it runs on the CPU, with a warning.
     """
     omnifold_evaluate_runs(run_dir, force, n_iterations, n_epochs, batch_size)
 
