@@ -87,8 +87,8 @@ logger: logging.Logger = logging.getLogger(name="deconvolve.response")
 class Pairs:
     """Row-aligned particle- and detector-level events from one generator."""
 
-    z: NDArray[np.floating]
-    x: NDArray[np.floating]
+    z: EventArray
+    x: EventArray
 
     def __post_init__(self) -> None:
         if self.z.ndim != 2 or self.x.ndim != 2:
@@ -249,7 +249,7 @@ def _balanced(domains: Domains, /) -> Domains:
     )
 
 
-def _inputs(pairs: Pairs, /, *, include_x: bool) -> NDArray[np.floating]:
+def _inputs(pairs: Pairs, /, *, include_x: bool) -> EventArray:
     return np.concatenate((pairs.z, pairs.x), axis=1) if include_x else pairs.z
 
 
@@ -274,9 +274,9 @@ def _fit(
     ).model
 
 
-def _probability(model: KerasModel, inputs: NDArray[np.floating]) -> EventArray:
+def _probability(model: KerasModel, inputs: EventArray) -> NDArray[np.double]:
     predicted = model.predict(inputs, batch_size=8192, verbose=0)
-    return cast("EventArray", np.asarray(predicted).ravel().astype(np.double))
+    return np.asarray(predicted).ravel().astype(np.double)
 
 
 def _measure(

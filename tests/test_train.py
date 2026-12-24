@@ -70,17 +70,19 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-def test_backend_is_jax_pinned_to_single_precision() -> None:
+def test_backend_is_jax_at_the_pinned_precision() -> None:
     """The pin is a package-import side effect, so it needs a guard.
 
-    `JAX_ENABLE_X64=0` means a float64 request is silently truncated rather
-    than refused, which is exactly the kind of thing that goes unnoticed until
-    a run's numbers drift. Asserting the truncation makes the policy explicit.
+    JAX's 64-bit mode has to follow `EVENT_DTYPE`. With it off, a float64
+    request is truncated rather than refused, which is exactly the kind of thing
+    that goes unnoticed until a run's numbers drift.
     """
     import jax.numpy as jnp
 
     assert backend() == "jax"
     assert jnp.zeros(shape=1).dtype == EVENT_DTYPE
+    if np.finfo(EVENT_DTYPE).bits > 32:
+        return
     with pytest.warns(expected_warning=UserWarning, match="float64"):
         assert jnp.zeros(shape=1, dtype="float64").dtype == EVENT_DTYPE
 
@@ -534,11 +536,14 @@ class TestWassersteinSteps:
         ):
             np.testing.assert_array_equal(actual=np.asarray(d_new), desired=before)
             assert not np.allclose(a=np.asarray(g_new), b=np.asarray(before))
-        for before, d_new, g_new in zip(
-            state.d_trainable, after_d.d_trainable, after_g.d_trainable, strict=True
+        for before, g_new in zip(state.d_trainable, after_g.d_trainable, strict=True):
+            np.testing.assert_array_equal(actual=np.asarray(g_new), desired=before)
+        # Not the output bias, which is last: it shifts both classes' scores
+        # equally, so its gradient is zero and only roundoff ever moves it.
+        for before, d_new in zip(
+            state.d_trainable[:-1], after_d.d_trainable[:-1], strict=True
         ):
             assert not np.allclose(a=np.asarray(d_new), b=np.asarray(before))
-            np.testing.assert_array_equal(actual=np.asarray(g_new), desired=before)
 
     def test_losses_are_opposite_and_reported_without_the_penalty(self) -> None:
         """Both steps report `d`'s unpenalised loss, as the BCE path does.
@@ -562,6 +567,10 @@ class TestWassersteinSteps:
     def test_the_penalty_reaches_the_critic_gradient(self) -> None:
         (free, _, _), state, batch = self._setup(lambda_gp=0.0)
         (held, _, _), _, _ = self._setup(lambda_gp=10.0)
+        # The penalty is one-sided, so it is exactly zero for a critic whose
+        # slope is under 1, which about half of all initializations are. Steepen
+        # it so the test does not hang on the draw, which differs by dtype.
+        state = state._replace(d_trainable=[10 * v for v in state.d_trainable])
         unpenalised, _ = free(state, *batch)
         penalised, _ = held(state, *batch)
         assert not all(

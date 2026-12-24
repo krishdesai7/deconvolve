@@ -140,8 +140,8 @@ class TestBinEdges:
                 edges[i], np.linspace(lo, hi, 33, dtype=EVENT_DTYPE)
             )
 
-    def test_edges_are_float32(self) -> None:
-        """`JAX_ENABLE_X64=0` would truncate float64 edges at the trace
+    def test_edges_are_at_the_pin(self) -> None:
+        """At a float32 pin, JAX would truncate float64 edges at the trace
         boundary, so the host and the device would bin against different
         numbers. Deciding the dtype here is what stops that.
         """
@@ -346,6 +346,10 @@ class TestFloat32Histograms:
             atol=1e-12,
         )
 
+    @pytest.mark.skipif(
+        np.finfo(EVENT_DTYPE).bits > 32,
+        reason="at a float64 pin neither path rounds enough to compare",
+    )
     def test_beats_the_float32_numpy_path_it_replaced(self) -> None:
         """Centering the weights before the scatter is what buys this.
 

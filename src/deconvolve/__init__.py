@@ -3,15 +3,14 @@
 A library for training and evaluating reweighting adversarial networks.
 
 Importing anything under `deconvolve` first pins the Keras 3 backend to JAX
-and disables JAX's 64-bit mode. Both settings are read once, when
-`jax`/`keras` are first imported, so they must be in place before any
-submodule imports either. `setdefault` throughout, so that the environment
-can be explicitly overridden.
+and matches the 64-bit modes of both to `EVENT_DTYPE`. Keras reads its settings
+once, when it is first imported, so they must be in place before any submodule
+imports it. A value already in the environment always wins.
 
-The package is float32 end to end. The pin is `EVENT_DTYPE` in
-`deconvolve.coretypes.constants`, with its annotation twin `EventArray` in
-`deconvolve.coretypes.types`; `JAX_ENABLE_X64=0` and the `dtype=` arguments in
-`deconvolve.training.models` follow from it.
+The package runs at one precision end to end, float32 as shipped. The pin is
+`EVENT_DTYPE` in `deconvolve.coretypes.constants`; `EventArray`, the layer
+dtypes in `deconvolve.training.models` and the 64-bit modes set here all follow
+from it.
 
 Import the submodule needed (`from deconvolve.workflows import run`); the CLI
 re-exports below are the sole exception.
@@ -25,17 +24,33 @@ merge, the command spec, `config show`), and by pipeline stage `data`,
 dossier and its template) and `instrumentation` (timing and logging setup).
 """
 
+# ruff: file-ignore[module-import-not-at-top-of-file] -- the pin configures jax and
+# keras, so it has to be read before anything else here is imported
+
 from __future__ import annotations
 
 import os
 from typing import TYPE_CHECKING
+
+import jax
+import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Final
 
 os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unused-call-result]
-os.environ.setdefault(key="JAX_ENABLE_X64", value="0")  # pyrefly: ignore[unused-call-result]
+
+from .coretypes import EVENT_DTYPE
+
+# Left off, a 64-bit pin would not fail: JAX and Keras would each truncate the
+# run to float32 without raising. `jax.config` rather than the environment,
+# because `coretypes` has already imported jax by the time the pin is known.
+_WIDE: Final[bool] = np.finfo(EVENT_DTYPE).bits > 32
+if "JAX_ENABLE_X64" not in os.environ:
+    jax.config.update("jax_enable_x64", _WIDE)
+if _WIDE:
+    os.environ.setdefault(key="KERAS_X64_MODE", value="explicit_x64")  # pyrefly: ignore[unused-call-result]
 
 from . import cli
 from .cli import (

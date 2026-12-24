@@ -303,13 +303,14 @@ class TestLabelledAndPhysicsForms:
                 np.zeros((5, 1), dtype=EVENT_DTYPE), np.zeros((4, 1), dtype=EVENT_DTYPE)
             )
 
-    def test_populations_reject_a_float64_source(self) -> None:
-        """A source that forgot to narrow is caught where its events enter."""
+    def test_populations_reject_a_source_off_the_pin(self) -> None:
+        """A source that forgot to convert is caught where its events enter."""
         valid = self._populations()
-        with pytest.raises(ValueError, match="data is float64"):
+        other = np.single if np.dtype(EVENT_DTYPE) == np.double else np.double
+        with pytest.raises(ValueError, match=f"data is {np.dtype(other)}"):
             _ = Populations(
                 mc=valid.mc,
-                data=cast("EventArray", valid.data.astype(np.double)),
+                data=cast("EventArray", valid.data.astype(other)),
                 truth=valid.truth,
             )
 

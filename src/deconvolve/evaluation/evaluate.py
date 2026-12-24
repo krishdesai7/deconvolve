@@ -208,9 +208,9 @@ def _bin_edges(
     -- enough to drop a value sitting on a boundary into the neighbouring bin.
     Only the `2 x dim` extrema cross back to get them, so this costs nothing.
 
-    They come back **float32**, and that is not incidental: `JAX_ENABLE_X64=0`
-    truncates a float64 array on its way into a traced function, so float64
-    edges would be re-rounded at that boundary and the bin a value lands in
+    They come back at **`EVENT_DTYPE`**, and that is not incidental: at the
+    float32 pin JAX truncates a float64 array on its way into a traced function,
+    so float64 edges would be re-rounded at that boundary and the bin a value lands in
     would stop matching the edges the host computed.
     """
     lo: EventArray = np.asarray(

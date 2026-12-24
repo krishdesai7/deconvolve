@@ -7,7 +7,12 @@ value: `dtype=EVENT_DTYPE`, `NDArray[EVENT_DTYPE]`, `EventArray` in
 `coretypes/types.py` and the layer dtypes in
 `src/deconvolve/training/models.py` all resolve to that one line. Write
 `EVENT_DTYPE` or `EventArray`, never `np.single` or `np.float32`.
-`JAX_ENABLE_X64=0` is the one setting that has to agree with it by hand. There is no dtype parameter
+The package `__init__` turns on JAX's and Keras's 64-bit modes when the pin is
+wider than float32; an explicit `JAX_ENABLE_X64` still wins. So changing the
+precision means editing that one line, and
+`tests/test_source_hygiene.py` rejects a narrow float literal anywhere else in
+the package. Wider types (`np.double`) are fine wherever a calculation needs
+them. float16 is not a usable pin: the losses, MMD and metrics lose too much. There is no dtype parameter
 anywhere in the pipeline and no `astype` on the containers; there used to be
 generics (`Events[T]`, `Populations[T]`, …) whose only purpose was letting IBU
 carry float32 through a float64 pipeline, and with one dtype they were
