@@ -7,31 +7,25 @@
 #     "tensorflow; sys_platform == 'darwin'",
 # ]
 # ///
-"""OmniFold, in the only environment it can run in. Never imported.
-
+"""
 This file is inside the package but is not part of it. Nothing imports it, and
-nothing can: it runs with Keras bound to the TensorFlow
-backend, and `deconvolve` binds Keras to JAX. Keras binds its backend once per
-interpreter, so those two facts are irreconcilable inside one interpreter --
-hence OmniFold is a subprocess rather than a module. The Python version is not part
-of the reason: the backend binding, and the rule that the project environment never
-holds TensorFlow, keep this file out of process. `uv run` provisions the PEP 723
-header above, and `deconvolve.baselines.omnifold_host` on the other side of an
-`.npz` file is the only caller.
+nothing can: it runs with Keras bound to the TensorFlow backend, and `deconvolve` binds
+Keras to JAX. Keras binds its backend once per interpreter, hence OmniFold is a
+subprocess rather than a module. `uv run` provisions the PEP 723 header above, and
+`deconvolve.baselines.omnifold_host`, through an `.npz` file is the only caller.
 
-Three constraints the header encodes, each of which is load-bearing:
+The header encodes:
 
 * `requires-python = ">=3.12,<3.15"`, the project's own range. The upper bound is
-  required: TensorFlow publishes no 3.15 wheels, and without it uv is free to pick
-  an installed 3.15 and fail to resolve. 3.14 needs TensorFlow 2.22 or later.
-* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
+  required because TensorFlow publishes no 3.15 wheels. 3.14 needs TensorFlow>=2.22.
+* `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.
 
-**On Perlmutter this needs `module load cudatoolkit/12.9`.** Without it TF
+**On HPC this needs `module load cudatoolkit/12.9` or equivalent.** Without it TF
 cannot reach `libcusolver.so.11`, skips registering every GPU, and runs on the
-CPU without raising -- so the reported device is written into the result and the
-host warns about it. See `benchmarks/gpu_coexistence.py`.
+CPU. The reported device is written into the result and the host warns about it. See
+`benchmarks/gpu_coexistence.py`.
 """
 
 from __future__ import annotations
@@ -47,17 +41,11 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from numpy.typing import ArrayLike, NDArray
+    from numpy.typing import NDArray
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
 _ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
-
-
-def _as_2d(array: ArrayLike) -> NDArray[np.single]:
-    """OmniFold's `DataLoader` wants `(n, d)`; a 1D observable arrives as `(n,)`."""
-    values: np.typing.NDArray[np.single] = np.asarray(a=array, dtype=np.single)
-    return values[..., np.newaxis] if values.ndim == 1 else values
 
 
 def _device_of(model: object) -> str:
@@ -124,12 +112,10 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
     ] = weighted_binary_crossentropy
 
     started: float = time.perf_counter()
-    x_data: NDArray[np.single] = _as_2d(array=payload["x_data"])
-    x_sim: NDArray[np.single] = _as_2d(array=payload["x_sim"])
-    z_gen: NDArray[np.single] = _as_2d(array=payload["z_gen"])
-    z_target: NDArray[np.single] = (
-        _as_2d(array=payload["z_target"]) if "z_target" in payload else z_gen
-    )
+    x_data: NDArray[np.single] = payload["x_data"]
+    x_sim: NDArray[np.single] = payload["x_sim"]
+    z_gen: NDArray[np.single] = payload["z_gen"]
+    z_target: NDArray[np.single] = payload["z_target"]
 
     out_dir = Path(str(object=payload["out_dir"]))
     out_dir.mkdir(parents=True, exist_ok=True)
