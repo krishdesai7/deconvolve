@@ -582,7 +582,7 @@ def evaluate_single(
     render_metrics(f"{run_dir.name} [IBU]", metrics, list(result.variable_names))
     # The figures were drawn when training finished, before this baseline existed.
     logger.info(
-        "%s: run `deconvolve plot %s` to add the %s overlay to the figures",
+        "%s: run `deconvolve report %s` to add %s to the figures and the PDF",
         run_dir.name,
         run_dir,
         "IBU",

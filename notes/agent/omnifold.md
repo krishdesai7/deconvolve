@@ -84,8 +84,8 @@ minutes:
 sbatch scripts/submit_omnifold.zsh runs/<timestamp>Z
 ```
 
-Both scripts load `cudatoolkit/12.9`, run the baseline, unload it, then redraw the
-figures, re-score and rebuild the report. **The module unload is an EXIT trap,
+Both scripts load `cudatoolkit/12.9`, run the baseline, unload it, then run
+`deconvolve report`, which redraws the figures and rebuilds the PDF. **The module unload is an EXIT trap,
 not zsh's `{ } always { }`** — `always` does not run under `set -e`, which
 ERR_EXIT leaves before reaching, so a failed unfolding would have left the CUDA
 12 toolkit loaded over whatever deconvolve next in the allocation. Measured, not
@@ -112,14 +112,14 @@ exists in `artifacts/` when the figures are drawn, so:
 
 ```zsh
 deconvolve baseline omnifold runs/<timestamp>Z   # writes omnifold_weights.npz
-deconvolve plot runs/<timestamp>Z                 # reloads, redraws with it
+deconvolve report runs/<timestamp>Z               # redraws with it, rebuilds the PDF
 ```
 
-`plot` reloads the saved generator rather than training, so the redraw is cheap
-and the run is untouched. `train --load-run` draws the same figures, and once
-was the only way to; it was not discoverable as "add the baselines to the
-plots", so `deconvolve plot` (`workflows/plot.py`) now names that step, and the
-baseline commands log a pointer to it when they finish.
+`report` sees that the weights are new and redraws first (see
+[reporting.md](reporting.md)), reloading the saved generator rather than
+training, so the redraw is cheap and the run is untouched. `deconvolve plot` and
+`train --load-run` draw the same figures. The baseline commands log a pointer to
+`deconvolve report` when they finish.
 
 `evaluation.plotting.BaselineOverlay` is what made a second baseline cheap. The overlay
 used to be a bare `ibu_weights: list[EventArray] | None` threaded through six

@@ -37,6 +37,7 @@ from ..evaluation import (
     plot_selection,
 )
 from ..instrumentation import SHARED_PHASES, SHARED_TIMINGS_FILE, phase, report, write
+from ..reporting.inputs import hash_files, recording
 from ..training import (
     MMD_SUBSAMPLE,
     bandwidths,
@@ -51,7 +52,7 @@ from ..training.models import load_model
 
 if TYPE_CHECKING:
     from logging import Logger
-    from typing import Any
+    from typing import Any, Final
 
     from jax._src.basearray import Array
     from numpy.typing import NDArray
@@ -68,6 +69,9 @@ if TYPE_CHECKING:
 
 
 logger: Logger = logging.getLogger(name=__name__)
+
+FIGURES: Final = ("detector_level.pdf", "particle_level.pdf", "losses.pdf")
+"""The figures every run has; `selection.pdf` needs a `val_mmd` history."""
 
 
 def _prepare_gaussian(
@@ -232,6 +236,20 @@ def _display_variables(
     return variables if dataset == DatasetName.jets else None
 
 
+def figure_inputs(run_dir: Path, /) -> dict[str, str]:
+    """Hashes of the files a run's figures are drawn from, baselines included."""
+    artifacts: Path = artifacts_dir(run_dir)
+    return hash_files(
+        [
+            run_dir / RUN_CONFIG_FILE,
+            artifacts / "generator.keras",
+            artifacts / "history.npz",
+            artifacts / "ibu_weights.npz",
+            artifacts / "omnifold_weights.npz",
+        ]
+    )
+
+
 def _draw_figures(
     run_dir: Path,
     splits: DatasetSplits,
@@ -265,22 +283,26 @@ def _draw_figures(
     """
     if not plots:
         return
+    # Hashed before the files are read, so a baseline finishing mid-draw leaves
+    # the figures stale instead of recorded as including it.
+    inputs: dict[str, str] = figure_inputs(run_dir)
     baselines: list[BaselineOverlay] = _load_baseline_weights(run_dir, dim)
     artifacts: Path = artifacts_dir(run_dir)
-    plot_levels(
-        splits.test,
-        g,
-        detector_path=artifacts / "detector_level.pdf",
-        particle_path=artifacts / "particle_level.pdf",
-        var_info=var_info,
-        baselines=baselines,
-        variables=variables,
-    )
-    plot_losses(history, save_path=artifacts / "losses.pdf", objective=objective)
-    if "val_mmd" in history:
-        plot_selection(history, best_epoch, save_path=artifacts / "selection.pdf")
-    else:
-        logger.debug(msg="No val_mmd in history, skipping selection.pdf")
+    with recording(run_dir, "figures", inputs):
+        plot_levels(
+            splits.test,
+            g,
+            detector_path=artifacts / "detector_level.pdf",
+            particle_path=artifacts / "particle_level.pdf",
+            var_info=var_info,
+            baselines=baselines,
+            variables=variables,
+        )
+        plot_losses(history, save_path=artifacts / "losses.pdf", objective=objective)
+        if "val_mmd" in history:
+            plot_selection(history, best_epoch, save_path=artifacts / "selection.pdf")
+        else:
+            logger.debug(msg="No val_mmd in history, skipping selection.pdf")
 
 
 def _load_baseline_weights(

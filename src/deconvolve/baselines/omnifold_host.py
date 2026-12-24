@@ -295,7 +295,7 @@ def evaluate_single(
     # The figures were drawn when training finished, before this baseline
     # existed; nothing redraws them on its own.
     logger.info(
-        "%s: run `deconvolve plot %s` to add the %s overlay to the figures",
+        "%s: run `deconvolve report %s` to add %s to the figures and the PDF",
         run_dir.name,
         run_dir,
         "OmniFold",

@@ -45,7 +45,7 @@ Several commands can run over the same directory, for example `train`, then `tra
 
 ## Work shared by all methods
 
-The figures overlay <span style="font-variant: small-caps;">Deconvolve</span>, IBU and <span style="font-variant: small-caps;">OmniFold</span> together, so the time spent drawing them is not charged to any one method. `train`'s `plots` phase is written to `artifacts/timings_shared.json`, and so is `deconvolve plot`, which redraws the figures once the baselines have run. Its phases are `parse_config`, `data`, `load` and `plots`. The report shows this file as its own block, after the methods' blocks.
+The figures overlay <span style="font-variant: small-caps;">Deconvolve</span>, IBU and <span style="font-variant: small-caps;">OmniFold</span> together, so the time spent drawing them is not charged to any one method. `train`'s `plots` phase is written to `artifacts/timings_shared.json`, and so is the redraw that `deconvolve plot`, or `deconvolve report` after a new baseline, makes. Its phases are `parse_config`, `data`, `load` and `plots`. The report shows this file as its own block, after the methods' blocks.
 
 ---
 

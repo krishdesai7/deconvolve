@@ -168,7 +168,7 @@ One PDF dossier per run built from the JSON a run already writes. Contains confi
 # Compile runs/<timestamp>/report.pdf
 deconvolve report runs/2026-03-14T061023Z
 
-# Rebuild one that already exists
+# Recompile even if nothing has changed
 deconvolve report runs/2026-03-14T061023Z --force
 
 # Emit artifacts/report.tex alone, without a TeX installation
@@ -202,8 +202,8 @@ OmniFold is the second baseline this project implements. It runs in its own PEP 
 # OmniFold — single run (writes metrics_omnifold.json)
 deconvolve baseline omnifold runs/2026-03-14T061023Z
 
-# Redraw the figures with the IBU and OmniFold overlays
-deconvolve plot runs/2026-03-14T061023Z
+# Redraw the figures with the IBU and OmniFold overlays, and rebuild the PDF
+deconvolve report runs/2026-03-14T061023Z
 ```
 
 `uv` must be on `PATH`, and its worker environment should be warmed on a login node before running on a cluster with no outbound network:
@@ -385,6 +385,7 @@ runs/<timestamp>/
 - **`timings.json`** -- Per-phase wall clock, when the run was made under `DECONVOLVE_TIMING=1`
 - **`timings_ibu.json`**/**`timings_omnifold.json`** -- Each baseline's own per-phase wall clock (if run)
 - **`timings_shared.json`** -- Wall clock of work done for every method at once: drawing the figures
+- **`inputs.json`** -- Hashes of what the figures and report were made from, so `deconvolve report` rebuilds only what changed
 - **`report.tex`** -- The LaTeX source `deconvolve report` compiles into the run root's `report.pdf`
 
 ## Training Hyperparameters

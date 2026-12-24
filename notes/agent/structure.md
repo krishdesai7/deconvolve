@@ -44,9 +44,12 @@ src/deconvolve/                      Python package
 │   └── plotting.py             Detector-level, particle-level, and loss curve plots
 ├── workflows/
 │   ├── train.py                Training and reload workflow behind `deconvolve train`
+│   ├── plot.py                 Redraw behind `deconvolve plot`
+│   ├── report.py               Redraw-if-stale, then compile, behind `deconvolve report`
 │   └── leakage.py              Data-poisoning leakage check behind `deconvolve leakage-check`
 ├── reporting/
-│   ├── report.py               PDF dossier behind `deconvolve report` (see reporting.md)
+│   ├── report.py               Renders and compiles the PDF dossier (see reporting.md)
+│   ├── inputs.py               Hash record of what each output was made from (see reporting.md)
 │   └── templates/
 │       └── report.tex          LaTeX skeleton `report.py` fills in; see reporting.md
 └── instrumentation/
@@ -79,6 +82,7 @@ runs/<timestamp>Z/             One run. Two files at the top, the rest below:
     ├── timings.json            Merged across passes (see timing.md)
     ├── timings_shared.json     Figure drawing, which belongs to every method (see timing.md)
     ├── detector_level.pdf, particle_level.pdf, losses.pdf, selection.pdf
+    ├── inputs.json             Hashes of what the figures and report were made from
     └── report.tex               The filled-in template, kept for debugging
 .cache/                        Regenerable cache; relocatable via DECONVOLVE_CACHE_DIR (see caching.md)
 ├── gaussian_*.npz              Generated Gaussian datasets, keyed on the promoted covariances

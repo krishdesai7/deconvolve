@@ -3,8 +3,9 @@
 The figures are drawn once at the end of `deconvolve train`, which is before
 either baseline can have run. The baselines write their weights
 (`ibu_weights.npz`, `omnifold_weights.npz`) next to the run's other artifacts
-and stop there, so this is the step that puts their overlays on the plots --
-and the way to draw a run trained with `--no-plots` at all.
+and stop there, so a redraw is what puts their overlays on the plots.
+`deconvolve report` does one by itself when the weights have changed; run this
+directly after changing the plotting code, which that check does not see.
 
 Nothing is trained and nothing is scored. Everything comes from the run
 directory: `config.json` rebuilds the same dataset (same `data_seed`, so the

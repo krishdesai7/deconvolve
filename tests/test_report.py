@@ -593,19 +593,83 @@ def test_a_missing_pdflatex_names_the_binary_and_the_escape_hatch(
         _ = report.build_report(reference_run)
 
 
-def test_an_existing_report_is_not_rebuilt_without_force(
-    reference_run: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.fixture
+def compiled(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Stand in for `pdflatex`, recording each run it was asked to compile."""
+    calls: list[Path] = []
+
+    def fake_compile(_source: Path, _artifacts: Path, run_dir: Path, /) -> None:
+        calls.append(run_dir)
+        _ = (run_dir / "report.pdf").write_bytes(b"%PDF-1.5")
+
+    monkeypatch.setattr(report, "_compile", fake_compile)
+    return calls
+
+
+def test_an_unchanged_report_is_recompiled_only_under_force(
+    reference_run: Path, compiled: list[Path]
 ) -> None:
-    pdf: Path = reference_run / "report.pdf"
-    _ = pdf.write_bytes(b"stale")
-
-    def _fail(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("compiled despite an existing report.pdf")
-
-    monkeypatch.setattr(report, "_compile", _fail)
-
+    pdf: Path = report.build_report(reference_run)
     assert report.build_report(reference_run) == pdf
-    assert pdf.read_bytes() == b"stale"
+    assert len(compiled) == 1
+
+    _ = report.build_report(reference_run, force=True)
+    assert len(compiled) == 2
+
+
+@pytest.mark.parametrize(
+    "name", ["metrics_ibu.json", "timings.json", "particle_level.pdf"]
+)
+def test_anything_the_report_shows_makes_it_stale(
+    reference_run: Path, compiled: list[Path], name: str
+) -> None:
+    _ = report.build_report(reference_run)
+    (reference_run / "artifacts" / name).unlink()
+
+    _ = report.build_report(reference_run)
+
+    assert len(compiled) == 2
+
+
+def test_a_report_with_no_record_is_recompiled(
+    reference_run: Path, compiled: list[Path]
+) -> None:
+    """A PDF from before `inputs.json` existed cannot be vouched for."""
+    _ = (reference_run / "report.pdf").write_bytes(b"old")
+
+    _ = report.build_report(reference_run)
+
+    assert len(compiled) == 1
+
+
+def test_a_copied_run_is_still_up_to_date(
+    reference_run: Path, compiled: list[Path], tmp_path: Path
+) -> None:
+    """Neither the new path nor the reset modification times may count."""
+    _ = report.build_report(reference_run)
+    copy: Path = tmp_path / "elsewhere" / reference_run.name
+    _ = shutil.copytree(reference_run, copy, copy_function=shutil.copyfile)
+
+    _ = report.build_report(copy)
+
+    assert len(compiled) == 1
+
+
+def test_a_failed_compile_leaves_the_report_stale(
+    reference_run: Path, monkeypatch: pytest.MonkeyPatch, compiled: list[Path]
+) -> None:
+    _ = report.build_report(reference_run)
+
+    def _fail(*_args: object) -> None:
+        raise RuntimeError("pdflatex failed")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(report, "_compile", _fail)
+        with pytest.raises(RuntimeError, match="pdflatex failed"):
+            _ = report.build_report(reference_run, force=True)
+
+    _ = report.build_report(reference_run)
+    assert len(compiled) == 2
 
 
 def test_the_compile_invocation_is_absolute_and_non_interactive(

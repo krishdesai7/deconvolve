@@ -26,9 +26,8 @@ from .coretypes import (
 )
 from .evaluation import evaluate_runs
 from .instrumentation import configure_logging
-from .reporting import build_report
 from .uncertainty import DesignSpec, collect, freeze_design, load_frozen, run_cell
-from .workflows import plot_runs, run, run_leakage_check
+from .workflows import plot_runs, report_run, run, run_leakage_check
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -304,9 +303,9 @@ def plot_command(
 ) -> None:
     """Redraw a run's figures, overlaying whichever baselines have run.
 
-    Run it after `deconvolve baseline ibu` / `omnifold` to add their curves,
-    then `deconvolve report RUN_DIR --force` to carry them into the PDF.
-    Nothing is retrained or rescored.
+    `deconvolve report` does this by itself when a baseline has been added; use
+    this to redraw after changing the plotting code. Nothing is retrained or
+    rescored.
     """
     plot_runs(run_dir)
 
@@ -315,7 +314,8 @@ def plot_command(
 def report_command(
     run_dir: Annotated[Path, typer.Argument(help="Run directory to report on.")],
     force: Annotated[
-        bool, typer.Option("--force", help="Rebuild an existing report.pdf.")
+        bool,
+        typer.Option("--force", help="Recompile even if report.pdf is up to date."),
     ] = False,
     compile_pdf: Annotated[
         bool,
@@ -325,8 +325,15 @@ def report_command(
         ),
     ] = True,
 ) -> None:
-    """Compile a run directory into one PDF dossier."""
-    _ = build_report(run_dir, force=force, compile_pdf=compile_pdf)
+    """Compile a run directory into one PDF dossier.
+
+    Redraws the figures first if a baseline or anything else they show has
+    changed, and does nothing if the PDF is already up to date.
+    """
+    try:
+        _ = report_run(run_dir, force=force, compile_pdf=compile_pdf)
+    except FileNotFoundError as error:
+        raise typer.BadParameter(str(object=error)) from error
 
 
 @baseline_app.command(name="ibu")

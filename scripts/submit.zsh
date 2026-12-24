@@ -8,15 +8,15 @@
 
 # Deconvolve's own run is ~4 minutes; OmniFold alone measured ~41 for the
 # shipped configuration (1.6M samples, 12 jet observables, 3 iterations, 50
-# epochs); the redraw, metrics and report on top are a few more. ~50 in all, so
+# epochs); the redraw and report on top are a few more. ~50 in all, so
 # 75 is ~1.5x margin, matching `submit_omnifold.zsh`.
 #SBATCH -t01:15:00
 
 #SBATCH -Jdeconvolve_e2e
 #SBATCH -oslurm-%j.log
 
-# The whole pipeline in one job: train -> IBU -> OmniFold -> redraw with both
-# baselines -> metrics -> report.
+# The whole pipeline in one job: train -> IBU -> OmniFold -> report,
+# which draws the figures with both baselines on them.
 #
 # OmniFold's worker has its own uv environment (a PEP 723 script, not in
 # `uv.lock`), and first use downloads ~3.5GB of CUDA wheels, which a compute
@@ -46,7 +46,7 @@ for (( i = 1; i <= $#; i++ )); do
 done
 echo "dataset = ${DATASET}"
 
-# `--no-plots`: `plot` redraws every figure once both baselines exist, so a
+# `--no-plots`: `report` redraws every figure once both baselines exist, so a
 # draw at the end of `train` would be thrown away. `--plots` on the command line
 # still wins.
 TRAIN_ARGS=("-D${DATASET}" --no-plots)
@@ -150,11 +150,8 @@ uv run deconvolve baseline omnifold "${RUN_DIR}"
 module unload cudatoolkit/12.9
 trap - EXIT
 
-# `plot` reloads the saved generator and redraws the figures with both
-# baselines on them: `_load_baseline_weights` picks up whichever
-# `*_weights.npz` exist at draw time.
-uv run deconvolve plot "${RUN_DIR}"
-uv run deconvolve evaluate "${RUN_DIR}" --force
+# Draws the figures with both baselines on them, then compiles the PDF. The
+# metrics are already there: `train` and each baseline score themselves.
 uv run deconvolve report "${RUN_DIR}"
 
 echo "Artifacts in ${RUN_DIR}:"

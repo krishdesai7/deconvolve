@@ -64,6 +64,15 @@ def _reject_unordered(variables: Sequence[str], /) -> None:
         raise ValueError("variables must name at least one observable")
 
 
+def missing_jet_caches(
+    variables: Sequence[str], cache_dir: Path = CACHE_DIR
+) -> list[str]:
+    """The `variables` whose `.npz` is not in `cache_dir`, so would be downloaded."""
+    return [
+        v for v in variables if not (cache_dir / f"{CACHE_FILENAMES[v]}.npz").exists()
+    ]
+
+
 def load_jet_dataset(
     n_samples: int = 500_000,
     batch_size: int = 1024,
@@ -107,10 +116,7 @@ def load_jet_dataset(
     # summation keeps them accurate).
     scalar: np.dtype[EVENT_DTYPE] = np.dtype(EVENT_DTYPE)
 
-    missing: list[str] = [
-        v for v in variables if not (cache_dir / f"{CACHE_FILENAMES[v]}.npz").exists()
-    ]
-    if missing:
+    if missing_jet_caches(variables, cache_dir):
         note("downloaded from Zenodo", to="data")
         logger.info(msg="Jet data not found in cache; downloading from Zenodo.")
         download_jet_data(cache_dir)

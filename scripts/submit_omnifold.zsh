@@ -7,8 +7,8 @@
 #SBATCH -c32
 
 # The OmniFold half alone measured ~41 minutes for the shipped configuration
-# (1.6M samples, 12 jet observables, 3 iterations, 50 epochs). The redraw,
-# metrics and report on top are a few minutes. 75 is ~1.5x the whole pipeline
+# (1.6M samples, 12 jet observables, 3 iterations, 50 epochs). The redraw
+# and report on top are a few minutes. 75 is ~1.5x the whole pipeline
 # and still well inside what `shared` backfills.
 #SBATCH -t01:15:00
 
@@ -75,15 +75,10 @@ uv run deconvolve baseline omnifold "${RUN_DIR}" "${@:2}"
 module unload cudatoolkit/12.9
 trap - EXIT
 
-# `plot` reloads the saved generator and redraws the figures, putting the
-# OmniFold curve on them: `_load_baseline_weights` picks up whichever
-# `*_weights.npz` exist at draw time. Then re-score, so `metrics.json` and the
-# report agree with the figures. LaTeX is loaded first because the figures are
-# typeset by it (`text.usetex`), not just the report.
+# Redraws the figures with the OmniFold curve on them, then recompiles the PDF.
+# Both need LaTeX: the figures are typeset by it too (`text.usetex`).
 module load texlive
-uv run deconvolve plot "${RUN_DIR}"
-uv run deconvolve evaluate "${RUN_DIR}" --force
-uv run deconvolve report "${RUN_DIR}" --force
+uv run deconvolve report "${RUN_DIR}"
 
 echo "Artifacts in ${RUN_DIR}:"
 ls -1 "${RUN_DIR}"

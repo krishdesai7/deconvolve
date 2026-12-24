@@ -122,7 +122,7 @@ deconvolve evaluate RUN_DIR [--force]
 
 ## `deconvolve plot`
 
-Redraw a run's figures, or those of every run under a parent directory, overlaying whichever baselines have been run (see [Reporting & Artifacts](reporting.md)). Nothing is retrained or rescored. Run it after `deconvolve baseline ibu` or `omnifold`, then rebuild the report with [`deconvolve report`](#deconvolve-report) to carry the new figures into the PDF.
+Redraw a run's figures, or those of every run under a parent directory, overlaying whichever baselines have been run (see [Reporting & Artifacts](reporting.md)). Nothing is retrained or rescored. [`deconvolve report`](#deconvolve-report) does this by itself when a baseline has been added, so it is only needed after changing the plotting code, or to download missing jet data.
 
 Usage:
 
@@ -138,7 +138,7 @@ deconvolve plot RUN_DIR
 
 ## `deconvolve report`
 
-Compile a run directory into one PDF dossier (see [Reporting & Artifacts](reporting.md)).
+Compile a run directory into one PDF dossier (see [Reporting & Artifacts](reporting.md)). The figures are redrawn first if anything they show has changed, such as a new baseline. If nothing has changed, the existing PDF is kept.
 
 Usage:
 
@@ -152,8 +152,8 @@ deconvolve report RUN_DIR [--force] [--no-compile]
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--force` | `bool` | `False` | Rebuild an existing `report.pdf`. |
-| `--compile`/`--no-compile` | `bool` | `True` | Compile the LaTeX, or stop at `artifacts/report.tex`. |
+| `--force` | `bool` | `False` | Recompile even if `report.pdf` is up to date. |
+| `--compile`/`--no-compile` | `bool` | `True` | Compile the LaTeX, or stop at `artifacts/report.tex` without redrawing the figures. |
 
 ---
 

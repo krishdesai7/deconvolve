@@ -421,9 +421,9 @@ def write(
     """Merge this pass's phases into `filename`. A no-op when timing is off
     or nothing was timed.
 
-    `scripts/submit.zsh` makes three passes over one run directory -- train,
-    baseline, then reload for the figures -- so an overwriting writer would
-    let the reload pass destroy the training numbers on every pipeline run.
+    Several commands can run over one run directory -- train, then a reload or
+    a rescore -- so an overwriting writer would let the later pass destroy the
+    training numbers.
     Phases merge by name instead: this pass's record replaces a same-named one
     from an earlier pass and leaves the rest untouched. `pass_name` names
     which invocation produced each row.
