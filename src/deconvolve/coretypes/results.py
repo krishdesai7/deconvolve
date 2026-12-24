@@ -31,7 +31,7 @@ class IBUResult:
     metrics: dict[str, MetricRecord]
     variable_names: tuple[str, ...]
     weights: EventArray
-    outcomes: tuple[VariableOutcome, ...]
     # Scored with the product of the per-variable weights; see
     # `baselines.ibu.joint_weights`.
     joint: dict[str, JointMetricRecord]
+    outcomes: tuple[VariableOutcome, ...]

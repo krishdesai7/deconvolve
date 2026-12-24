@@ -25,7 +25,9 @@
   and declare its dimensions with `coretypes.shapes.static_jaxtyping`; use `""`
   if it has none, since an undeclared function is not shape-checked. Elsewhere
   (`training/mmd.py`) use Pyrefly's own `Array[[N, D]]` with `IntVar` type
-  parameters. Calls into a `@jax.jit` function are checked for rank only.
+  parameters. A module-level `type` alias needs the native syntax too: jaxtyping
+  shapes inside one are dropped without a diagnostic. Calls into a `@jax.jit`
+  function are checked for rank only.
 - TensorFlow is not a dependency, direct or transitive. JAX is the only array
   backend in the build, so nothing here has to negotiate for the GPU.
 

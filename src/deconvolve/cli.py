@@ -6,7 +6,6 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, override
 
-import numpy as np
 import typer
 from typer.core import TyperGroup, TyperOption
 
@@ -17,6 +16,7 @@ from .config.spec import build_spec
 from .coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
+    EVENT_DTYPE,
     POISON_SENTINEL,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
@@ -336,13 +336,13 @@ def ibu_command(
     ],
     force: bool = False,
     n_iterations: Annotated[int, typer.Option("--niter", "-i", min=1)] = 10,
-    purity_threshold: float = DEFAULT_PURITY_THRESHOLD,
+    purity_threshold: float = float(DEFAULT_PURITY_THRESHOLD),
 ) -> None:
     ibu_evaluate_runs(
         run_dir,
         force,
         n_iterations,
-        purity_threshold=np.double(purity_threshold),
+        EVENT_DTYPE(purity_threshold),
     )
 
 

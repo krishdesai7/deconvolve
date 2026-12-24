@@ -310,7 +310,7 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
     return ordered if len(ordered) == len(variables) else tuple(range(len(variables)))
 
 
-DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5)
+DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=EVENT_DTYPE)
 TRUTH_SENTINEL: Final = np.double(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 

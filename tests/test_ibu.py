@@ -241,7 +241,7 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
         mc_sim=mc_sim,
         observed=observed,
         n_iterations=4,
-        purity_threshold=0.5,
+        purity_threshold=EVENT_DTYPE(0.5),
     )
 
     assert result.outcome.status == "completed"
@@ -352,7 +352,9 @@ def test_run_and_evaluate_returns_named_aligned_result(
     )
     config = _config(dim=1)
 
-    result = ibu._run_and_evaluate(config, n_iterations=2)
+    result = ibu._run_and_evaluate(
+        config, purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD, n_iterations=2
+    )
 
     assert isinstance(result, ibu.IBUResult)
     assert result.variable_names == ("dim_0",)
@@ -373,15 +375,15 @@ def test_run_and_evaluate_returns_named_aligned_result(
     [
         (0, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
         (True, ibu.DEFAULT_PURITY_THRESHOLD, "n_iterations"),
-        (1, np.double(np.nan), "purity_threshold"),
-        (1, np.double(-0.1), "purity_threshold"),
+        (1, EVENT_DTYPE(np.nan), "purity_threshold"),
+        (1, EVENT_DTYPE(-0.1), "purity_threshold"),
         (1, EVENT_DTYPE(1.1), "purity_threshold"),
     ],
 )
 def test_run_and_evaluate_validates_controls_before_loading_data(
     monkeypatch: pytest.MonkeyPatch,
     n_iterations: int,
-    purity_threshold: np.double,
+    purity_threshold: EVENT_DTYPE,
     message: str,
 ) -> None:
     monkeypatch.setattr(
@@ -478,7 +480,12 @@ def _run_with_ibu(
     generator.save(artifacts_dir(run_dir) / "generator.keras")
 
     _ = evaluate.evaluate_run(run_dir)
-    _ = ibu.evaluate_single(run_dir)
+    _ = ibu.evaluate_single(
+        run_dir,
+        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        force=False,
+        n_iterations=10,
+    )
     return run_dir
 
 
@@ -629,7 +636,12 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
     outcomes_path.unlink()
     _ = metrics_path.write_text(data="{}")  # simulates the incomplete state
 
-    _ = ibu.evaluate_single(run_dir)
+    _ = ibu.evaluate_single(
+        run_dir,
+        purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+        force=False,
+        n_iterations=10,
+    )
 
     assert outcomes_path.exists()
     assert json.loads(metrics_path.read_text()) != {}

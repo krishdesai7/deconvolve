@@ -31,7 +31,7 @@ from __future__ import annotations
 import logging
 import operator
 import os
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
 
 import jax
 import jax.numpy as jnp
@@ -72,6 +72,7 @@ if TYPE_CHECKING:
     from jax.stages import Compiled
     from jaxtyping import PRNGKeyArray
     from numpy.typing import NDArray
+    from shape_extensions import IntVar
 
     from ..coretypes import (
         ZXY,
@@ -250,6 +251,23 @@ class RunCarry(NamedTuple):
 
     state: TrainState
     key: PRNGKeyArray
+
+
+# Pyrefly's own shape syntax: it drops jaxtyping shapes inside a module-level
+# alias, silently. `type` never evaluates these, so nothing sees them at runtime.
+type OnePass = Callable[
+    [TrainState, PRNGKeyArray], tuple[TrainState, Array[[]], Array[[]]]
+]
+"""One epoch of updates: `(state, key) -> (state, train_d, train_g)`."""
+
+type Evaluate = Callable[[TrainState, EvalSplit], Array[[]]]
+"""`d`'s unpenalised loss over a whole split."""
+
+type EpochOutputs = tuple[Array[[3]], EpochParams]
+"""What one epoch emits: its `_HISTORY_KEYS` row and its parameters."""
+
+type EpochFn = Callable[[RunCarry, Array[[]]], tuple[RunCarry, EpochOutputs]]
+"""The scan body over epochs."""
 
 
 @jaxtyped(typechecker=beartype)
@@ -439,6 +457,14 @@ def _critic_loss_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
     return -critic_gap_from_sums(sums)
 
 
+class _BatchSums(Protocol):
+    """One batch reduced to an objective's sums; the four arrays share a length."""
+
+    def __call__[N: IntVar](
+        self, d_out: Array[[N]], y: Array[[N]], w: Array[[N]], mask: Array[[N]], /
+    ) -> Array: ...
+
+
 class _ObjectiveFns(NamedTuple):
     """`d`'s unpenalised loss under one objective, split in two.
 
@@ -447,7 +473,7 @@ class _ObjectiveFns(NamedTuple):
     validation once per split, so both report the same quantity.
     """
 
-    sums: Callable[..., Array]
+    sums: _BatchSums
     from_sums: Callable[[Array], Array]
     n_sums: int
 
@@ -706,9 +732,7 @@ def _make_pass(
     *,
     batch_size: int,
     n_disc_steps: int,
-) -> Callable[
-    [TrainState, PRNGKeyArray], tuple[TrainState, Float[Array, ""], Float[Array, ""]]
-]:
+) -> OnePass:
     """Build the scanned pass over one epoch's grouped batch indices.
 
     `d` updates every batch and `g` once per group of `n_disc_steps`, the usual
@@ -751,9 +775,7 @@ def _make_pass(
     return one_pass
 
 
-def _make_eval(
-    eval_step: EvalStep, objective: Objective
-) -> Callable[[TrainState, EvalSplit], Float[Array, ""]]:
+def _make_eval(eval_step: EvalStep, objective: Objective) -> Evaluate:
     """Build the scanned forward pass over a pre-batched, masked split.
 
     The scan adds up the sums `eval_step` hands back, and `objective` combines
@@ -767,7 +789,12 @@ def _make_eval(
         @static_jaxtyping("b d")
         def _body(
             acc: Float[Array, " k"],
-            batch: tuple[Float[Array, "b d"], ...],
+            batch: tuple[
+                Float[Array, "b d"],
+                Float[Array, "b d"],
+                Float[Array, " b"],
+                Float[Array, " b"],
+            ],
         ) -> tuple[Float[Array, " k"], None]:
             z, x, y, mask = batch
             return acc + eval_step(state, z, x, y, mask), None
@@ -784,18 +811,12 @@ def _make_eval(
 @static_jaxtyping("")
 def _make_epoch(
     data: DeviceSplits,
-    one_pass: Callable[
-        [TrainState, PRNGKeyArray],
-        tuple[TrainState, Float[Array, ""], Float[Array, ""]],
-    ],
-    evaluate: Callable[[TrainState, EvalSplit], Float[Array, ""]],
+    one_pass: OnePass,
+    evaluate: Evaluate,
     *,
     n_epochs: int,
     log_every: int,
-) -> Callable[
-    [RunCarry, Int[Array, ""]],
-    tuple[RunCarry, tuple[Float[Array, " 3"], EpochParams]],
-]:
+) -> EpochFn:
     """Build the pure ``(RunCarry, epoch) -> (RunCarry, outputs)`` scan body.
 
     Nothing about model quality is decided here. The loop trains, records, and
@@ -820,7 +841,7 @@ def _make_epoch(
 
     def epoch(
         carry: RunCarry, epoch_idx: Int[Array, ""]
-    ) -> tuple[RunCarry, tuple[Float[Array, " 3"], EpochParams]]:
+    ) -> tuple[RunCarry, EpochOutputs]:
         key, subkey = jax.random.split(carry.key)
         state, train_d, train_g = one_pass(carry.state, subkey)
         val_d: Float[Array, ""] = evaluate(state, data.val)
@@ -868,7 +889,7 @@ def _initial_state(
 @static_jaxtyping("epochs")
 def _run(
     carry: RunCarry,
-    epoch: Callable[[RunCarry, Array], tuple[RunCarry, tuple[Array, EpochParams]]],
+    epoch: EpochFn,
     *,
     n_epochs: int,
     fused: bool,
@@ -1184,23 +1205,17 @@ def train(
     disc_step, gen_step, eval_step = _make_steps(
         g, d, opt_g, opt_d, lambda_dispersion, objective=objective, lambda_gp=LAMBDA_GP
     )
-    one_pass: Callable[
-        [TrainState, PRNGKeyArray],
-        tuple[TrainState, Float[Array, ""], Float[Array, ""]],
-    ] = _make_pass(
+    one_pass: OnePass = _make_pass(
         data.train,
         disc_step,
         gen_step,
         batch_size=batch_size,
         n_disc_steps=n_disc_steps,
     )
-    evaluate: Callable[[TrainState, EvalSplit], Float[Array, ""]] = _make_eval(
-        eval_step, objective
+    evaluate: Evaluate = _make_eval(eval_step, objective)
+    epoch: EpochFn = _make_epoch(
+        data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every
     )
-    epoch: Callable[
-        [RunCarry, Int[Array, ""]],
-        tuple[RunCarry, tuple[Float[Array, " 3"], EpochParams]],
-    ] = _make_epoch(data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every)
 
     # Batch order follows `data_seed`, not the init seed: an ensemble loop over
     # `--seed` must see identical data on every arm.

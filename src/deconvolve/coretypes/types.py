@@ -126,15 +126,15 @@ class GenGradFn(Protocol):
 class TrainStep(Protocol):
     """A traced ``(state, z, x, y, mask) -> (state, loss)`` update."""
 
-    def __call__(
+    def __call__[N: IntVar, D: IntVar](
         self,
         state: TrainState,
-        z: JaxArray,
-        x: JaxArray,
-        y: JaxArray,
-        mask: JaxArray,
+        z: JaxArray[[N, D]],
+        x: JaxArray[[N, D]],
+        y: JaxArray[[N]],
+        mask: JaxArray[[N]],
         /,
-    ) -> tuple[TrainState, JaxArray]: ...
+    ) -> tuple[TrainState, JaxArray[[]]]: ...
 
 
 class EvalStep(Protocol):
@@ -147,13 +147,13 @@ class EvalStep(Protocol):
     total)`; for the critic gap it is the per-class sums `critic_sums` lists.
     """
 
-    def __call__(
+    def __call__[N: IntVar, D: IntVar](
         self,
         state: TrainState,
-        z: JaxArray,
-        x: JaxArray,
-        y: JaxArray,
-        mask: JaxArray,
+        z: JaxArray[[N, D]],
+        x: JaxArray[[N, D]],
+        y: JaxArray[[N]],
+        mask: JaxArray[[N]],
         /,
     ) -> JaxArray: ...
 

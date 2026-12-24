@@ -141,9 +141,9 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     }
 
     def fake_run_and_evaluate(
-        config: RunConfig, n_iterations: int, purity_threshold: np.double
+        config: RunConfig, purity_threshold: EVENT_DTYPE, n_iterations: int
     ) -> ibu.IBUResult:
-        del config, n_iterations, purity_threshold
+        del config, purity_threshold, n_iterations
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
@@ -171,7 +171,12 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     monkeypatch.setattr(ibu, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.baselines.ibu"):
-        _ = ibu.evaluate_single(run_dir)
+        _ = ibu.evaluate_single(
+            run_dir,
+            purity_threshold=ibu.DEFAULT_PURITY_THRESHOLD,
+            force=False,
+            n_iterations=10,
+        )
 
     metrics_path: Path = run_dir / "artifacts" / "metrics_ibu.json"
     weights_path: Path = run_dir / "artifacts" / "ibu_weights.npz"
