@@ -406,7 +406,9 @@ def train(
             WGAN-GP setting.
         fused: Whether to run the whole epoch loop as one `lax.scan` (the
             default) or drive the identical per-epoch function from a Python
-            `for` for debugging; the two must agree bit-for-bit.
+            `for` for debugging. The two must train identically and select the
+            same epoch; only the recorded `val_d` may differ, by float32
+            rounding, since XLA can order that reduction differently.
     """
     _use_compilation_cache()
 

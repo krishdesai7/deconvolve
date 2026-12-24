@@ -686,7 +686,7 @@ The primary metric is the ratio of host numpy time to training loop time. Traini
 
 Does the debugging path, `train(fused=False)`, reproduce the fused program?
 
-Trains each objective twice per mode on synthetic events and compares parameters, history and the selected generator. Read the fused/eager difference against the two same-mode repeats, which show what the hardware does on its own. On a CPU the parameters are identical and only the Wasserstein `val_d` moves, by about 1e-8; `TestFusion` allows for that.
+Trains each objective twice per mode on synthetic events and compares parameters, history and the selected generator. Read the fused/eager difference against the two same-mode repeats, which show what the hardware does on its own. On a CPU the parameters are identical and only the Wasserstein `val_d` can move, by about 1e-8; `TestFusion` allows for that. On a Perlmutter A100 (defaults, jax 0.12.1) nothing differs at all, for either objective, with or without the flag. The flag itself does change the result slightly (BCE test MMD^2 4.609e-4 without, 4.592e-4 with), so compare runs only under the same setting. The repeats share one process and possibly one cached executable, so they do not test whether separate compilations agree.
 
 ```zsh
 uv run benchmarks/fusion_agreement.py
