@@ -103,22 +103,20 @@ def _style() -> Generator[None]:
 # One place for the figure's visual hierarchy, rather than seven literals
 # scattered through `_hist_ratio_panel`: Deconvolve's curve must read as the method
 # under test, not a baseline drawn at equal or greater prominence.
-COLOR_NATURE: Final[str] = "C0"  # Data / Truth
-COLOR_MC: Final[str] = "C1"  # Sim / Gen
-COLOR_IBU: Final[str] = "green"
+COLOR_NATURE: Final[str] = "C1"  # Data / Truth
+COLOR_MC: Final[str] = "0.35"  # Sim / Gen; dark, as it is only drawn at ALPHA_FILL
+# Bright, because it is drawn as thin dots over Deconvolve's violet, and cyan
+# because green against OmniFold's crimson is lost to red-green colour blindness.
+COLOR_IBU: Final[str] = "#00D5E0"
 COLOR_OMNIFOLD: Final[str] = "#E31A1C"  # crimson; the third baseline curve
 COLOR_DECONVOLVE: Final[str] = "#6A3D9A"  # deep violet; greyscales to a dark mid-tone
+# `selection.pdf`, which shares no axes with the above.
+COLOR_DETECTOR_MMD: Final[str] = "C0"
+COLOR_PARTICLE_MMD: Final[str] = "green"
+COLOR_SELECTION: Final[str] = "C1"  # its scatter and effective sample size
 
 ALPHA_FILL: Final[float] = 0.35  # the two filled background histograms
-ALPHA_IBU: Final[float] = 0.75
-ALPHA_OMNIFOLD: Final[float] = 0.75
 ALPHA_DECONVOLVE: Final[float] = 0.90
-
-# Paint order, which is not legend order: baselines are created after Deconvolve so
-# they read last in the legend, but must not paint over it. Matplotlib's
-# default for lines is 2.
-Z_BASELINE: Final[int] = 2
-Z_DECONVOLVE: Final[int] = 3
 
 
 # `weighted_mmd` is the unbiased U-statistic estimator, which is negative
@@ -175,8 +173,10 @@ class CurveStyle(NamedTuple):
     color: str
     linestyle: str
     marker: str
-    alpha: float
-    zorder: int = Z_BASELINE
+    linewidth: float
+    zorder: int
+    alpha: float = 1.0
+    ratio_zorder: int = 2
 
 
 class BaselineOverlay(NamedTuple):
@@ -195,33 +195,44 @@ class BaselineOverlay(NamedTuple):
     weights: list[EventArray]
 
 
-# Painted above every baseline. Overlays draw after Deconvolve, putting them last
-# in the legend, but at linewidth 4 the last curve drawn would otherwise bury it
-# wherever they agree -- which on a converged run is everywhere.
+# On a converged run the three curves agree nearly everywhere, so all of them have
+# to be visible while drawn on top of one another. In the histogram Deconvolve is
+# a wide solid band underneath, and each baseline a thin broken line over it; IBU
+# goes last because its dots leave OmniFold's dash-dot showing, and not the other
+# way round. The ratio panel's lines are all equally thin with open markers, so
+# there Deconvolve goes on top.
 _DECONVOLVE = CurveStyle(
     label=r"\textsc{Deconvolve}",
     color=COLOR_DECONVOLVE,
     linestyle="-",
     marker="o",
+    linewidth=4,
+    zorder=2,
     alpha=ALPHA_DECONVOLVE,
-    zorder=Z_DECONVOLVE,
+    ratio_zorder=3,
 )
 # Distinguished by linestyle as well as colour, so the panels survive being
 # printed in greyscale.
 _IBU = CurveStyle(
-    label="IBU", color=COLOR_IBU, linestyle=":", marker="s", alpha=ALPHA_IBU
+    label="IBU",
+    color=COLOR_IBU,
+    linestyle=":",
+    marker="s",
+    linewidth=1.8,
+    zorder=4,
 )
 _OMNIFOLD = CurveStyle(
     label=r"\textsc{OmniFold}",
     color=COLOR_OMNIFOLD,
     linestyle="-.",
     marker="^",
-    alpha=ALPHA_OMNIFOLD,
+    linewidth=1.8,
+    zorder=3,
 )
 
 
 def ibu_overlay(weights: list[EventArray]) -> BaselineOverlay:
-    """IBU: dotted, green, square markers. One weight vector per observable."""
+    """IBU: dotted, cyan, square markers. One weight vector per observable."""
     return BaselineOverlay(_IBU, weights)
 
 
@@ -299,7 +310,7 @@ def _hist_ratio_panel(
                 histtype="step",
                 color=style.color,
                 linestyle=style.linestyle,
-                linewidth=4,
+                linewidth=style.linewidth,
                 alpha=style.alpha,
                 label=style.label,
                 zorder=style.zorder,
@@ -312,14 +323,15 @@ def _hist_ratio_panel(
             marker=style.marker,
             linestyle="--",
             alpha=style.alpha,
-            zorder=style.zorder,
+            zorder=style.ratio_zorder,
         )
     # Every panel gets a label, a title and a legend, whether or not a
     # baseline overlay was drawn: `ax.legend()` runs once here, after the
     # overlay loop, and picks up whichever handles that loop created.
     _ = ax.set_ylabel(ylabel="Events")
     _ = ax.set_title(label=title)
-    _ = ax.legend()
+    # Smaller than the other text, or five entries cover the rising edge.
+    _ = ax.legend(fontsize=13, handlelength=1.5, handletextpad=0.6, labelspacing=0.35)
     _ = ax_r.axhline(y=1, color="gray", linewidth=0.5, alpha=0.75)
     width: float = 0.5
     _ = ax_r.set_ylim(bottom=1 - width, top=1 + width)
@@ -700,7 +712,7 @@ def _mmd_scatter(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> 
     """
     detector = np.array(history["val_mmd"], dtype=np.double)
     particle = np.array(history["val_mmd_particle"], dtype=np.double)
-    _ = ax.scatter(detector, particle, s=8, alpha=0.6, color=COLOR_MC)
+    _ = ax.scatter(detector, particle, s=8, alpha=0.6, color=COLOR_SELECTION)
     if 0 <= best_epoch < detector.size:
         _ = ax.scatter(
             x=detector[best_epoch], y=particle[best_epoch], s=40, color="k", marker="x"
@@ -750,7 +762,7 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
         ax,
         epochs,
         values=np.array(object=history["val_mmd"], dtype=np.double),
-        color=COLOR_NATURE,
+        color=COLOR_DETECTOR_MMD,
         ls="-",
         label="Detector MMD$^2$ (criterion)",
     )
@@ -759,7 +771,7 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
             ax,
             epochs,
             values=np.array(object=history["val_mmd_particle"], dtype=np.double),
-            color=COLOR_IBU,
+            color=COLOR_PARTICLE_MMD,
             ls="--",
             label="Particle MMD$^2$ (diagnostic)",
         )
@@ -810,7 +822,7 @@ def _ess_panel(ax: Axes, history: dict[str, list[float]]) -> None:
     ess: NDArray[np.double] = np.array(object=history["val_ess"], dtype=np.double)
     ess_pct: NDArray[np.double] = 100 * ess / ess[0]
 
-    _ = ax.plot(epochs, ess_pct, color=COLOR_MC, lw=1.5)
+    _ = ax.plot(epochs, ess_pct, color=COLOR_SELECTION, lw=1.5)
     _ = ax.set_xlabel(xlabel="Epoch")
     # Rotated 90 deg, a label's rendered height is set by its *longest line's
     # width*, not by the font size alone. This panel is short (height-ratio 3),

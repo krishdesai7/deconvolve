@@ -178,7 +178,9 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
 
 def test_deconvolve_is_drawn_more_prominently_than_the_baseline() -> None:
     """Deconvolve's step line was fainter than IBU's. On the same panel."""
-    assert plotting.ALPHA_DECONVOLVE > plotting.ALPHA_IBU > plotting.ALPHA_FILL
+    for baseline in (plotting._IBU, plotting._OMNIFOLD):
+        assert plotting._DECONVOLVE.linewidth >= 2 * baseline.linewidth
+    assert plotting.ALPHA_DECONVOLVE > plotting.ALPHA_FILL
 
 
 def test_deconvolve_has_a_colour_of_its_own() -> None:
@@ -926,12 +928,13 @@ class TestBaselineOverlays:
         assert ibu.style.linestyle != omnifold.style.linestyle
         assert ibu.style.marker != omnifold.style.marker
 
-    def test_ran_is_painted_above_every_baseline(self) -> None:
-        """Deconvolve is the method being showcased; it must not sit under a baseline.
+    def test_no_curve_hides_another_where_they_agree(self) -> None:
+        """On a converged run the curves agree everywhere, so order decides
+        which are visible at all.
 
-        The overlays are drawn *after* Deconvolve so they read last in the legend, and
-        at linewidth 4 the last one drawn would otherwise bury Deconvolve wherever the
-        curves agree --- which on a converged run is everywhere. Caught by
+        Histogram: the wide Deconvolve band goes under the thin baselines, or it
+        buries them, and IBU's dots go over OmniFold's dash-dot, not under. Ratio
+        panel: every line is equally thin, so Deconvolve goes on top. Caught by
         rendering the figure and looking at it, not by a green suite.
         """
         figure = Figure()
@@ -963,8 +966,12 @@ class TestBaselineOverlays:
             for artist, label in zip(*ax.get_legend_handles_labels(), strict=True)
         }
         deconvolve_z = by_label[r"\textsc{Deconvolve}"].get_zorder()
-        assert deconvolve_z > by_label["IBU"].get_zorder()
-        assert deconvolve_z > by_label[r"\textsc{OmniFold}"].get_zorder()
+        omnifold_z = by_label[r"\textsc{OmniFold}"].get_zorder()
+        assert deconvolve_z < omnifold_z < by_label["IBU"].get_zorder()
+
+        ratio_z = {line.get_color(): line.get_zorder() for line in ax_r.lines}
+        assert ratio_z[plotting.COLOR_DECONVOLVE] > ratio_z[plotting.COLOR_IBU]
+        assert ratio_z[plotting.COLOR_DECONVOLVE] > ratio_z[plotting.COLOR_OMNIFOLD]
 
     def test_every_panel_of_a_page_carries_both_baselines(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

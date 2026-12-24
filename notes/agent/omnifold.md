@@ -135,7 +135,7 @@ signatures. It carries one weight vector **per dimension**, because IBU unfolds
 each observable separately and its weights genuinely differ between them;
 `omnifold_overlay` repeats a single vector across the dimensions, which is what
 OmniFold needs — it reweights events, not observables. OmniFold draws crimson
-dash-dot with triangles against IBU's green dotted squares, distinguished by
+dash-dot with triangles against IBU's cyan dotted squares, distinguished by
 linestyle as well as colour so the panels survive greyscale printing.
 
 The report's tables carry the third arm too: `render` reads
