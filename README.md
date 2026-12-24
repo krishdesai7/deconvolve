@@ -196,7 +196,7 @@ Results are saved to `metrics_ibu.json` in each run directory using the same met
 
 #### OmniFold
 
-OmniFold is the second baseline this project implements. It runs in its own PEP 723-managed subprocess (Python 3.13 + TensorFlow) rather than in this project's environment, since TensorFlow has no wheels for this project's Python floor and cannot share a Keras backend with JAX:
+OmniFold is the second baseline this project implements. It runs in its own PEP 723-managed subprocess rather than in this project's environment, since TensorFlow cannot share a Keras backend with JAX:
 
 ```shell
 # OmniFold — single run (writes metrics_omnifold.json)
@@ -233,11 +233,11 @@ bit-identical between the clean and poisoned arms.
 
 This build relies on the JAX backend.
 
-`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and `JAX_ENABLE_X64=0`. If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
+`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `EVENT_DTYPE` (off as shipped). If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
 
 ### Precision
 
-The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, with the annotation alias `EventArray` alongside it; `JAX_ENABLE_X64=0` and the `dtype=` arguments in `src/deconvolve/training/models.py` follow from it.
+The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it, and JAX's 64-bit mode follows it.
 
 Every jet observable is float32-clean. In particular, `mass` and `mult` survive a float32 round trip bit-exactly, and the others lose exactly half a ULP, the least a cast can cost. Across 320 paired seeds, single and double precision are indistinguishable on unfolding improvement to within 3.5 sigma, while the seed-to-seed spread within either precision is larger than the gap between them. `benchmarks/precision.py` reproduces the comparison and `benchmarks/compare_precision.py` runs the statistics.
 
@@ -272,7 +272,7 @@ Because the networks are Dense-only (no dropout or batch norm) and Adam is deter
 ```txt
 Deconvolve/
 ├── src/deconvolve/                      Python package
-│   ├── __init__.py               Pins KERAS_BACKEND=jax and JAX_ENABLE_X64=0
+│   ├── __init__.py               Pins KERAS_BACKEND=jax and the 64-bit mode
 │   ├── __main__.py               Fallback entry point (python -m deconvolve)
 │   ├── cli.py                    Unified Typer command tree; target of the `deconvolve` script
 │   ├── py.typed                  PEP 561 typing marker
@@ -292,8 +292,8 @@ Deconvolve/
 │   ├── baselines/
 │   │   ├── _shared.py            Run config and populations a baseline needs, minus the unfolder
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
-│   │   ├── omnifold.py           OmniFold baseline, host half
-│   │   └── _omnifold_worker.py   PEP 723 subprocess script (Python 3.13 + TensorFlow)
+│   │   ├── omnifold_host.py      OmniFold baseline, host half
+│   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
 │   ├── uncertainty/
 │   │   ├── design.py             Bootstrap x seed grid: resampling, one cell, loading
 │   │   ├── variance.py           Two-way ANOVA components, covariances

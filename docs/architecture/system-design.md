@@ -148,11 +148,11 @@ Decisions about model quality are made afterwards, on the host. The [MMD selecti
 
 ### Keras on JAX, in single precision
 
-Importing `deconvolve` sets Keras's backend to JAX and disables 64-bit JAX arrays, unless the environment already specifies otherwise. Events and networks are float32. Where float32 accumulation would visibly affect a reported number, the computation is arranged to avoid it: the Wasserstein distance accumulates a signed difference rather than two cumulative distributions, and the histogram divergences are evaluated in float64 on the host.
+Importing `deconvolve` sets Keras's backend to JAX and matches JAX's 64-bit mode to `EVENT_DTYPE` (off at the shipped float32), unless the environment already specifies otherwise. Events and networks are float32. Where float32 accumulation would visibly affect a reported number, the computation is arranged to avoid it: the Wasserstein distance accumulates a signed difference rather than two cumulative distributions, and the histogram divergences are evaluated in float64 on the host.
 
 ### OmniFold runs in a separate process
 
-OmniFold requires TensorFlow as its Keras backend, while <span style="font-variant: small-caps;">Deconvolve</span> requires JAX, and Keras supports only one backend per process. OmniFold therefore runs in a separate Python 3.13 environment, provisioned automatically by `uv`, and exchanges data with the main process through files. See [Baselines](../user-guide/baselines.md).
+OmniFold requires TensorFlow as its Keras backend, while <span style="font-variant: small-caps;">Deconvolve</span> requires JAX, and Keras supports only one backend per process. OmniFold therefore runs in a separate Python environment, provisioned automatically by `uv`, and exchanges data with the main process through files. See [Baselines](../user-guide/baselines.md).
 
 ### Reproducibility
 

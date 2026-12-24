@@ -6,11 +6,8 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from typing import Literal
 
-    import numpy as np
-    from numpy.typing import NDArray
-
     from .events import Populations
-    from .types import JointMetricRecord, MetricRecord
+    from .types import EventArray, JointMetricRecord, MetricRecord
 
 
 class UnfoldingPopulations(NamedTuple):
@@ -41,7 +38,7 @@ class VariableOutcome:
 class IBUResult:
     metrics: dict[str, MetricRecord]
     variable_names: tuple[str, ...]
-    weights: NDArray[np.single]
+    weights: EventArray
     outcomes: tuple[VariableOutcome, ...]
     # Scored with the product of the per-variable weights; see
     # `baselines.ibu.joint_weights`.

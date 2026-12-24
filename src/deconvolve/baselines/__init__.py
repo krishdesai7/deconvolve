@@ -4,13 +4,12 @@
 from deconvolve.baselines import ibu_evaluate_runs, omnifold_evaluate_runs
 ```
 
-IBU runs in this process. OmniFold cannot: it needs TensorFlow, which has no
-wheels for this project's Python floor and could not share a Keras backend
-with JAX even if it did. `omnifold` is the host half and `_omnifold_worker.py`
--- a PEP 723 script, never imported -- is the other, with one `.npz` file
-between them. `notes/agent/omnifold.md` carries the whole argument, including
-the `module load cudatoolkit/12.9` that Perlmutter needs and the silent CPU
-fallback it prevents.
+IBU runs in this process. OmniFold cannot: it needs TensorFlow, which cannot
+share a Keras backend with JAX. `omnifold_host` is the host half and
+`_omnifold_worker.py` -- a PEP 723 script, never imported -- is the other, with
+one `.npz` file between them. `notes/agent/omnifold.md` carries the
+whole argument, including the `module load cudatoolkit/12.9` that Perlmutter
+needs and the silent CPU fallback it prevents.
 
 Both are scored by the same code: `_shared` reads the run's config, rebuilds
 its populations, and computes the same metrics Deconvolve is scored by, so a
@@ -21,20 +20,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import ibu, omnifold
+from . import ibu, omnifold_host
 from .ibu import VariableUnfolding, unfold_variable
 from .ibu import evaluate_runs as ibu_evaluate_runs
 from .ibu import evaluate_single as ibu_evaluate_single
-from .omnifold import (
+from .omnifold_host import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_N_EPOCHS,
     DEFAULT_N_ITERATIONS,
     WORKER_TIMEOUT_SECONDS,
     worker_script,
 )
-from .omnifold import evaluate_runs as omnifold_evaluate_runs
-from .omnifold import evaluate_single as omnifold_evaluate_single
-from .omnifold import unfold as omnifold_unfold
+from .omnifold_host import evaluate_runs as omnifold_evaluate_runs
+from .omnifold_host import evaluate_single as omnifold_evaluate_single
+from .omnifold_host import unfold as omnifold_unfold
 
 if TYPE_CHECKING:
     from typing import Final
@@ -48,9 +47,9 @@ __all__: Final = (
     "ibu",
     "ibu_evaluate_runs",
     "ibu_evaluate_single",
-    "omnifold",
     "omnifold_evaluate_runs",
     "omnifold_evaluate_single",
+    "omnifold_host",
     "omnifold_unfold",
     "unfold_variable",
     "worker_script",

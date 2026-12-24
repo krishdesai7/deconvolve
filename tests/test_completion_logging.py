@@ -5,6 +5,8 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from deconvolve.coretypes import EVENT_DTYPE
+
 from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
@@ -70,7 +72,7 @@ def test_evaluation_records_metrics_artifact_completion(
     _ = (run_dir / "config.json").write_text(json.dumps(run_config_dict(dim=1)))
     (run_dir / "artifacts").mkdir()
     (run_dir / "artifacts" / "generator.keras").touch()
-    z = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=np.single)
+    z = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=EVENT_DTYPE)
     test_data = ZXY(Events(z, z.copy()), np.array([1, 1, 0, 0], dtype=np.ubyte))
 
     monkeypatch.setattr(keras.saving, "load_model", lambda _path: object())
@@ -147,7 +149,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
-            weights=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.single),
+            weights=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=EVENT_DTYPE),
             outcomes=(
                 ibu.VariableOutcome(
                     variable_name="mass",

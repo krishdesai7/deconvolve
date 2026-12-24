@@ -41,6 +41,8 @@ if TYPE_CHECKING:
     from jaxtyping import Array, Float
     from numpy.typing import NDArray
 
+    from ..coretypes import EVENT_DTYPE
+
 # Bracketing the median heuristic. A single bandwidth is blind at every other
 # scale, and a sum of RBFs is still a characteristic kernel, so this is free.
 _SCALES: Final[tuple[float, ...]] = (0.5, 2.0**-0.5, 1.0, 2.0**0.5, 2.0)
@@ -75,8 +77,8 @@ class MMDCache(NamedTuple):
 
 
 def squared_distances(
-    a: Float[Array | NDArray[np.single], "n d"],
-    b: Float[Array | NDArray[np.single], "m d"],
+    a: Float[Array | NDArray[EVENT_DTYPE], "n d"],
+    b: Float[Array | NDArray[EVENT_DTYPE], "m d"],
     /,
 ) -> Float[Array, "n m"]:
     """Pairwise squared distances via expansion, never an (n, m, d) tensor."""
@@ -87,7 +89,7 @@ def squared_distances(
     )
 
 
-def median_bandwidth(x: Float[Array | NDArray[np.single], "n d"], /) -> float:
+def median_bandwidth(x: Float[Array | NDArray[EVENT_DTYPE], "n d"], /) -> float:
     """`sigma` such that the kernel at the median distance is `exp(-1)`.
 
     Computed from the data side alone. `x_data` is fixed by `data_seed`, so
@@ -98,7 +100,10 @@ def median_bandwidth(x: Float[Array | NDArray[np.single], "n d"], /) -> float:
 
 
 def bandwidths(
-    x: Float[Array | NDArray[np.single], "n d"], /, *, scales: Sequence[float] = _SCALES
+    x: Float[Array | NDArray[EVENT_DTYPE], "n d"],
+    /,
+    *,
+    scales: Sequence[float] = _SCALES,
 ) -> tuple[float, ...]:
     median: float = median_bandwidth(x)
     return tuple(median * s for s in scales)
@@ -112,8 +117,8 @@ def subsample_indices(seed: int, n: int, m: int, /) -> NDArray[np.intp]:
 
 
 def _kernel(
-    a: Float[Array | NDArray[np.single], "n d"],
-    b: Float[Array | NDArray[np.single], "m d"],
+    a: Float[Array | NDArray[EVENT_DTYPE], "n d"],
+    b: Float[Array | NDArray[EVENT_DTYPE], "m d"],
     sigmas: Sequence[float],
     /,
 ) -> Float[Array, "n m"]:
@@ -124,8 +129,8 @@ def _kernel(
 
 
 def build_cache(
-    x_data: Float[Array | NDArray[np.single], "n d"],
-    y_mc: Float[Array | NDArray[np.single], "m d"],
+    x_data: Float[Array | NDArray[EVENT_DTYPE], "n d"],
+    y_mc: Float[Array | NDArray[EVENT_DTYPE], "m d"],
     /,
     *,
     sigmas: Sequence[float],

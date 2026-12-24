@@ -4,35 +4,15 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from typing import Any, Final
+    from typing import Final
 
-    from deconvolve.coretypes import DatasetSplits, DeconvolveModel, EventArray
+    from deconvolve.coretypes import DatasetSplits, EventArray
     from deconvolve.training.engine import TrainResult
     from jax import Array as JaxArray
     from numpy.typing import NDArray
-
-    class ModelBuilder(Protocol):
-        """The shape of `deconvolve.training.models.build_generator`."""
-
-        def __call__(
-            self, dim: int = 1, hidden_units: int = 64, n_layers: int = 2
-        ) -> DeconvolveModel: ...
-
-    class DiscriminatorBuilder(Protocol):
-        """The shape of `deconvolve.training.models.build_discriminator`."""
-
-        def __call__(
-            self,
-            dim: int = 1,
-            hidden_units: int = 64,
-            n_layers: int = 2,
-            *,
-            critic: bool = False,
-        ) -> DeconvolveModel: ...
 
 
 if len(sys.argv) < 3:
@@ -66,27 +46,6 @@ from scipy.stats import (
 N_SAMPLES: int = 200_000
 DIM: int = 6
 EPOCHS: int = 40
-REPO_ROOT: Path = Path(__file__).resolve().parents[1]
-
-
-def _builders_at(dtype: str) -> tuple[ModelBuilder, DiscriminatorBuilder]:
-    """Rebuild the model factories at `dtype` without mutating the source file."""
-    source: str = (
-        REPO_ROOT / "src" / "deconvolve" / "training" / "models.py"
-    ).read_text()
-    namespace: dict[str, Any] = {}
-    exec(  # ruff: ignore[exec] -- module's own source, recompiled with one literal changed
-        compile(
-            source=source.replace('"float32"', f'"{dtype}"'),
-            filename="deconvolve/training/models.py",
-            mode="exec",
-        ),
-        namespace,
-    )
-    return (
-        cast(typ="ModelBuilder", val=namespace["build_generator"]),
-        cast(typ="DiscriminatorBuilder", val=namespace["build_discriminator"]),
-    )
 
 
 def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
@@ -95,7 +54,8 @@ def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
     `EVENT_DTYPE` is imported by name, so every loaded module holds its own
     copy and all of them have to move. Missing `data.device` would be silent:
     it casts to the pin on the way to the accelerator, so the float64 arm would
-    train on float32 events.
+    train on float32 events. `training.models` reads the pin when it builds a
+    layer, so this moves the weights too.
     """
     for name, module in list(sys.modules.items()):
         if name.partition(".")[0] == "deconvolve" and hasattr(module, "EVENT_DTYPE"):
@@ -104,7 +64,6 @@ def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
 
 def _check_precision(
     splits: DatasetSplits,
-    generator: ModelBuilder,
     scalar: type[np.double | np.single],
     /,
 ) -> None:
@@ -114,7 +73,7 @@ def _check_precision(
         "z": split.z,
         "x": split.x,
         "y": split.y,
-        "g(z)": generator(dim=DIM)(split.z[:1]),
+        "g(z)": engine_module.build_generator(dim=DIM)(split.z[:1]),
     }
     for name, array in arrays.items():
         if array.dtype != scalar:
@@ -124,14 +83,6 @@ def _check_precision(
 def main() -> None:
     scalar: type[np.double | np.single] = np.double if DTYPE == "float64" else np.single
     _pin_events_to(scalar)
-    generator, discriminator = _builders_at(DTYPE)
-    # Rebinding the module's builders to the same factories recompiled at
-    # another dtype -- the measurement. Left unannotated: pyrefly rejects an
-    # annotation on a non-self attribute. The ignores are deliberate: ty types a
-    # `def` as that one function, so it rejects any replacement, even one with
-    # an identical signature.
-    engine_module.build_generator = generator  # ty: ignore[invalid-assignment]
-    engine_module.build_discriminator = discriminator  # ty: ignore[invalid-assignment]
 
     rng: np.random.Generator = np.random.default_rng(seed=0)
     z_true: NDArray[scalar] = rng.normal(size=(N_SAMPLES, DIM)).astype(dtype=scalar)
@@ -159,7 +110,7 @@ def main() -> None:
     splits: DatasetSplits = DeconvolveDataset(batch_size=1024, seed=0).splits_from_data(
         data=pops.interleave()
     )
-    _check_precision(splits, generator, scalar)
+    _check_precision(splits, scalar)
     result: TrainResult = engine_module.train(
         splits,
         dim=DIM,

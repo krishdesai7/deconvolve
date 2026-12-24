@@ -70,7 +70,7 @@ def load_jet_dataset(
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
-) -> tuple[DatasetSplits, int, dict[str, tuple[np.single, np.single]]]:
+) -> tuple[DatasetSplits, int, dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]]]:
     """Build jet splits with column `i` taken from `variables[i]`.
 
     `variables` is a `Sequence` and the order is load-bearing: it is the column
@@ -105,7 +105,7 @@ def load_jet_dataset(
     # Narrowing happens once here, on the way into the pipeline, so the
     # standardization statistics below are float32 reductions (pairwise
     # summation keeps them accurate).
-    scalar: np.dtype[np.single] = np.dtype(EVENT_DTYPE)
+    scalar: np.dtype[EVENT_DTYPE] = np.dtype(EVENT_DTYPE)
 
     missing: list[str] = [
         v for v in variables if not (cache_dir / f"{CACHE_FILENAMES[v]}.npz").exists()
@@ -132,7 +132,7 @@ def load_jet_dataset(
     z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
 
-    std_params: dict[str, tuple[np.single, np.single]] = {}
+    std_params: dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
             col: Mapping[str, NDArray[np.floating]] = cast(
@@ -144,8 +144,8 @@ def load_jet_dataset(
             x_sim[:, i] = col["x_sim"][:n_samples]
 
         # Standardize using MC gen-level statistics only
-        mu: np.single = z_gen[:, i].mean()
-        sigma: np.single = z_gen[:, i].std()
+        mu: EVENT_DTYPE = z_gen[:, i].mean()
+        sigma: EVENT_DTYPE = z_gen[:, i].std()
         std_params[var] = (mu, sigma)
 
         z_true[:, i] = (z_true[:, i] - mu) / sigma

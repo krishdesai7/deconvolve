@@ -1,5 +1,5 @@
 # /// script
-# requires-python = "==3.13.*"
+# requires-python = ">=3.12,<3.15"
 # dependencies = [
 #     "numpy>=2.5.2",
 #     "omnifold",
@@ -7,31 +7,25 @@
 #     "tensorflow; sys_platform == 'darwin'",
 # ]
 # ///
-"""OmniFold, in the only environment it can run in. Never imported.
-
+"""
 This file is inside the package but is not part of it. Nothing imports it, and
-nothing can: it runs under Python 3.13 with Keras bound to the TensorFlow
-backend, and `deconvolve` binds Keras to JAX. Keras binds its backend once per
-interpreter, so those two facts are irreconcilable inside one interpreter --
-hence OmniFold is a subprocess rather than a module. The project floor is `>=3.12`;
-nonetheless, the backend binding, and the rule that the project environment never holds
-TensorFlow keep this file out of process. `uv run --no-project` provisions PEP 723
-header above, and `deconvolve.baselines.omnifold` on the other side of an `.npz` file is
-the only caller.
+nothing can: it runs with Keras bound to the TensorFlow backend, and `deconvolve` binds
+Keras to JAX. Keras binds its backend once per interpreter, hence OmniFold is a
+subprocess rather than a module. `uv run` provisions the PEP 723 header above, and
+`deconvolve.baselines.omnifold_host`, through an `.npz` file is the only caller.
 
-Three constraints the header encodes, each of which is load-bearing:
+The header encodes:
 
-* `requires-python = "==3.13.*"` because TensorFlow publishes no 3.14 wheels.
-  Pinned rather than bounded so the environment cannot drift onto a version
-  TensorFlow does not support.
-* The `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
+* `requires-python = ">=3.12,<3.15"`, the project's own range. The upper bound is
+  required because TensorFlow publishes no 3.15 wheels. 3.14 needs TensorFlow>=2.22.
+* `[and-cuda]` extra only on linux/x86_64, because it does not exist for macOS.
 * `omnifold` unpinned, since it is the thing under comparison and pinning it
   here would silently freeze the baseline at whatever version was current.
 
-**On Perlmutter this needs `module load cudatoolkit/12.9`.** Without it TF
+**On HPC this needs `module load cudatoolkit/12.9` or equivalent.** Without it TF
 cannot reach `libcusolver.so.11`, skips registering every GPU, and runs on the
-CPU without raising -- so the reported device is written into the result and the
-host warns about it. See `benchmarks/gpu_coexistence.py`.
+CPU. The reported device is written into the result and the host warns about it. See
+`benchmarks/gpu_coexistence.py`.
 """
 
 from __future__ import annotations
@@ -47,26 +41,16 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from numpy.typing import ArrayLike, NDArray
+    from deconvolve.coretypes import EventArray
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
 _ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
 
 
-def _as_2d(array: ArrayLike) -> NDArray[np.single]:
-    """OmniFold's `DataLoader` wants `(n, d)`; a 1D observable arrives as `(n,)`."""
-    values: np.typing.NDArray[np.single] = np.asarray(a=array, dtype=np.single)
-    return values[..., np.newaxis] if values.ndim == 1 else values
-
-
 def _device_of(model: object) -> str:
-    """Where TensorFlow actually placed the work.
-
-    Recorded because the failure that matters here is silent: a TF that cannot
-    load its CUDA libraries reports no GPU, runs on the CPU, and returns correct
-    weights tens of times slower. Nothing raises, so the only way the caller can
-    tell is if this string comes back.
+    """TensorFlow device. If TF cannot load its CUDA libraries reports no GPU and runs
+    on the CPU tens of times slower.
     """
     import tensorflow as tf
 
@@ -76,17 +60,9 @@ def _device_of(model: object) -> str:
 
 
 def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
-    """Wrap `RunStep1`/`RunStep2` so each iteration reports its own duration.
-
-    MultiFold's two steps are the whole of the cost and they are not
-    symmetric --- step 1 reweights at detector level, step 2 at particle level
-    --- so a single `unfold_seconds` hides which half a long run spent its time
-    in, and whether the per-iteration cost is flat or climbing.
-
-    Wrapping rather than reading: OmniFold exposes no timing of its own. The
-    attributes are checked before being replaced, so a future rename degrades
-    to an empty breakdown and the totals still arrive, rather than taking the
-    baseline down over its own instrumentation.
+    """Wrap `RunStep1`/`RunStep2` so each iteration reports its own duration
+    since OmniFold exposes no timing of its own. MultiFold's two steps are not symmetric
+    in time cost.
     """
     step1: list[float] = []
     step2: list[float] = []
@@ -112,7 +88,7 @@ def _timed_steps(unfold: object) -> tuple[list[float], list[float]]:
     return step1, step2
 
 
-def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
+def run(payload: dict[str, EventArray], out_path: Path) -> None:
     import keras
     from omnifold import MLP, DataLoader, MultiFold
     from omnifold.net import weighted_binary_crossentropy
@@ -124,12 +100,10 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
     ] = weighted_binary_crossentropy
 
     started: float = time.perf_counter()
-    x_data: NDArray[np.single] = _as_2d(array=payload["x_data"])
-    x_sim: NDArray[np.single] = _as_2d(array=payload["x_sim"])
-    z_gen: NDArray[np.single] = _as_2d(array=payload["z_gen"])
-    z_target: NDArray[np.single] = (
-        _as_2d(array=payload["z_target"]) if "z_target" in payload else z_gen
-    )
+    x_data: EventArray = payload["x_data"]
+    x_sim: EventArray = payload["x_sim"]
+    z_gen: EventArray = payload["z_gen"]
+    z_target: EventArray = payload["z_target"]
 
     out_dir = Path(str(object=payload["out_dir"]))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -158,8 +132,8 @@ def run(payload: dict[str, NDArray[np.single]], out_path: Path) -> None:
     # features to weights, and the only one whose output is an unfolding. Step 1
     # lives at detector level and would not be applicable to `z_target`.
     reweight_started: float = time.perf_counter()
-    weights: NDArray[np.single] = (
-        unfold.reweight(z_target, unfold.model2).astype(np.single).ravel()
+    weights: EventArray = (
+        unfold.reweight(z_target, unfold.model2).astype(z_target.dtype).ravel()
     )
     # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
     # are comparable without the caller rescaling either.

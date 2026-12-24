@@ -25,9 +25,8 @@ from deconvolve.workflows.train import _load_artifacts
 from jax._src.basearray import Array as JaxArray
 
 if TYPE_CHECKING:
-    import numpy as np
-    from deconvolve.coretypes import EvalStep, StatelessOptimizer, TrainStep
-    from numpy.typing import ArrayLike, NDArray
+    from deconvolve.coretypes import EvalStep, EventArray, StatelessOptimizer, TrainStep
+    from numpy.typing import ArrayLike
 
 
 def check_protocol_surfaces(
@@ -71,7 +70,7 @@ def check_training_boundary(
 
 def check_model_consumers(
     model: DeconvolveModel,
-    inputs: NDArray[np.single],
+    inputs: EventArray,
     result: TrainResult,
 ) -> None:
     _ = evaluate_weights(g=model, z_gen=inputs)

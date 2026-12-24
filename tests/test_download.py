@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import LOG_RHO_FLOOR, SUBSTRUCTURE_VARIABLES
+from deconvolve.coretypes import EVENT_DTYPE, LOG_RHO_FLOOR, SUBSTRUCTURE_VARIABLES
 from deconvolve.data import download
 from deconvolve.data.download import _constituents, _get_var
 
@@ -96,7 +96,7 @@ class TestDegenerateJets:
         convention. Guarding the operation rather than the operand does not
         care what the raw arrays were stored as.
         """
-        narrow: NDArray[np.double] = _get_var(_raw(dtype=np.single), "tau21", "gen")
+        narrow: NDArray[np.double] = _get_var(_raw(dtype=EVENT_DTYPE), "tau21", "gen")
         assert np.isfinite(narrow).all()
         np.testing.assert_array_equal(narrow[:3], 0.0)
 

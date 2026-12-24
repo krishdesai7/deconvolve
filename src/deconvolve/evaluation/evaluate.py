@@ -199,7 +199,7 @@ def _prepare(
 
 def _bin_edges(
     ref: EventArray | JaxArray, comp: EventArray | JaxArray, n_bins: int
-) -> NDArray[np.single]:
+) -> EventArray:
     """`(dim, n_bins + 1)` uniform edges over each dimension's combined range.
 
     Built on the host with `np.linspace` rather than on device, because the
@@ -208,15 +208,15 @@ def _bin_edges(
     -- enough to drop a value sitting on a boundary into the neighbouring bin.
     Only the `2 x dim` extrema cross back to get them, so this costs nothing.
 
-    They come back **float32**, and that is not incidental: `JAX_ENABLE_X64=0`
-    truncates a float64 array on its way into a traced function, so float64
-    edges would be re-rounded at that boundary and the bin a value lands in
+    They come back at **`EVENT_DTYPE`**, and that is not incidental: at the
+    float32 pin JAX truncates a float64 array on its way into a traced function,
+    so float64 edges would be re-rounded at that boundary and the bin a value lands in
     would stop matching the edges the host computed.
     """
-    lo: NDArray[np.single] = np.asarray(
+    lo: EventArray = np.asarray(
         a=jnp.minimum(ref.min(axis=0), comp.min(axis=0)), dtype=EVENT_DTYPE
     )
-    hi: NDArray[np.single] = np.asarray(
+    hi: EventArray = np.asarray(
         a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=EVENT_DTYPE
     )
     edges: NDArray[np.floating] = np.linspace(
@@ -514,7 +514,7 @@ _SLICED_BLOCK: Final[int] = 32
 
 def _sliced_directions(
     dim: int, n_projections: int = SLICED_PROJECTIONS, seed: int = SLICED_SEED
-) -> NDArray[np.single]:
+) -> EventArray:
     """`(dim, n_projections)` unit vectors drawn uniformly on the sphere.
 
     Drawn on the host, in float64, exactly as `benchmarks/sliced.py` draws
@@ -575,9 +575,7 @@ def _sliced_wasserstein(
     ref_std: JaxArray = (ref_2d - centre) / scale
     comp_std: JaxArray = (comp_2d - centre) / scale
 
-    directions: NDArray[np.single] = _sliced_directions(
-        ref_2d.shape[1], n_projections, seed
-    )
+    directions: EventArray = _sliced_directions(ref_2d.shape[1], n_projections, seed)
     distances: list[NDArray[np.double]] = [
         np.asarray(
             a=_projected_w1(

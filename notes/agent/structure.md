@@ -4,7 +4,7 @@ The package lives under `src/` and is importable as `deconvolve`.
 
 ```text
 src/deconvolve/                      Python package
-├── __init__.py               Pins KERAS_BACKEND=jax, JAX_ENABLE_X64=0 (see tech-stack.md)
+├── __init__.py               Pins KERAS_BACKEND=jax, x64 mode from EVENT_DTYPE (see tech-stack.md)
 ├── __main__.py                Fallback entry point (python -m deconvolve)
 ├── cli.py                    Unified Typer command tree; `deconvolve` script targets cli:app
 ├── py.typed                  PEP 561 marker
@@ -28,8 +28,8 @@ src/deconvolve/                      Python package
 ├── baselines/
 │   ├── _shared.py              The populations and scoring a baseline needs, minus the unfolder
 │   ├── ibu.py                   IBU (Iterative Bayesian Unfolding) baseline
-│   ├── omnifold.py              OmniFold baseline, host half (see omnifold.md)
-│   └── _omnifold_worker.py     PEP 723 script; 3.13 + TensorFlow, never imported
+│   ├── omnifold_host.py         OmniFold baseline, host half (see omnifold.md)
+│   └── _omnifold_worker.py     PEP 723 script; TensorFlow, never imported
 ├── uncertainty/
 │   ├── design.py                Bootstrap x seed grid: resampling, one cell, loading
 │   ├── variance.py              Two-way ANOVA components, covariances, quantile binning

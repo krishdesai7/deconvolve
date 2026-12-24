@@ -1,9 +1,18 @@
 # Precision
 
 **Deconvolve is float32 end to end, and the pin lives in one place:**
-`EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, with its annotation-space
-twin `EventArray` in `coretypes/types.py`. `JAX_ENABLE_X64=0` and the `dtype=`
-arguments in `src/deconvolve/training/models.py` follow from it. There is no dtype parameter
+`EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`. It is a bare
+assignment rather than a `Final`, which makes it a type alias as well as a
+value: `dtype=EVENT_DTYPE`, `NDArray[EVENT_DTYPE]`, `EventArray` in
+`coretypes/types.py` and the layer dtypes in
+`src/deconvolve/training/models.py` all resolve to that one line. Write
+`EVENT_DTYPE` or `EventArray`, never `np.single` or `np.float32`.
+The package `__init__` turns on JAX's and Keras's 64-bit modes when the pin is
+wider than float32; an explicit `JAX_ENABLE_X64` still wins. So changing the
+precision means editing that one line, and
+`tests/test_source_hygiene.py` rejects a narrow float literal anywhere else in
+the package. Wider types (`np.double`) are fine wherever a calculation needs
+them. float16 is not a usable pin: the losses, MMD and metrics lose too much. There is no dtype parameter
 anywhere in the pipeline and no `astype` on the containers; there used to be
 generics (`Events[T]`, `Populations[T]`, …) whose only purpose was letting IBU
 carry float32 through a float64 pipeline, and with one dtype they were
@@ -39,7 +48,7 @@ builds a `Populations`, and each of the three (`_draw_gaussian`,
 narrows explicitly before doing so. It validates rather than coerces, so a
 source that forgot to narrow fails where it built its events instead of deep
 inside a jitted function. Test doubles are held to the same contract: a
-float64 fixture fails there too. `EventArray` stays `NDArray[np.single]`
+float64 fixture fails there too. `EventArray` stays `NDArray[EVENT_DTYPE]`
 rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.

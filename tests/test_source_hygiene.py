@@ -37,6 +37,25 @@ def test_production_python_uses_neither_builtin_print_nor_fire() -> None:
     assert offenders == []
 
 
+def test_only_the_pin_names_a_narrow_float() -> None:
+    """`EVENT_DTYPE` is the one line to edit to change the pipeline's precision.
+
+    A literal anywhere else keeps its own precision when the pin moves. Wider
+    types are not restricted: scores and statistics use `np.double` by choice.
+    """
+    package = PROJECT_ROOT / "src" / "deconvolve"
+    narrow = {"single", "float32", "half", "float16"}
+    offenders = [
+        f"{path.relative_to(PROJECT_ROOT)}:{node.lineno}"
+        for path in package.rglob("*.py")
+        if path != package / "coretypes" / "constants.py"
+        for node in ast.walk(ast.parse(path.read_text()))
+        if (isinstance(node, ast.Attribute) and node.attr in narrow)
+        or (isinstance(node, ast.Constant) and node.value in narrow)
+    ]
+    assert offenders == []
+
+
 def test_own_pyproject_has_no_tool_deconvolve_table() -> None:
     with (PROJECT_ROOT / "pyproject.toml").open(mode="rb") as handle:
         document = tomllib.load(handle)

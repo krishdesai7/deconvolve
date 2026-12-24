@@ -13,6 +13,7 @@ import keras
 import numpy as np
 import typer
 from deconvolve.coretypes import (
+    EVENT_DTYPE,
     SUBSTRUCTURE_VARIABLES,
     Split,
     artifacts_dir,
@@ -94,7 +95,7 @@ def _labelled(
         np.concatenate([positive, negative], axis=0),
         np.concatenate(
             [np.ones(shape=len(positive)), np.zeros(shape=len(negative))],
-            dtype=np.single,
+            dtype=EVENT_DTYPE,
         ),
     )
 
@@ -131,7 +132,7 @@ def _fit_classifier(
     # `deconvolve.training.engine.weighted_bce` does. The two are the same
     # quantity, so a sample-weighted fit here early-stops on the same number C
     # then scores.
-    val_data: tuple[NDArray[np.single], ...] = (
+    val_data: tuple[EventArray, ...] = (
         (x_val, y_val) if val_w is None else (x_val, y_val, val_w)
     )
 
@@ -294,7 +295,9 @@ def diagnostic_b(
         label="w*(z): z_true vs z_gen",
         **kwargs,
     )
-    w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(dtype=np.single)
+    w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(
+        dtype=EVENT_DTYPE
+    )
     _weight_stats(w)
     # Particle level is the level w* was fitted to separate, so a large
     # improvement here is a check that the fit worked, not a result.
@@ -354,14 +357,14 @@ def _run_weights(
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(np.single)
+        .astype(EVENT_DTYPE)
     )
     x, y = _labelled(pop.data, pop.mc.x)
     raw: EventArray = np.concatenate(
-        [np.ones(shape=len(pop.data), dtype=np.single), raw_mc]
+        [np.ones(shape=len(pop.data), dtype=EVENT_DTYPE), raw_mc]
     )
     w: EventArray = np.asarray(
-        a=normalize_weights(raw, y, np.ones_like(a=y)), dtype=np.single
+        a=normalize_weights(raw, y, np.ones_like(a=y)), dtype=EVENT_DTYPE
     )
     return x, y, w
 
@@ -436,7 +439,7 @@ def diagnostic_c(
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
         .ravel()
-        .astype(np.single)
+        .astype(EVENT_DTYPE)
     )
     # Scored with the training loop's own function, so this is `val_d` as
     # `history.npz` defines it and not merely something close to it.
@@ -545,7 +548,7 @@ def diagnostic_d(
     # indices compares the same physical events at both levels.
     i_nature: NDArray[np.intp] = subsample_indices(seed, n_nature, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
-    ones: EventArray = np.ones(shape=n_mc, dtype=np.single)
+    ones: EventArray = np.ones(shape=n_mc, dtype=EVENT_DTYPE)
 
     rows: list[tuple[str, EventArray]] = [
         ("unweighted", ones),
@@ -555,7 +558,7 @@ def diagnostic_d(
         config: RunConfig = load_run_config(run_dir)
         _, y, w = _run_weights(run_dir, test_pop, config=config)
         rows.append(
-            (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=np.single))
+            (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=EVENT_DTYPE))
         )
 
     logger.info(

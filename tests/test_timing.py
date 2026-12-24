@@ -15,6 +15,7 @@ from io import StringIO
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from deconvolve.coretypes import EVENT_DTYPE
 from deconvolve.instrumentation import timing
 from rich.console import Console
 
@@ -431,8 +432,8 @@ class TestTrainIntegration:
 
         rng = np.random.default_rng(21)
         n = 512
-        z = rng.normal(size=(2 * n, 1)).astype(np.single)
-        x = z + rng.normal(0, 0.3, size=(2 * n, 1)).astype(np.single)
+        z = rng.normal(size=(2 * n, 1)).astype(EVENT_DTYPE)
+        x = z + rng.normal(0, 0.3, size=(2 * n, 1)).astype(EVENT_DTYPE)
         y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
         return DeconvolveDataset(batch_size=32, seed=5).splits_from_data(
             ZXY(Events(z, x), y)

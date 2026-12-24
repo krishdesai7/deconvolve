@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     import keras
     import numpy as np
+    from deconvolve.coretypes import EventArray
     from jax import Array
     from numpy.typing import NDArray
 
@@ -41,4 +42,4 @@ class KerasModel(Protocol):
 
     def predict(
         self, x: NDArray[np.floating], /, *, batch_size: int, verbose: int
-    ) -> NDArray[np.single]: ...
+    ) -> EventArray: ...

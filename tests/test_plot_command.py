@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import msgspec
 import numpy as np
 import pytest
+from deconvolve.coretypes import EVENT_DTYPE
 from deconvolve.data import parse_gaussian_config
 from deconvolve.instrumentation import timing
 from deconvolve.workflows import plot as plot_workflow
@@ -24,9 +25,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import GaussianConfig
+    from deconvolve.coretypes import EventArray, GaussianConfig
     from deconvolve.evaluation import BaselineOverlay
-    from numpy.typing import NDArray
 
 CONFIG_2D: Final[str] = """
 mu_gen: [0.0, 1.0]
@@ -79,7 +79,7 @@ def _write_run(root: Path, name: str = "2026-10-04T022859Z") -> Path:
 
 
 def _write_baselines(run_dir: Path, n: int = 10) -> None:
-    ones: NDArray[np.single] = np.ones(n, dtype=np.single)
+    ones: EventArray = np.ones(n, dtype=EVENT_DTYPE)
     np.savez(run_dir / "artifacts" / "ibu_weights.npz", weights_0=ones, weights_1=ones)
     np.savez(run_dir / "artifacts" / "omnifold_weights.npz", weights=ones)
 

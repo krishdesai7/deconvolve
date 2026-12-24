@@ -2,7 +2,7 @@
 
 OmniFold needs TensorFlow, which this project cannot depend on directly.
 `_omnifold_worker.py` carries a PEP 723 header;
-`uv run --no-project` provisions Python 3.13 and TensorFlow for it in an
+`uv run --no-project` provisions TensorFlow for it in an
 interpreter that cannot import `deconvolve`; the two halves exchange one `.npz` file.
 
 This half does what every other baseline does: read a run's `config.json`,
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
@@ -74,30 +73,13 @@ def worker_script() -> AbstractContextManager[Path]:
     )
 
 
-def _worker_env() -> dict[str, str]:
-    """The worker's environment, with its own directory off `sys.path`.
-
-    The worker's directory (`deconvolve/baselines/`) also contains this module,
-    `omnifold.py`, and a script's own directory goes on `sys.path[0]` by
-    default -- so the worker's `from omnifold import MLP, DataLoader,
-    MultiFold` would otherwise resolve to this module instead of the
-    installed `omnifold` package. `PYTHONSAFEPATH=1` (3.11+) stops the
-    interpreter prepending that directory; the worker imports nothing local,
-    so it loses nothing.
-    """
-    return os.environ | {"PYTHONSAFEPATH": "1"}
-
-
 def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     """Run the worker, translating the two failures a caller can act on."""
     # Fixed argv, no shell; the interpolated elements are paths this process
-    # created. `--no-project` is essential rather than defensive: without it uv
-    # resolves the script against this project and runs it in the project
-    # environment -- which is the one environment that must never contain
-    # TensorFlow, and whose interpreter is whatever the project is checked out
-    # at (3.14 by `.python-version`), not the `==3.13.*` the worker pins. The
-    # project floor being `>=3.12` does not help: a floor is not a pin, and it
-    # is the resolved environment, not the floor, that the script would land in.
+    # created. The worker's PEP 723 header is what isolates it: uv gives a script
+    # with inline metadata its own environment, never the project's, which must
+    # not contain TensorFlow. `--no-project` states that intent, and keeps uv from
+    # syncing the project for a header-less script such as the tests' stubs.
     command: list[str] = [
         "uv",
         "run",
@@ -113,12 +95,11 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
             text=True,
             check=False,
             timeout=WORKER_TIMEOUT_SECONDS,
-            env=_worker_env(),
         )
     except FileNotFoundError as error:
         raise RuntimeError(
             "`uv` was not found on PATH. The OmniFold baseline runs its worker "
-            "through `uv run`, which provisions the Python 3.13 and TensorFlow "
+            "through `uv run`, which provisions the TensorFlow "
             "environment this project cannot contain. Install uv, or run the "
             "baseline from a checkout that has it."
         ) from error

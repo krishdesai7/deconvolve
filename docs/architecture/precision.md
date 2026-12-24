@@ -7,7 +7,7 @@
 
 ## Single precision
 
-The event dtype is defined once, as `EVENT_DTYPE = np.single` in `deconvolve.coretypes.constants`, with the corresponding array type `EventArray` in `deconvolve.coretypes.types`. The network layers are declared float32, and 64-bit JAX arrays are disabled (`JAX_ENABLE_X64=0`), so values are not silently promoted to float64 during training. There is no option to change the dtype.
+The event dtype is defined once, as `EVENT_DTYPE = np.single` in `deconvolve.coretypes.constants`, and the array type `EventArray` in `deconvolve.coretypes.types` and the dtypes of the network layers are both defined in terms of it. JAX's 64-bit mode follows it too: at float32 it is off, so values are not silently promoted to float64 during training. There is no command-line option for the dtype. To run at float64, change that one line to `np.double`.
 
 Single precision is sufficient for this problem. The jet observables lose at most half a unit in the last place when stored as float32. In a comparison over 320 paired seeds, float32 and float64 training gave indistinguishable unfolding performance: the difference between them was smaller than the variation between seeds within either precision (`benchmarks/precision.py`, `benchmarks/compare_precision.py`).
 
@@ -17,12 +17,7 @@ Each of the three data sources (the Gaussian generator, the jet loader and `leak
 
 ## Backend configuration
 
-Keras and JAX read their configuration from environment variables once, when they are first imported. Importing `deconvolve` therefore sets two defaults before loading any of its submodules:
-
-```python
-os.environ.setdefault("KERAS_BACKEND", "jax")
-os.environ.setdefault("JAX_ENABLE_X64", "0")
-```
+Keras and JAX read their configuration from environment variables once, when they are first imported. Importing `deconvolve` therefore selects the JAX backend (`KERAS_BACKEND=jax`) and matches the 64-bit modes of JAX and Keras to `EVENT_DTYPE` before Keras is loaded.
 
 These are defaults: a value already present in the environment takes precedence. If Keras has already been imported with a different backend, importing `deconvolve.training.engine` raises a `RuntimeError` that explains the problem, rather than failing later inside a compiled function.
 

@@ -5,6 +5,7 @@ import sys
 
 import numpy as np
 import pytest
+from deconvolve.coretypes import EVENT_DTYPE
 
 from benchmarks.response import Pairs, PseudoDomainRule, main, response_statistic
 
@@ -46,8 +47,8 @@ def test_response_statistic_rejects_invalid_probabilities(
 
 
 def test_pseudo_domain_rule_creates_reproducible_covariate_shift() -> None:
-    z = np.linspace(-3.0, 3.0, 2_000, dtype=np.single)[:, None]
-    x = np.column_stack((z[:, 0], np.square(z[:, 0]))).astype(np.single)
+    z = np.linspace(-3.0, 3.0, 2_000, dtype=EVENT_DTYPE)[:, None]
+    x = np.column_stack((z[:, 0], np.square(z[:, 0]))).astype(EVENT_DTYPE)
     pairs = Pairs(z=z, x=x)
     rule = PseudoDomainRule.fit(z, seed=7, strength=1.5)
 
@@ -63,7 +64,7 @@ def test_pseudo_domain_rule_creates_reproducible_covariate_shift() -> None:
 
 
 def test_pseudo_domain_assignment_does_not_depend_on_detector_values() -> None:
-    z = np.linspace(-2.0, 2.0, 500, dtype=np.single)[:, None]
+    z = np.linspace(-2.0, 2.0, 500, dtype=EVENT_DTYPE)[:, None]
     original = Pairs(z=z, x=z.copy())
     altered = Pairs(z=z, x=np.flip(z, axis=0).copy())
     rule = PseudoDomainRule.fit(z, seed=3, strength=1.0)

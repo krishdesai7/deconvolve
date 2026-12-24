@@ -14,6 +14,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..coretypes import (
+    EVENT_DTYPE,
     LOG2,
     PANEL_COLUMNS,
     PANEL_WIDTH_INCHES,
@@ -461,10 +462,10 @@ def _panel_spec(
 
     nature_i: EventArray = nature[:, i]
     mc_i: EventArray = mc[:, i]
-    lo: np.single = (
+    lo: EVENT_DTYPE = (
         min(nature_i.min(), mc_i.min()) if style.bins_span_both else nature_i.min()
     )
-    hi: np.single = (
+    hi: EVENT_DTYPE = (
         max(nature_i.max(), mc_i.max()) if style.bins_span_both else nature_i.max()
     )
     return _PanelSpec(
