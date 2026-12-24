@@ -1,0 +1,10 @@
+# TODO
+
+## Before the public release
+
+- [ ] **Refactor scripts for public use.** They must not contain a personal checkout path or NERSC account.
+    - `PROJECT_DIR=/global/u1/k/kdesai/deconvolve` in all five `scripts/submit*.zsh`: derive it, or read it from the environment.
+    - `-Am3246_g` in `submit_hparam.zsh`, `submit_precision.zsh` and `submit_uncertainty.zsh`: read it from the environment.
+    - Update "Written for Perlmutter" in `scripts/README.md` to match.
+    - The same details are in tracked files outside `scripts/`: `legacy/submit_sweep.sh`, `legacy/2026-06-05-cubic-response-sweep.md`, and `report.tex` and `report.pdf` in `runs/2026-10-31T202105Z/`.
+    - Check with `git grep -lE "kdesai|m3246"`. Git history keeps the old versions, so decide whether that matters.

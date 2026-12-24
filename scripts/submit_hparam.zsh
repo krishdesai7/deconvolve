@@ -1,4 +1,7 @@
 #!/usr/bin/env zsh
+#
+# A convenience helper written for Perlmutter (NERSC). On any other system it will
+# probably need changes: see "Written for Perlmutter" in `scripts/README.md`.
 
 set -euo pipefail
 

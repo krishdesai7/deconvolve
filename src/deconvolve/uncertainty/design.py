@@ -180,24 +180,6 @@ def bootstrap_multiplicities(
     return mc, nature
 
 
-def bootstrap(
-    pops: Populations,
-    /,
-    *,
-    seed: int | Sequence[int],
-    resample: Resample = Resample.both,
-) -> Populations:
-    """One bootstrap replicate as arrays: each event repeated as often as drawn."""
-    mc, nature = bootstrap_multiplicities(pops, seed=seed, resample=resample)
-    return Populations(
-        mc=Events(
-            z=np.repeat(pops.mc.z, mc, axis=0), x=np.repeat(pops.mc.x, mc, axis=0)
-        ),
-        data=np.repeat(pops.data, nature, axis=0),
-        truth=np.repeat(pops.truth, nature, axis=0),
-    )
-
-
 def replicate_splits(
     pool: Populations,
     multiplicities: tuple[NDArray[np.intp], NDArray[np.intp]],

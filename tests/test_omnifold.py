@@ -206,6 +206,31 @@ class TestUnfold:
 
         assert "7/11/64" in caplog.text
 
+    def test_the_worker_does_not_inherit_ld_library_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A system CUDA on that path can shadow TensorFlow's own libraries.
+
+        The rest of the environment must still arrive: uv needs `PATH` and its
+        cache settings.
+        """
+        seen: list[dict[str, str]] = []
+
+        def _record(
+            command: list[str], *, env: dict[str, str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            seen.append(env)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/local/cuda-13.2/lib64")
+        monkeypatch.setenv("DECONVOLVE_TEST_SENTINEL", "kept")
+        monkeypatch.setattr(subprocess, "run", _record)
+        omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
+
+        assert len(seen) == 1
+        assert "LD_LIBRARY_PATH" not in seen[0]
+        assert seen[0]["DECONVOLVE_TEST_SENTINEL"] == "kept"
+
     def test_a_failing_worker_raises_with_its_stderr(self, tmp_path: Path) -> None:
         """A worker crash must surface the reason, not just an exit code."""
         broken: Path = tmp_path / "broken_worker.py"
@@ -252,9 +277,8 @@ class TestCpuFallbackIsReported:
     """The one silent failure this baseline has.
 
     TensorFlow that cannot load its CUDA libraries runs on the CPU and raises
-    nothing, so without this warning a Perlmutter run missing
-    `module load cudatoolkit/12.9` would look like a successful, very slow
-    baseline. Asserted at the `_warn_if_on_cpu` seam rather than end to end
+    nothing, so without this warning such a run would look like a successful,
+    very slow baseline. Asserted at the `_warn_if_on_cpu` seam rather than end to end
     because the condition is a string from the worker either way.
     """
 
@@ -262,7 +286,7 @@ class TestCpuFallbackIsReported:
         with caplog.at_level(logging.WARNING, logger=omnifold_host.logger.name):
             omnifold_host._warn_if_on_cpu("/physical_device:CPU:0")
         assert any(r.levelno == logging.WARNING for r in caplog.records)
-        assert "cudatoolkit/12.9" in caplog.text
+        assert "_tf_probe_worker.py" in caplog.text
 
     def test_a_gpu_device_does_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):

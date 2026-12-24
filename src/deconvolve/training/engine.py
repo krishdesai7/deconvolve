@@ -87,6 +87,7 @@ if TYPE_CHECKING:
         TrainStep,
     )
     from ..data import TrainSplit
+    from .mmd import MMDCache
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -987,12 +988,12 @@ def _weights_per_epoch(
 
     @jax.jit
     def one(trainable: Variables, non_trainable: Variables) -> Float[Array, " m"]:
-        raw, _ = g.stateless_call(
+        raw: Array[[int, 1]] = g.stateless_call(
             trainable_variables=trainable,
             non_trainable_variables=non_trainable,
             inputs=jnp.asarray(a=z),
             training=False,
-        )
+        )[0]
         return jnp.squeeze(a=raw, axis=-1)
 
     n_epochs: int = params.g_trainable[0].shape[0]
@@ -1057,7 +1058,9 @@ def _select_by_mmd(
     tx_data, tx_sim, tz_gen = _detector_arrays(
         splits.test.as_arrays(), splits.train.seed + 2, MMD_SUBSAMPLE
     )
-    test_cache = build_cache(jnp.asarray(tx_data), jnp.asarray(tx_sim), sigmas=sigmas)
+    test_cache: MMDCache[int] = build_cache(
+        jnp.asarray(a=tx_data), jnp.asarray(a=tx_sim), sigmas=sigmas
+    )
     best: EpochParams = cast(
         typ="EpochParams",
         val=jax.tree.map(
@@ -1187,12 +1190,10 @@ def train(
         # or an async copy is charged to whatever runs next.
         data: DeviceSplits = timer.block(DeviceSplits.from_splits(splits))
 
-    g: DeconvolveModel = build_generator(
-        dim=dim, hidden_units=hidden_units, n_layers=n_layers
-    )
+    g: DeconvolveModel = build_generator(dim, hidden_units, n_layers)
     wasserstein: bool = objective == Objective.wasserstein
     d: DeconvolveModel = build_discriminator(
-        dim=dim, hidden_units=hidden_units, n_layers=n_layers, critic=wasserstein
+        dim, hidden_units, n_layers, critic=wasserstein
     )
     # Momentum chases a critic whose target moves every step; WGAN-GP drops it.
     betas: dict[str, float] = {"beta_1": 0.0, "beta_2": 0.9} if wasserstein else {}
