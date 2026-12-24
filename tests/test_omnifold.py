@@ -163,6 +163,9 @@ class TestUnfold:
             z_gen=np.zeros((8, 2), dtype=EVENT_DTYPE),
             z_target=z_target,
             out_dir=tmp_path / "artifacts",
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
             worker=stub_worker,
         )
         assert weights.shape == (16,)
@@ -217,6 +220,9 @@ class TestUnfold:
                 z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
+                n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                 worker=broken,
             )
 
@@ -236,6 +242,9 @@ class TestUnfold:
                 z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                 out_dir=tmp_path / "artifacts",
+                n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
             )
 
 
@@ -289,7 +298,13 @@ class TestEvaluateSingle:
             return np.ones(len(target), dtype=EVENT_DTYPE)
 
         monkeypatch.setattr(omnifold_host, "unfold", _stub_unfold)
-        metrics = omnifold_host.evaluate_single(run_dir)
+        metrics = omnifold_host.evaluate_single(
+            run_dir,
+            force=False,
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
+        )
 
         artifacts: Path = run_dir / "artifacts"
         assert (artifacts / "metrics_omnifold.json").is_file()
@@ -309,7 +324,13 @@ class TestEvaluateSingle:
             raise AssertionError("evaluate_single did not use the cached metrics")
 
         monkeypatch.setattr(omnifold_host, "unfold", _explode)
-        again = omnifold_host.evaluate_single(run_dir)
+        again = omnifold_host.evaluate_single(
+            run_dir,
+            force=False,
+            n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+            n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+            batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
+        )
         assert again == metrics
 
 
@@ -376,6 +397,9 @@ class TestWorkerTimings:
                     z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
+                    n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                    n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                    batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                     worker=worker,
                 )
             return list(timing.phases())
@@ -428,6 +452,9 @@ class TestWorkerTimings:
                     z_gen=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     z_target=np.zeros((4, 1), dtype=EVENT_DTYPE),
                     out_dir=tmp_path / "artifacts",
+                    n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
+                    n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
+                    batch_size=omnifold_host.DEFAULT_BATCH_SIZE,
                     worker=stub_worker,
                 )
             names = [p.name for p in timing.phases()]

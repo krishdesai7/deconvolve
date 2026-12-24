@@ -480,7 +480,7 @@ def _run_with_ibu(
     generator = build_generator(dim=dim, hidden_units=4, n_layers=1)
     generator.save(artifacts_dir(run_dir) / "generator.keras")
 
-    _ = evaluate.evaluate_run(run_dir)
+    _ = evaluate.evaluate_run(run_dir, force=False)
     _ = ibu.evaluate_single(
         run_dir,
         purity_threshold=DEFAULT_PURITY_THRESHOLD,

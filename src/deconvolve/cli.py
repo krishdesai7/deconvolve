@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Annotated, override
 import typer
 from typer.core import TyperGroup, TyperOption
 
+from .baselines import DEFAULT_BATCH_SIZE as OMNIFOLD_BATCH_SIZE
+from .baselines import DEFAULT_N_EPOCHS as OMNIFOLD_N_EPOCHS
+from .baselines import DEFAULT_N_ITERATIONS as OMNIFOLD_N_ITERATIONS
 from .baselines import ibu_evaluate_runs, omnifold_evaluate_runs
 from .config import ConfigError, default_map, discover, load, origins_for
 from .config.show import render
@@ -359,9 +362,15 @@ def omnifold_command(
         Path, typer.Argument(help="Run directory to add the OmniFold baseline to.")
     ],
     force: bool = False,
-    n_iterations: Annotated[int, typer.Option("--niter", "-i", min=1)] = 3,
-    n_epochs: Annotated[int, typer.Option("--n-epochs", "-e", min=1)] = 50,
-    batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 512,
+    n_iterations: Annotated[
+        int, typer.Option("--niter", "-i", min=1)
+    ] = OMNIFOLD_N_ITERATIONS,
+    n_epochs: Annotated[
+        int, typer.Option("--n-epochs", "-e", min=1)
+    ] = OMNIFOLD_N_EPOCHS,
+    batch_size: Annotated[
+        int, typer.Option("--batch-size", "-b", min=1)
+    ] = OMNIFOLD_BATCH_SIZE,
 ) -> None:
     """Run the OmniFold baseline in a quarantined TensorFlow subprocess.
 

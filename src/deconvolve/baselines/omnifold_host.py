@@ -137,9 +137,9 @@ def unfold(
     z_gen: EventArray,
     z_target: EventArray,
     out_dir: Path,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
     worker: Path | None = None,
 ) -> EventArray:
     """Per-event weights for `z_target`, mean one, from OmniFold.
@@ -231,10 +231,10 @@ def _record_iteration_timings(result: Mapping[str, NDArray[np.double]], /) -> No
 
 def evaluate_single(
     run_dir: Path,
-    force: bool = False,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    force: bool,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
 ) -> dict[str, Any]:
     """Run OmniFold on one run's dataset and save its comparison metrics."""
     out_path: Path = artifacts_dir(run_dir) / "metrics_omnifold.json"
@@ -314,11 +314,11 @@ def evaluate_single(
 
 
 def evaluate_runs(
-    run_dir: Path = Path("runs"),
-    force: bool = False,
-    n_iterations: int = DEFAULT_N_ITERATIONS,
-    n_epochs: int = DEFAULT_N_EPOCHS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    run_dir: Path,
+    force: bool,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
 ) -> None:
     apply_to_runs(
         run_dir,

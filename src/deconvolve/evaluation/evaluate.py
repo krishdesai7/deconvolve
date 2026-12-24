@@ -17,9 +17,9 @@ float32, and each is arranged so its error is relative to the answer rather
 than to the largest intermediate.
 
 ```bash
-deconvolve evaluate                 # all runs in runs/
+deconvolve evaluate runs            # all runs in runs/
 deconvolve evaluate runs/2026-...   # single run
-deconvolve evaluate --force         # recompute existing
+deconvolve evaluate runs --force    # recompute existing
 ```
 """
 
@@ -40,7 +40,6 @@ from ..coretypes import (
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
     RUN_CONFIG_FILE,
-    RUN_DIR,
     DatasetName,
     artifacts_dir,
     load_run_config,
@@ -662,7 +661,7 @@ def score_populations(
     return metrics
 
 
-def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
+def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     """Evaluate a single run directory."""
     out_path: Path = artifacts_dir(run_dir) / "metrics.json"
 
@@ -764,7 +763,7 @@ def _metrics_table(
     return table
 
 
-def evaluate_runs(run_dir: Path = RUN_DIR, force: bool = False) -> None:
+def evaluate_runs(run_dir: Path, force: bool) -> None:
     """Compute distance metrics for completed runs.
 
     Args:

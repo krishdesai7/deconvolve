@@ -102,7 +102,7 @@ def test_evaluation_records_metrics_artifact_completion(
     monkeypatch.setattr(evaluate, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.evaluation.evaluate"):
-        _ = evaluate.evaluate_run(run_dir)
+        _ = evaluate.evaluate_run(run_dir, force=False)
 
     out_path: Path = run_dir / "artifacts" / "metrics.json"
     messages = [
