@@ -44,7 +44,7 @@ _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 import keras
 import numpy as np
 from deconvolve.coretypes import load_run_config
-from deconvolve.evaluation.evaluate import _get_weights, _load_splits
+from deconvolve.evaluation.runs import get_weights, load_splits
 from deconvolve.training.models import load_model, set_random_seed
 
 if TYPE_CHECKING:
@@ -187,7 +187,7 @@ def _split(
 
 
 def _populations(config: RunConfig) -> tuple[Populations, Populations]:
-    splits = _load_splits(config)
+    splits = load_splits(config)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
 
@@ -251,8 +251,8 @@ def _run_row(
     lam = config.lambda_dispersion
     print(f"{run.name}: λ={lam} ...", flush=True)
     g = load_model(run / "artifacts" / "generator.keras")
-    w_tr = _get_weights(g, z_gen=train.mc.z).astype(EXTENDED_PRECISION)
-    w_te = _get_weights(g, z_gen=test.mc.z).astype(EXTENDED_PRECISION)
+    w_tr = get_weights(g, z_gen=train.mc.z).astype(EXTENDED_PRECISION)
+    w_te = get_weights(g, z_gen=test.mc.z).astype(EXTENDED_PRECISION)
     row = _split(w_tr, w_te, train.mc.x, test.mc.x, omega_test, args)
     return f"{run.name} (λ={lam})", row
 

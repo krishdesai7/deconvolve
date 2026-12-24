@@ -80,7 +80,7 @@ Five gotchas worth knowing:
 
 - **Scores are not pinned.** Wasserstein, JS and the triangular discriminator
   are `EXTENDED_PRECISION` and stay there. What is pinned is the data, not the measurement
-  taken of it. The reductions over the full sample in `deconvolve.evaluation.evaluate` — the
+  taken of it. The reductions over the full sample in `deconvolve.evaluation.metrics` — the
   sort-and-scan behind Wasserstein, the histogram scatter behind the other
   two — are necessarily float32, so each is arranged so its error is relative
   to the answer rather than to the largest intermediate: the Wasserstein scan
@@ -129,7 +129,7 @@ Five gotchas worth knowing:
 - **`np.float32` is not JSON-serializable.** `np.float64` subclasses Python
   `float`, so `json` accepts it silently; `np.float32` raises. Anything
   writing numbers to JSON has to coerce first — see
-  `deconvolve.evaluation.evaluate._metric_entry`, which puts every value through
+  `deconvolve.evaluation.metrics.metric_entry`, which puts every value through
   `float()` on the way into `metrics.json` for exactly this reason.
 - **`keras.ops.mean` is not float64-safe.** For float64 input it selects a
   float32 compute dtype internally and returns a float64 result carrying ~1e-8

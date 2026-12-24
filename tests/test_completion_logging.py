@@ -67,7 +67,7 @@ def test_evaluation_records_metrics_artifact_completion(
     import numpy as np
     from deconvolve.coretypes import ZXY, Events
     from deconvolve.data import ArrayDataset
-    from deconvolve.evaluation import evaluate
+    from deconvolve.evaluation import MetricSet, evaluate
 
     run_dir: Path = tmp_path / "sample-run"
     run_dir.mkdir()
@@ -80,7 +80,7 @@ def test_evaluation_records_metrics_artifact_completion(
     monkeypatch.setattr(keras.saving, "load_model", lambda _path: object())
     monkeypatch.setattr(
         evaluate,
-        "_load_splits",
+        "load_splits",
         lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
@@ -91,11 +91,11 @@ def test_evaluation_records_metrics_artifact_completion(
         del model, z_gen
         return np.ones(2)
 
-    monkeypatch.setattr(evaluate, "_get_weights", fake_get_weights)
+    monkeypatch.setattr(evaluate, "get_weights", fake_get_weights)
     monkeypatch.setattr(
         evaluate,
-        "_metrics_per_dim",
-        lambda *_args, **_kwargs: evaluate.MetricSet(
+        "metrics_per_dim",
+        lambda *_args, **_kwargs: MetricSet(
             np.array([1.0]), np.array([0.5]), np.array([0.25])
         ),
     )

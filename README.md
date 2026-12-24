@@ -310,7 +310,10 @@ Deconvolve/
 │   │   ├── engine.py             Fused JAX training program
 │   │   └── mmd.py                Weighted MMD for checkpoint selection
 │   ├── evaluation/
-│   │   ├── evaluate.py           Post-hoc distance metrics (Wasserstein, JS, triangular)
+│   │   ├── metrics.py            Distance metrics (Wasserstein, JS, triangular, sliced)
+│   │   ├── runs.py               Reading completed runs back: dataset and weights
+│   │   ├── tables.py             Tables of a metrics file
+│   │   ├── evaluate.py           Scores a run's test set and writes metrics.json
 │   │   └── plotting.py           Detector-level, particle-level, and loss curve plots
 │   ├── workflows/
 │   │   ├── train.py              Training and reload workflow behind `deconvolve train`

@@ -1,6 +1,6 @@
 """Tests for the sliced Wasserstein distance.
 
-Every metric in `deconvolve.evaluation.evaluate` is computed per coordinate
+Every metric in `deconvolve.evaluation.metrics` is computed per coordinate
 axis, so all of them are blind to joint structure by construction: two
 distributions with identical marginals and different correlations score
 identically. The sliced Wasserstein distance projects onto random directions

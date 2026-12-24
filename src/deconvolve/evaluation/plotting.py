@@ -25,7 +25,7 @@ from ..coretypes import (
     Objective,
     display_order,
 )
-from .evaluate import _get_weights
+from .runs import get_weights
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -573,7 +573,7 @@ def plot_levels(
 ) -> None:
     """Draw both physics levels from one partition and generator evaluation."""
     test: Populations = test_dataset.as_arrays().partition()
-    weights: EventArray = _get_weights(g, z_gen=test.mc.z)
+    weights: EventArray = get_weights(g, z_gen=test.mc.z)
     detector = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
     particle = _Level(
         test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines

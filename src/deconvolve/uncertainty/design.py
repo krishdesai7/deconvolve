@@ -279,7 +279,7 @@ def run_cell(
     """Train one `(dataset, seed)` cell and record its weights on the common set."""
     # Deferred so that `deconvolve uncertainty collect`, which only reads npz and
     # reports, does not pay for importing keras and jax.
-    from ..evaluation.evaluate import _get_weights
+    from ..evaluation.runs import get_weights
     from ..training.engine import train
 
     b, s = spec.cell_of_index(index)
@@ -328,7 +328,7 @@ def run_cell(
         lr_d=lr_d,
         lambda_dispersion=lambda_dispersion,
     )
-    weights: EventArray = _get_weights(result.g, z_gen=evaluation.z)
+    weights: EventArray = get_weights(result.g, z_gen=evaluation.z)
 
     design_dir.mkdir(parents=True, exist_ok=True)
     out: Path = cell_path(design_dir, index)

@@ -10,10 +10,10 @@ from deconvolve.coretypes import (
     KerasVariable,
     Variables,
 )
-from deconvolve.evaluation.evaluate import _get_weights as evaluate_weights
 
 # Specifically what this test is checking
-from deconvolve.evaluation.plotting import _get_weights as plotting_weights  # pyrefly: ignore[implicit-reexport]
+from deconvolve.evaluation.plotting import get_weights as plotting_weights  # pyrefly: ignore[implicit-reexport]
+from deconvolve.evaluation.runs import get_weights as evaluate_weights
 from deconvolve.training.models import (
     backend,
     build_discriminator,

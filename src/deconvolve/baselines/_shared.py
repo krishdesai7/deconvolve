@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from ..coretypes import Split, UnfoldingPopulations
 from ..evaluation import warn_if_no_joint
-from ..evaluation.evaluate import _load_splits
+from ..evaluation.runs import load_splits
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -27,7 +27,7 @@ def load_populations(config: RunConfig) -> UnfoldingPopulations:
     `fit` is `Split.FIT`, never `Split.ALL`: Deconvolve's weights cannot depend on
     the test split, so a baseline fitted on it would be compared unfairly.
     """
-    splits: DatasetSplits = _load_splits(config=config)
+    splits: DatasetSplits = load_splits(config=config)
     return UnfoldingPopulations(
         fit=splits.select(Split.FIT).partition(),
         test=splits.select(Split.TEST).partition(),

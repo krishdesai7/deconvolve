@@ -90,7 +90,7 @@ def test_saturating_counts_conserve_observed_population() -> None:
 def test_load_populations_names_response_and_test_populations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
     fit, test = shared.load_populations(_config(dim=1))
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
@@ -113,7 +113,7 @@ def test_the_fit_population_contains_no_test_event(
     ever comes back.
     """
     splits = _splits()
-    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: splits)
+    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: splits)
     fit, test = shared.load_populations(_config(dim=1))
 
     def z_values(pops: Populations) -> set[float]:
@@ -350,7 +350,7 @@ def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
 def test_run_and_evaluate_returns_named_aligned_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
@@ -394,7 +394,7 @@ def test_run_and_evaluate_validates_controls_before_loading_data(
 ) -> None:
     monkeypatch.setattr(
         shared,
-        "_load_splits",
+        "load_splits",
         lambda **_kwargs: pytest.fail("loaded data before validating controls"),
     )
     config = _config()
@@ -467,8 +467,8 @@ def _run_with_ibu(
     dim: int = len(variables)
     if splits is None:
         splits = _jets_like_splits(dim)
-    monkeypatch.setattr(evaluate, "_load_splits", lambda *_a, **_k: splits)
-    monkeypatch.setattr(shared, "_load_splits", lambda *_a, **_k: splits)
+    monkeypatch.setattr(evaluate, "load_splits", lambda *_a, **_k: splits)
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: splits)
 
     run_dir: Path = tmp_path / "run"
     config: dict[str, Any] = run_config_dict(

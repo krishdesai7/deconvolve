@@ -62,12 +62,8 @@ from deconvolve.coretypes import (
     artifacts_dir,
     load_run_config,
 )
-from deconvolve.evaluation.evaluate import (
-    DeviceSamples,
-    _improvement,
-    _load_splits,
-    _wd_per_dim,
-)
+from deconvolve.evaluation.metrics import DeviceSamples, improvement, wd_per_dim
+from deconvolve.evaluation.runs import load_splits
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.mmd import (
     bandwidths,
@@ -215,10 +211,10 @@ def _report(
         ("detector", test_pop.data, test_pop.mc.x),
     ):
         samples = DeviceSamples.from_host(ref=ref, comp=comp, weights=w)
-        before: NDArray[EXTENDED_PRECISION] = _wd_per_dim(samples.unweighted())
-        after: NDArray[EXTENDED_PRECISION] = _wd_per_dim(samples)
+        before: NDArray[EXTENDED_PRECISION] = wd_per_dim(samples.unweighted())
+        after: NDArray[EXTENDED_PRECISION] = wd_per_dim(samples)
         per_var: list[float] = list(
-            starmap(_improvement, zip(before, after, strict=True))
+            starmap(improvement, zip(before, after, strict=True))
         )
         means.append(float(np.mean(a=per_var)))
         detail: str = "  ".join(
@@ -239,7 +235,7 @@ def main(
 
     config: RunConfig = load_run_config(path)
     history: np.lib.npyio.NpzFile = np.load(file=artifacts_dir(path) / "history.npz")
-    splits: DatasetSplits = _load_splits(config)
+    splits: DatasetSplits = load_splits(config)
     variables: tuple[str, ...] = config.variable_names
     test_pop: Populations = splits.select(Split.TEST).partition()
 

@@ -23,11 +23,11 @@ from ..coretypes import (
     Populations,
 )
 from ..data import DeconvolveDataset
-from ..evaluation.evaluate import (
+from ..evaluation.metrics import (
     DeviceSamples,
-    _improvement,
-    _triangular_per_dim,
-    _wd_per_dim,
+    improvement,
+    triangular_per_dim,
+    wd_per_dim,
 )
 from ..training.engine import train
 
@@ -107,18 +107,18 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
     ]:
         after = DeviceSamples.from_host(ref, comp, weights=w)
         before: DeviceSamples = after.unweighted()
-        wd_b: float = _wd_per_dim(before)[0]
-        wd_a: float = _wd_per_dim(after)[0]
-        td_b: float = _triangular_per_dim(before)[0]
-        td_a: float = _triangular_per_dim(after)[0]
+        wd_b: float = wd_per_dim(before)[0]
+        wd_a: float = wd_per_dim(after)[0]
+        td_b: float = triangular_per_dim(before)[0]
+        td_a: float = triangular_per_dim(after)[0]
         logger.info(
             "%10s (x%g)  Wasserstein: %.2f → %.2f (%+.1f%%)  Δ: %.2f → %.2f (%+.1f%%)",
             level,
             METRIC_DISPLAY_SCALE,
             wd_b * METRIC_DISPLAY_SCALE,
             wd_a * METRIC_DISPLAY_SCALE,
-            _improvement(before=wd_b, after=wd_a),
+            improvement(before=wd_b, after=wd_a),
             td_b * METRIC_DISPLAY_SCALE,
             td_a * METRIC_DISPLAY_SCALE,
-            _improvement(before=td_b, after=td_a),
+            improvement(before=td_b, after=td_a),
         )

@@ -751,7 +751,7 @@ class TestRunCell:
 
     @staticmethod
     def _stub(monkeypatch: pytest.MonkeyPatch, seen: list[dict[str, Any]]) -> None:
-        import deconvolve.evaluation.evaluate
+        import deconvolve.evaluation.runs
         import deconvolve.training.engine
         import deconvolve.uncertainty.design as design_module
         from deconvolve.training import TrainResult
@@ -795,8 +795,8 @@ class TestRunCell:
             return np.ones(shape=len(z_gen), dtype=STANDARD_PRECISION)
 
         monkeypatch.setattr(
-            target=deconvolve.evaluation.evaluate,
-            name="_get_weights",
+            target=deconvolve.evaluation.runs,
+            name="get_weights",
             value=unit_weights,
         )
 

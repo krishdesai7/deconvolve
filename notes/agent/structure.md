@@ -44,7 +44,10 @@ src/deconvolve/                      Python package
 │   ├── engine.py               Fused JAX training program: the epoch loop and `train()`
 │   └── mmd.py                  Weighted MMD, the checkpoint-selection signal
 ├── evaluation/
-│   ├── evaluate.py             Post-hoc distance metrics (Wasserstein, JS, triangular discriminator)
+│   ├── metrics.py              Distance metrics on device (Wasserstein, JS, triangular, sliced)
+│   ├── runs.py                 Reading completed runs back: dataset, weights, `apply_to_runs`
+│   ├── tables.py               Rich tables of a metrics file
+│   ├── evaluate.py             Scores a run's test set and writes metrics.json
 │   └── plotting.py             Detector-level, particle-level, and loss curve plots
 ├── workflows/
 │   ├── train.py                Training and reload workflow behind `deconvolve train`

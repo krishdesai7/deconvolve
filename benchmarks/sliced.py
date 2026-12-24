@@ -1,13 +1,13 @@
 """Are the per-axis metrics missing joint structure?
 
 The float64 host reference for the sliced Wasserstein distance that
-`deconvolve.evaluation.evaluate` now records in `metrics.json` (under
+`deconvolve.evaluation.metrics` now records in `metrics.json` (under
 `"joint"`); `tests/test_evaluate_metrics.py` holds that device port to this
 one. What this script adds is the study around it: repeats over projection
 seeds, the per-axis comparison, and the null floors.
 
-The per-dimension metrics (`_wd_per_dim`, `_js_per_dim`,
-`_triangular_per_dim`) each look at one coordinate axis at a time. That
+The per-dimension metrics (`wd_per_dim`, `js_per_dim`,
+`triangular_per_dim`) each look at one coordinate axis at a time. That
 makes them blind to correlation by construction: two
 distributions with identical marginals and different joint structure score
 identically on all of it. A reweighting that fixes every marginal and leaves
@@ -24,7 +24,7 @@ off-diagonal structure.
 here would mean discarding `w` -- measuring the wrong distribution -- or
 resampling events to represent it, which injects sampling noise into the
 quantity being measured. `w1_weighted` is the same estimator `scipy` computes
-and `deconvolve.evaluation.evaluate` already relies on, vectorised over projections.
+and `deconvolve.evaluation.metrics` already relies on, vectorised over projections.
 
 **Standardised against the reference.** Directions are drawn on the sphere, so
 the axes have to be commensurable; without it whichever observable carries the
@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 import deconvolve  # ruff: ignore[unused-import]  -- pins the backend and the dtype
 import numpy as np
 from deconvolve.coretypes import Split, artifacts_dir, load_run_config
-from deconvolve.evaluation.evaluate import _load_splits
+from deconvolve.evaluation.runs import load_splits
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.models import load_model
 from rich.console import Console
@@ -292,7 +292,7 @@ def main() -> None:
 
     run_dir: Path = args.run_dir
     config: RunConfig = load_run_config(run_dir)
-    splits: DatasetSplits = _load_splits(config)
+    splits: DatasetSplits = load_splits(config)
     variables: tuple[str, ...] = config.variable_names
     pop: Populations = splits.select(Split.TEST).partition()
     # The `training=` keyword is `keras.Model`'s, not `DeconvolveModel`'s.

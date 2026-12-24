@@ -53,7 +53,7 @@ def _splits() -> DatasetSplits:
     """Two-dimensional synthetic splits, balanced so `partition` succeeds.
 
     Built here rather than generated, for the reason `test_ibu.py` does the
-    same: `_load_splits` would reach the dataset cache, and what these tests are
+    same: `load_splits` would reach the dataset cache, and what these tests are
     about is the subprocess seam, not data loading.
     """
     return DatasetSplits(
@@ -368,7 +368,7 @@ class TestEvaluateSingle:
             json.dumps(run_config_dict(dim=dim, n_samples=n, batch_size=8))
         )
 
-        monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
+        monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
 
         def _stub_unfold(**kwargs: object) -> EventArray:
             target = kwargs["z_target"]

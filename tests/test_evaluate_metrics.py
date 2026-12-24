@@ -14,19 +14,19 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from deconvolve.coretypes import STANDARD_PRECISION
-from deconvolve.evaluation.evaluate import (
+from deconvolve.evaluation.metrics import (
     DeviceSamples,
     _bin_edges,
     _js_from_histograms,
-    _js_per_dim,
-    _metrics_per_dim,
     _normalized_histograms,
     _sliced_directions,
     _sliced_wasserstein,
     _triangular_from_histograms,
-    _triangular_per_dim,
-    _wd_per_dim,
     joint_entry,
+    js_per_dim,
+    metrics_per_dim,
+    triangular_per_dim,
+    wd_per_dim,
 )
 from scipy.spatial.distance import jensenshannon
 from scipy.stats import wasserstein_distance
@@ -43,7 +43,7 @@ _on_device = DeviceSamples.from_host
 def _scipy_wd_per_dim(
     ref: np.ndarray, comp: np.ndarray, weights: np.ndarray | None = None
 ) -> np.ndarray:
-    """`_wd_per_dim`'s pre-port body, kept here as the oracle."""
+    """`wd_per_dim`'s pre-port body, kept here as the oracle."""
     ref_2d: NDArray[np.double] = ref.reshape(-1, 1) if ref.ndim == 1 else ref
     comp_2d: NDArray[np.double] = comp.reshape(-1, 1) if comp.ndim == 1 else comp
     return np.array(
@@ -187,7 +187,7 @@ class TestWassersteinPerDim:
         weights = rng.gamma(2.0, size=5000).astype(STANDARD_PRECISION)
 
         np.testing.assert_allclose(
-            _wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
+            wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
             _scipy_wd_per_dim(ref, comp, weights),
             rtol=1e-5,
         )
@@ -198,7 +198,7 @@ class TestWassersteinPerDim:
         comp = (rng.normal(size=(5000, 4)) * 1.3 + 0.2).astype(STANDARD_PRECISION)
 
         np.testing.assert_allclose(
-            _wd_per_dim(_on_device(ref=ref, comp=comp)),
+            wd_per_dim(_on_device(ref=ref, comp=comp)),
             _scipy_wd_per_dim(ref, comp),
             rtol=1e-5,
         )
@@ -216,7 +216,7 @@ class TestWassersteinPerDim:
         weights = rng.gamma(2.0, size=3000).astype(STANDARD_PRECISION)
 
         np.testing.assert_allclose(
-            _wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
+            wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
             _scipy_wd_per_dim(ref, comp, weights),
             rtol=1e-5,
         )
@@ -228,8 +228,8 @@ class TestWassersteinPerDim:
         weights = rng.gamma(2.0, size=2000).astype(STANDARD_PRECISION)
 
         np.testing.assert_allclose(
-            _wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
-            _wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights * 7.5)),
+            wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
+            wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights * 7.5)),
             rtol=1e-5,
         )
 
@@ -238,7 +238,7 @@ class TestWassersteinPerDim:
         ref = rng.normal(size=2000).astype(STANDARD_PRECISION)
         comp = (rng.normal(size=2000) + 0.5).astype(STANDARD_PRECISION)
 
-        result = _wd_per_dim(_on_device(ref=ref, comp=comp))
+        result = wd_per_dim(_on_device(ref=ref, comp=comp))
 
         assert result.shape == (1,)
         np.testing.assert_allclose(result, _scipy_wd_per_dim(ref, comp), rtol=1e-5)
@@ -249,7 +249,7 @@ class TestDivergencesPerDim:
         ref = np.array([[0.0, 0.0], [0.0, 1.0]])
         comp = np.array([[1.0, 0.0], [1.0, 1.0]])
 
-        result = _js_per_dim(_on_device(ref, comp), n_bins=2)
+        result = js_per_dim(_on_device(ref, comp), n_bins=2)
 
         np.testing.assert_allclose(result, [np.log(2.0), 0.0], atol=1e-15)
 
@@ -257,7 +257,7 @@ class TestDivergencesPerDim:
         ref = np.array([[0.0, 0.0], [0.0, 1.0]])
         comp = np.array([[1.0, 0.0], [1.0, 1.0]])
 
-        result = _triangular_per_dim(_on_device(ref, comp), n_bins=2)
+        result = triangular_per_dim(_on_device(ref, comp), n_bins=2)
 
         np.testing.assert_allclose(result, [2.0, 0.0], atol=1e-15)
 
@@ -283,11 +283,11 @@ class TestDivergencesPerDim:
         which on a GPU is an atomic scatter-add: the summation order varies
         between two invocations of the same kernel on the same input, so a
         second call returns counts differing in the last float32 ulp. Calling
-        `_js_per_dim` here for the actual and `_normalized_histograms` for the
+        `js_per_dim` here for the actual and `_normalized_histograms` for the
         expected therefore compared two slightly different distributions and
         failed at 4e-8 relative on GPU while passing on CPU, where the scatter
         is sequential. What is being asserted is the divergence, not the
-        determinism of the binning; `_js_per_dim`'s own wiring is covered by
+        determinism of the binning; `js_per_dim`'s own wiring is covered by
         `test_js_reduces_over_histogram_bins`.
         """
         rng = np.random.default_rng(6)
@@ -410,7 +410,7 @@ class TestFloat32Histograms:
 
 
 class TestFusedMetrics:
-    """`_metrics_per_dim` is the path `evaluate_run` takes.
+    """`metrics_per_dim` is the path `evaluate_run` takes.
 
     It shares one histogram between the two divergences instead of building it
     twice, so what has to hold is that sharing changed no number.
@@ -437,16 +437,16 @@ class TestFusedMetrics:
         ref = rng.normal(size=(4000, 3)).astype(STANDARD_PRECISION)
         comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STANDARD_PRECISION)
 
-        fused = _metrics_per_dim(_on_device(ref, comp))
+        fused = metrics_per_dim(_on_device(ref, comp))
 
         np.testing.assert_allclose(
-            fused.wasserstein, _wd_per_dim(_on_device(ref=ref, comp=comp))
+            fused.wasserstein, wd_per_dim(_on_device(ref=ref, comp=comp))
         )
         np.testing.assert_allclose(
-            fused.jensenshannon, _js_per_dim(_on_device(ref, comp)), rtol=1e-6
+            fused.jensenshannon, js_per_dim(_on_device(ref, comp)), rtol=1e-6
         )
         np.testing.assert_allclose(
-            fused.triangular, _triangular_per_dim(_on_device(ref, comp)), rtol=1e-6
+            fused.triangular, triangular_per_dim(_on_device(ref, comp)), rtol=1e-6
         )
 
     def test_agrees_with_the_individual_helpers_when_weighted(self) -> None:
@@ -455,19 +455,19 @@ class TestFusedMetrics:
         comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STANDARD_PRECISION)
         w = rng.gamma(2.0, size=4000).astype(STANDARD_PRECISION)
 
-        fused = _metrics_per_dim(_on_device(ref, comp, weights=w))
+        fused = metrics_per_dim(_on_device(ref, comp, weights=w))
 
         np.testing.assert_allclose(
-            fused.wasserstein, _wd_per_dim(_on_device(ref=ref, comp=comp, weights=w))
+            fused.wasserstein, wd_per_dim(_on_device(ref=ref, comp=comp, weights=w))
         )
         np.testing.assert_allclose(
             fused.jensenshannon,
-            _js_per_dim(_on_device(ref, comp, weights=w)),
+            js_per_dim(_on_device(ref, comp, weights=w)),
             rtol=1e-6,
         )
         np.testing.assert_allclose(
             fused.triangular,
-            _triangular_per_dim(_on_device(ref, comp, weights=w)),
+            triangular_per_dim(_on_device(ref, comp, weights=w)),
             rtol=1e-6,
         )
 
@@ -540,8 +540,8 @@ class TestSlicedWasserstein:
             STANDARD_PRECISION
         )
 
-        per_axis_gap = _wd_per_dim(_on_device(a, b)).max()
-        per_axis_floor = _wd_per_dim(_on_device(a, same)).max()
+        per_axis_gap = wd_per_dim(_on_device(a, b)).max()
+        per_axis_floor = wd_per_dim(_on_device(a, same)).max()
         assert per_axis_gap < 3 * per_axis_floor
 
         assert _sliced_wasserstein(_on_device(a, b)) > 10 * _sliced_wasserstein(

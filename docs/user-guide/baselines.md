@@ -11,7 +11,7 @@ To ensure a fair scientific comparison, baselines in `deconvolve.baselines` adhe
 
 1. **Identical Datasets**: Baselines load byte-for-byte identical event populations (`fit` and `test` splits) generated for a <span style="font-variant: small-caps;">Deconvolve</span> run.
 2. **Train/Val Only for Fitting**: Baselines fit their response models exclusively on `Split.FIT` (train and validation).
-3. **Identical Held-out Evaluation**: The test split is evaluated using the exact same vectorized metrics (`deconvolve.evaluation.evaluate`).
+3. **Identical Held-out Evaluation**: The test split is evaluated using the exact same vectorized metrics (`deconvolve.evaluation.metrics`).
 
 ---
 

@@ -6,7 +6,7 @@ from itertools import starmap
 from typing import TYPE_CHECKING
 
 import numpy as np
-from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
+from deconvolve.evaluation.metrics import DeviceSamples, improvement, wd_per_dim
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -30,8 +30,8 @@ def report_level(
         The mean improvement over the variables, in percent.
     """
     samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
-    before = _wd_per_dim(samples.unweighted())
-    after = _wd_per_dim(samples)
+    before = wd_per_dim(samples.unweighted())
+    after = wd_per_dim(samples)
     log.info("  %s level", name)
     for i, var in enumerate(variables):
         log.info(
@@ -39,8 +39,8 @@ def report_level(
             var,
             before[i],
             after[i],
-            _improvement(before[i], after[i]),
+            improvement(before[i], after[i]),
         )
-    mean = float(np.mean(list(starmap(_improvement, zip(before, after, strict=True)))))
+    mean = float(np.mean(list(starmap(improvement, zip(before, after, strict=True)))))
     log.info("    %-6s %+.1f%%", "mean", mean)
     return mean

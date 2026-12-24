@@ -35,7 +35,7 @@ from ..evaluation import (
     joint_entry,
     render_metrics,
 )
-from ..evaluation.evaluate import _metric_entry, _metrics_per_dim
+from ..evaluation.metrics import metric_entry, metrics_per_dim
 from ..instrumentation import timing
 from ..training import EPS
 from ._shared import cached_metrics, load_populations
@@ -431,9 +431,9 @@ def evaluate_dimension(
 ) -> MetricRecord:
     """Score one dimension before and after reweighting `comparison`."""
     after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
-    return _metric_entry(
-        before=_metrics_per_dim(samples=after.unweighted()),
-        after=_metrics_per_dim(samples=after),
+    return metric_entry(
+        before=metrics_per_dim(samples=after.unweighted()),
+        after=metrics_per_dim(samples=after),
         index=0,
     )
 
@@ -510,7 +510,7 @@ def _run_and_evaluate(
         )
 
     # Every detector entry, then every particle entry, matching the key order
-    # `evaluation.evaluate.evaluate_run` writes to metrics.json.
+    # `evaluation.evaluate_run` writes to metrics.json.
     metrics: dict[str, MetricRecord] = detector | particle
 
     return IBUResult(

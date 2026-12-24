@@ -2,19 +2,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import evaluate, plotting
-from .evaluate import (
+from . import evaluate, metrics, plotting, runs, tables
+from .evaluate import evaluate_run, evaluate_runs, score_populations
+from .metrics import (
     SLICED_PROJECTIONS,
     SLICED_SEED,
     DeviceSamples,
     MetricSet,
-    apply_to_runs,
-    evaluate_run,
-    evaluate_runs,
     joint_entry,
-    render_metrics,
-    score_populations,
-    warn_if_no_joint,
 )
 from .plotting import (
     ALPHA_DECONVOLVE,
@@ -36,6 +31,8 @@ from .plotting import (
     plot_losses,
     plot_selection,
 )
+from .runs import apply_to_runs, warn_if_no_joint
+from .tables import render_metrics
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -65,12 +62,15 @@ __all__: Final[Sequence[str]] = (
     "evaluate_runs",
     "ibu_overlay",
     "joint_entry",
+    "metrics",
     "omnifold_overlay",
     "plot_levels",
     "plot_losses",
     "plot_selection",
     "plotting",
     "render_metrics",
+    "runs",
     "score_populations",
+    "tables",
     "warn_if_no_joint",
 )
