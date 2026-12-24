@@ -64,14 +64,14 @@ def _device_of(model: object) -> str:
     return gpus[0].name if gpus else "/physical_device:CPU:0"
 
 
-def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.double]:
+def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
     """MultiFold calls each step once per zero-based iteration."""
     original: Callable[[int], object] | None = getattr(unfold, name, None)
     if not callable(original):
-        return np.empty(shape=0, dtype=np.double)
+        return np.empty(shape=0, dtype=np.single)
 
-    seconds: NDArray[np.double] = np.full(
-        shape=niter, fill_value=np.nan, dtype=np.double
+    seconds: NDArray[np.single] = np.full(
+        shape=niter, fill_value=np.nan, dtype=np.single
     )
 
     def timed(iteration: int) -> object:

@@ -251,6 +251,8 @@ def _run_row(
     lam = config.lambda_dispersion
     print(f"{run.name}: λ={lam} ...", flush=True)
     g = load_model(run / "artifacts" / "generator.keras")
+    # Widened, like `_predict`, because `closure` is a difference of variances
+    # that should cancel to ~0.
     w_tr = get_weights(g, z_gen=train.mc.z).astype(EXTENDED_PRECISION)
     w_te = get_weights(g, z_gen=test.mc.z).astype(EXTENDED_PRECISION)
     row = _split(w_tr, w_te, train.mc.x, test.mc.x, omega_test, args)

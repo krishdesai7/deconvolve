@@ -65,6 +65,7 @@ import numpy as np
 from deconvolve.coretypes import (
     EXTENDED_PRECISION,
     RUN_CONFIG_FILE,
+    STANDARD_PRECISION,
     artifacts_dir,
     load_run_config,
 )
@@ -279,9 +280,7 @@ def _selected_ess(run_dir: Path, config: Mapping[str, Any]) -> float:
     with np.load(history_path) as history:
         if "val_ess" not in history:
             return float("nan")
-        curve: NDArray[EXTENDED_PRECISION] = cast(
-            "NDArray[EXTENDED_PRECISION]", history["val_ess"]
-        )
+        curve: NDArray[np.floating] = cast("NDArray[np.floating]", history["val_ess"])
         if not 0 <= int(best_epoch) < len(curve):
             return float("nan")
         return float(curve[int(best_epoch)])
@@ -321,7 +320,7 @@ def summarize_arm(
             f"{pair_on} values, so it cannot index them -- pass --pair-on for the "
             f"axis this sweep replicated over"
         )
-    values = np.array(list(per_seed.values()), dtype=EXTENDED_PRECISION)
+    values = np.array(list(per_seed.values()), dtype=STANDARD_PRECISION)
     # ddof=1: these are a sample of the seed distribution, not the whole of it.
     sd = float(np.std(values, ddof=1)) if len(values) > 1 else float("nan")
     observables = sorted({name for record in records for name in record.particle})
@@ -401,6 +400,7 @@ def paired_delta(baseline: Mapping[int, float], arm: Mapping[int, float]) -> Pai
         raise ValueError(
             f"paired comparison needs at least two shared seeds, found {len(shared)}"
         )
+    # Widened to match `ttest_rel`, so that `delta / standard_error` is its t.
     differences = np.array(
         [arm[s] - baseline[s] for s in shared], dtype=EXTENDED_PRECISION
     )

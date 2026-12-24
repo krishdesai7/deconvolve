@@ -18,16 +18,26 @@ carry float32 through a float64 pipeline, and with one dtype they were
 ceremony.
 
 **The wider type is a constant too:** `EXTENDED_PRECISION`, `np.double` as
-shipped, defined next to `STANDARD_PRECISION`. Host arithmetic that needs more
-than the pin names it instead of `np.double`: jet observables, Gaussian
-configs, scores and the variance decomposition. Setting it to `np.single` runs,
-but gives up the accuracy the sections below explain. Pass it explicitly to
-`np.empty`, `np.full` and `np.linspace`, whose default is float64 whatever the
-constant says. A few files keep a literal `np.double` on purpose: the OmniFold
-worker, which cannot import `deconvolve`; and `benchmarks/precision.py` and
-`benchmarks/sliced.py`, whose job is to be a fixed float64 reference. So does
-`benchmarks/compare_precision.py`, which never imports the package. The jet
-caches keep the precision they were downloaded at.
+shipped, defined next to `STANDARD_PRECISION`. `STANDARD_PRECISION` is the
+default, and a use of the wider type needs a reason, stated where it is made.
+NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
+`np.full`, `np.zeros` and `np.linspace`. The uses in the package:
+
+| Where | Why |
+| --- | --- |
+| `data/download.py` | The cache is the only copy of the observables kept, so it is narrowed at load, not on disk |
+| `GaussianConfig`, `data/config.py` | `config.json` has to record the parameters as written |
+| Histogram divergences in `evaluation/metrics.py` | Terms nearly cancel when two histograms agree |
+| `_sliced_directions` | Same draw as the float64 reference in `benchmarks/sliced.py`, rounded once |
+| Event counts in `baselines/ibu.py` | A float32 sum stops representing integers past 2²⁴ |
+| `joint_weights` in `baselines/ibu.py` | A product over many variables can leave float32's range |
+| `uncertainty/` | Small differences between large sums; see below |
+
+Setting it to `np.single` runs, but gives those up. A literal `np.double`
+remains only in `benchmarks/precision.py` and `benchmarks/sliced.py`, whose job
+is to be a fixed float64 reference, and in `benchmarks/compare_precision.py`,
+which never imports the package. The jet caches keep the precision they were
+downloaded at.
 
 The evidence, because this is the kind of decision that gets re-litigated:
 
@@ -66,11 +76,11 @@ of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 
 Two things the pin does **not** cover:
 
-- **`deconvolve.data.download` is `EXTENDED_PRECISION` on purpose.** `_get_var` upcasts before
-  computing observables, because the ε it uses to protect degenerate jets is
-  below the smallest float32 denormal — narrowing there would hand back `NaN`
-  for exactly the jets the ε exists to protect. The narrowing happens after, in
-  `load_jet_dataset`.
+- **`deconvolve.data.download` is `EXTENDED_PRECISION` on purpose.** The raw
+  downloads are deleted, so the cache is the only copy left. The narrowing
+  happens in `load_jet_dataset`, so moving the pin does not mean downloading
+  the release again. It is not about protecting degenerate jets: `_get_var`
+  masks those out and uses no ε.
 - **`deconvolve.uncertainty.variance` is `EXTENDED_PRECISION` on purpose.** It measures small
   run-to-run differences between large sums, and `np.histogram` accumulates
   weights at their own precision: in float32 that error is as large as the
@@ -78,9 +88,9 @@ Two things the pin does **not** cover:
 
 Five gotchas worth knowing:
 
-- **Scores are not pinned.** Wasserstein, JS and the triangular discriminator
-  are `EXTENDED_PRECISION` and stay there. What is pinned is the data, not the measurement
-  taken of it. The reductions over the full sample in `deconvolve.evaluation.metrics` — the
+- **The divergences are not pinned.** JS and the triangular discriminator are
+  `EXTENDED_PRECISION`; the Wasserstein distances are the device's float32
+  reductions and are not widened. The reductions over the full sample in `deconvolve.evaluation.metrics` — the
   sort-and-scan behind Wasserstein, the histogram scatter behind the other
   two — are necessarily float32, so each is arranged so its error is relative
   to the answer rather than to the largest intermediate: the Wasserstein scan

@@ -41,6 +41,13 @@ The one-prong $\tau_{21}$ is assigned zero, matching OmniFold's published
 convention, though it is a convention rather than a measurement -- and not
 obviously the right limit, since zero is what a cleanly two-pronged jet
 approaches, which a one-constituent jet is not.
+
+## Precision
+
+The observables are computed and cached in `EXTENDED_PRECISION`. The raw
+downloads are deleted, so the cache is the only copy left, and
+`load_jet_dataset` narrows it once per run. Narrowing here instead would mean
+downloading the release again to run at a wider `STANDARD_PRECISION`.
 """
 
 from __future__ import annotations

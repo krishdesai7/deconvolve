@@ -107,10 +107,10 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
     ]:
         after = DeviceSamples.from_host(ref, comp, weights=w)
         before: DeviceSamples = after.unweighted()
-        wd_b: float = wd_per_dim(before)[0]
-        wd_a: float = wd_per_dim(after)[0]
-        td_b: float = triangular_per_dim(before)[0]
-        td_a: float = triangular_per_dim(after)[0]
+        wd_b: float = float(wd_per_dim(before)[0])
+        wd_a: float = float(wd_per_dim(after)[0])
+        td_b: float = float(triangular_per_dim(before)[0])
+        td_a: float = float(triangular_per_dim(after)[0])
         logger.info(
             "%10s (x%g)  Wasserstein: %.2f → %.2f (%+.1f%%)  Δ: %.2f → %.2f (%+.1f%%)",
             level,

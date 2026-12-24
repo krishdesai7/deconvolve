@@ -385,6 +385,9 @@ class Design(NamedTuple):
     construction identical across the grid, and `collect` uses it to
     regenerate the common evaluation set without storing a copy of it in
     every cell.
+
+    The weights are widened as they load, which `deconvolve.uncertainty.variance`
+    needs; it would otherwise widen the whole grid again on every call.
     """
 
     weights: NDArray[EXTENDED_PRECISION]

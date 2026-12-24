@@ -40,7 +40,6 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND/x64 befo
 import jax
 import numpy as np
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
     STANDARD_PRECISION,
     Events,
     Populations,
@@ -115,8 +114,8 @@ def _time_metrics(test: Populations, weights: EventArray) -> None:
     ):
         with phase(f"  evaluate: {label} (2 levels x before+after)"):
             for samples in levels:
-                _: NDArray[EXTENDED_PRECISION] = fn(samples.unweighted())
-                _: NDArray[EXTENDED_PRECISION] = fn(samples)
+                _: NDArray[np.floating] = fn(samples.unweighted())
+                _: NDArray[np.floating] = fn(samples)
 
 
 def main() -> None:

@@ -54,6 +54,12 @@ class GaussianParams(
 
 
 class GaussianConfig(NamedTuple):
+    """A Gaussian parameter set as arrays.
+
+    `EXTENDED_PRECISION`, because `to_params` writes these to `config.json`:
+    narrowed, a mean of 0.2 would be recorded as 0.20000000298.
+    """
+
     dim: int
     mu_gen: NDArray[EXTENDED_PRECISION]
     mu_true: NDArray[EXTENDED_PRECISION]

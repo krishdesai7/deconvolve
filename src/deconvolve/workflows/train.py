@@ -58,7 +58,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from ..coretypes import (
-        EXTENDED_PRECISION,
         DatasetSplits,
         DeconvolveModel,
         EventArray,
@@ -374,7 +373,7 @@ def _particle_curve(
     ref: Array = jnp.asarray(z_true[i_t])
     comp: Array = jnp.asarray(z_gen_sub)
     sigmas: tuple[float, ...] = bandwidths(ref)
-    curve: NDArray[EXTENDED_PRECISION] = mmd_curve(
+    curve: EventArray = mmd_curve(
         build_cache(ref, comp, sigmas=sigmas),
         weights_per_epoch(result.g, result.params, z_gen_sub),
     )[0]

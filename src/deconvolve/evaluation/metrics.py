@@ -12,9 +12,11 @@ dimensions, so one dispatch computes every column, and only the per-dimension
 reduced scalars cross back to the host. Measured at 100k-vs-100k in 6D: ~0.28s
 of compute plus a one-time XLA compile.
 
-Scores are `EXTENDED_PRECISION`, float64 as shipped. Only the reductions over the full
-sample happen in float32, and each is arranged so its error is relative to the answer
-rather than to the largest intermediate.
+The reductions over the full sample happen in float32, and each is arranged so
+its error is relative to the answer rather than to the largest intermediate. The
+Wasserstein distances are those reductions, so they stay `STANDARD_PRECISION`.
+The two divergences sum terms that nearly cancel when the histograms agree, so
+they are taken from the histograms in `EXTENDED_PRECISION`.
 """
 
 from __future__ import annotations
@@ -228,9 +230,10 @@ def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
     """Bin counts to probability masses, on the host in `EXTENDED_PRECISION`.
 
     The counts come back from device in float32, the dtype the scatter that
-    produced them sums in. Everything downstream of here is a divergence of a
-    `dim x n_bins` array, which is free, so it is taken in `EXTENDED_PRECISION`
-    -- scores are not pinned to the data's precision. An all-zero histogram is left
+    produced them sums in. They are widened here because the divergences
+    downstream cancel: close to agreement the terms of the JS sum are first
+    order in `p - q` while the sum is second order, so float32 rounding of the
+    terms would swamp a small divergence. An all-zero histogram is left
     unnormalized rather than divided by zero.
     """
     dense: NDArray[EXTENDED_PRECISION] = np.asarray(a=counts, dtype=EXTENDED_PRECISION)
@@ -240,14 +243,14 @@ def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
 
 def wd_per_dim(
     samples: DeviceSamples,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> EventArray:
     """1D Wasserstein distance per dimension.
 
     `weights` reweights `comp` only, and is normalized, so scaling all of them
     by a constant cannot change a distance.
     """
     ref, comp, weights = samples
-    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=EXTENDED_PRECISION)
+    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=STANDARD_PRECISION)
 
 
 def _normalized_histograms(
@@ -349,7 +352,7 @@ class MetricSet(NamedTuple):
     The field order is the order the keys are written in.
     """
 
-    wasserstein: NDArray[EXTENDED_PRECISION]
+    wasserstein: EventArray
     jensenshannon: NDArray[EXTENDED_PRECISION]
     triangular: NDArray[EXTENDED_PRECISION]
 
@@ -372,7 +375,7 @@ def metrics_per_dim(
     p: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_ref)
     q: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_comp)
     return MetricSet(
-        wasserstein=np.asarray(a=distance, dtype=EXTENDED_PRECISION),
+        wasserstein=np.asarray(a=distance, dtype=STANDARD_PRECISION),
         jensenshannon=_js_from_histograms(p, q),
         triangular=_triangular_from_histograms(p, q),
     )
@@ -453,7 +456,7 @@ def _sliced_wasserstein(
     distances -- improvement percentages are the cross-metric comparison.
 
     `weights` reweights `comp` only, as everywhere else in this module. The
-    per-direction distances are averaged on the host in `EXTENDED_PRECISION`.
+    per-direction distances are averaged on the host.
     """
     ref, comp, weights = samples
     centre: JaxArray = jnp.mean(a=ref, axis=0)
@@ -463,7 +466,7 @@ def _sliced_wasserstein(
     comp_std: JaxArray = (comp - centre) / scale
 
     directions: EventArray = _sliced_directions(ref.shape[1], n_projections, seed)
-    distances: list[NDArray[EXTENDED_PRECISION]] = [
+    distances: list[EventArray] = [
         np.asarray(
             a=_projected_w1(
                 ref_std,
@@ -471,7 +474,7 @@ def _sliced_wasserstein(
                 weights,
                 jnp.asarray(directions[:, start : start + _SLICED_BLOCK]),
             ),
-            dtype=EXTENDED_PRECISION,
+            dtype=STANDARD_PRECISION,
         )
         for start in range(0, n_projections, _SLICED_BLOCK)
     ]
@@ -496,11 +499,8 @@ def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
 def metric_entry(before: MetricSet, after: MetricSet, index: int) -> MetricRecord:
     """One variable's row of `metrics.json`, in `MetricSet` field order.
 
-    Every value goes through `float()`. These arrive as `np.double` as shipped, which
-    subclasses Python `float` and would serialize either way -- but that is the
-    property that let a `np.float32` reach `json.dump` unnoticed elsewhere in
-    the pipeline, and coercing here means the writer does not depend on which
-    one a metric happens to return.
+    Every value goes through `float()`: the Wasserstein distances arrive as
+    `np.float32`, which `json.dump` refuses.
     """
     entry: dict[str, float] = {}
     for name, was_all, now_all in zip(MetricSet._fields, before, after, strict=True):

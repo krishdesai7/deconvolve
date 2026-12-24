@@ -21,7 +21,6 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before k
 import jax
 import numpy as np
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
     STANDARD_PRECISION,
     ZXY,
     Events,
@@ -51,12 +50,12 @@ def toy_splits(n: int, dim: int) -> DatasetSplits:
     )
 
 
-def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[EXTENDED_PRECISION]:
+def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[STANDARD_PRECISION]:
     """Each epoch's largest absolute difference over both networks' parameters."""
     return np.max(
         [
             np.abs(
-                np.asarray(p, EXTENDED_PRECISION) - np.asarray(q, EXTENDED_PRECISION)
+                np.asarray(p, STANDARD_PRECISION) - np.asarray(q, STANDARD_PRECISION)
             )
             .reshape(len(p), -1)
             .max(axis=1)
@@ -80,7 +79,7 @@ def compare(name: str, pair: tuple[TrainResult, TrainResult], z: EventArray, /) 
         f"first epoch {gaps[0]:.2e}, last epoch {gaps[-1]:.2e}"
     )
     for key in COLUMNS:
-        p, q = (np.asarray(r.history[key], EXTENDED_PRECISION) for r in (a, b))
+        p, q = (np.asarray(r.history[key], STANDARD_PRECISION) for r in (a, b))
         print(
             f"    {key:<9} {int(np.count_nonzero(p != q)):>3}/{len(p)} epochs differ, "
             f"max |diff| {np.abs(p - q).max():.2e}, "
@@ -88,7 +87,7 @@ def compare(name: str, pair: tuple[TrainResult, TrainResult], z: EventArray, /) 
         )
     w, v = (
         np.asarray(
-            weights_per_epoch(r.g, r.params, z)[r.best_epoch], EXTENDED_PRECISION
+            weights_per_epoch(r.g, r.params, z)[r.best_epoch], STANDARD_PRECISION
         )
         for r in (a, b)
     )
@@ -96,7 +95,7 @@ def compare(name: str, pair: tuple[TrainResult, TrainResult], z: EventArray, /) 
         f"    selected  epoch {a.best_epoch + 1} vs {b.best_epoch + 1}, "
         f"test MMD^2 {a.mmd_test!r} vs {b.mmd_test!r}, "
         f"weights RMS diff {np.sqrt(np.mean((w - v) ** 2)):.2e} "
-        f"(spread {v.std():.2e})"
+        f"(spread {float(v.std()):.2e})"
     )
 
 

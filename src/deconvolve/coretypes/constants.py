@@ -35,12 +35,10 @@ if TYPE_CHECKING:
 # resolve here.
 STANDARD_PRECISION = np.single
 
-# The wider type for host arithmetic that rounding would otherwise spoil: jet
-# observables, Gaussian configs, scores and the variance decomposition. Nothing
-# else in the package names a float64 type, except the OmniFold worker, which
-# cannot import this module. It never reaches a network, and
-# `JAX_ENABLE_X64` does not follow it. Narrowing it to `np.single` runs, at the
-# cost of the accuracy described in `notes/agent/precision.md`. A bare
+# The wider type, for host arithmetic that `STANDARD_PRECISION` would spoil.
+# Every use needs a reason, stated where it is made; `STANDARD_PRECISION` is the
+# default, whatever NumPy's is. The uses are listed in `notes/agent/precision.md`.
+# It never reaches a network, and `JAX_ENABLE_X64` does not follow it. A bare
 # assignment for the same reason as `STANDARD_PRECISION`.
 EXTENDED_PRECISION = np.double
 
@@ -319,7 +317,7 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
 
 
 DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=STANDARD_PRECISION)
-TRUTH_SENTINEL: Final = EXTENDED_PRECISION(np.iinfo(int_type=np.short).min)
+TRUTH_SENTINEL: Final = float(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 
 That happens in one place: a real measurement, which has data but no answer
@@ -345,6 +343,6 @@ float16's range (65504) that it survives a narrowing cast instead of becoming
 # `Populations.create` writes when there is no truth at all, so `has_truth`
 # would report the poisoned arm as having none and `require_truth()` would
 # refuse the particle-level comparison the check exists to make.
-POISON_SENTINEL: Final = EXTENDED_PRECISION(-999.0)
+POISON_SENTINEL: Final = -999.0
 
-LOG2: Final = np.log(2.0)
+LOG2: Final = math.log(2.0)

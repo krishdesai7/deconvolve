@@ -151,7 +151,7 @@ def _normalize_weights(weights: EventArray) -> EventArray:
     normalized: EventArray = np.divide(weights, mean)
     if not np.all(a=np.isfinite(normalized)) or np.any(a=normalized < 0):
         raise ValueError("normalized weights must be finite and nonnegative")
-    if not np.isclose(a=normalized.mean(dtype=EXTENDED_PRECISION), b=1.0):
+    if not np.isclose(a=normalized.mean(), b=1.0):
         raise ValueError("normalized weights must have mean one")
     return normalized
 
@@ -204,9 +204,7 @@ def _next_pure_edge(
     )
     n_both: NDArray[np.ulong] = prefix[upper_stop]
 
-    purity: NDArray[EXTENDED_PRECISION] = np.zeros(
-        shape=n_candidates, dtype=EXTENDED_PRECISION
-    )
+    purity: EventArray = np.zeros(shape=n_candidates, dtype=STANDARD_PRECISION)
     _ = np.divide(
         n_both,
         n_truth,

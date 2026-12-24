@@ -13,6 +13,7 @@ import numpy as np
 import typer
 from deconvolve.coretypes import (
     EXTENDED_PRECISION,
+    LOG2,
     STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     Split,
@@ -71,8 +72,6 @@ if TYPE_CHECKING:
         lr: float
         patience: int
 
-
-LOG2: Final[EXTENDED_PRECISION] = np.log(2.0)
 
 # Resolution limit of a float32 sigmoid.
 _P_CLIP: Final[float] = 1e-7
@@ -182,6 +181,7 @@ def _likelihood_ratio(
     The normalization matches `train.normalize_weights` so the weights entering
     the metrics below are on the same footing as the ones Deconvolve produces.
     """
+    # Widened because float32 cannot represent the upper clip, `1 - _P_CLIP`.
     p: NDArray[EXTENDED_PRECISION] = (
         np.asarray(a=model.predict(z, batch_size=8192, verbose=0))
         .ravel()
@@ -209,7 +209,7 @@ def _likelihood_ratio(
 
 def _weight_stats(w: EventArray, /) -> None:
     """Effective sample size is what a degenerate reweighting destroys first."""
-    ess: EXTENDED_PRECISION = w.sum() ** 2 / np.square(w).sum()
+    ess: STANDARD_PRECISION = w.sum() ** 2 / np.square(w).sum()
     logger.info(
         "  weights: min %.3g  max %.3g  ESS %.0f / %d (%.1f%%)",
         w.min(),
@@ -432,9 +432,9 @@ def diagnostic_c(
     # weights this fresh `d` never saw. Comparing against the minimum reports a
     # difference between two generators as if it were a difference between two
     # discriminators, and can come out negative.
-    curve: NDArray[EXTENDED_PRECISION] = np.asarray(
+    curve: EventArray = np.asarray(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
-        dtype=EXTENDED_PRECISION,
+        dtype=STANDARD_PRECISION,
     )
     best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])

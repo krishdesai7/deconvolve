@@ -244,7 +244,7 @@ The project runs in single precision end to end. The pin is a single constant, `
 
 Every jet observable is float32-clean. In particular, `mass` and `mult` survive a float32 round trip bit-exactly, and the others lose exactly half a ULP, the least a cast can cost. Across 320 paired seeds, single and double precision are indistinguishable on unfolding improvement to within 3.5 sigma, while the seed-to-seed spread within either precision is larger than the gap between them. `benchmarks/precision.py` reproduces the comparison and `benchmarks/compare_precision.py` runs the statistics.
 
-`deconvolve.data.download` computes jet observables in `EXTENDED_PRECISION` (double precision, defined beside `STANDARD_PRECISION`), because the ε protecting degenerate jets is below the smallest single precision denormal.
+`deconvolve.data.download` computes and caches jet observables in `EXTENDED_PRECISION` (double precision, defined beside `STANDARD_PRECISION`), because the cache is the only copy kept. They are narrowed once, at load. Every other use of the wider type has its reason in `notes/agent/precision.md`.
 
 `src/deconvolve/training/engine.py` is a hand-rolled loop, since the two-optimizer min-max game does not fit a standard `keras.Model.fit`. It does, however, follow the standard Keras 3 + JAX pattern:
 

@@ -30,8 +30,8 @@ def report_level(
         The mean improvement over the variables, in percent.
     """
     samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
-    before = wd_per_dim(samples.unweighted())
-    after = wd_per_dim(samples)
+    before: list[float] = wd_per_dim(samples.unweighted()).tolist()
+    after: list[float] = wd_per_dim(samples).tolist()
     log.info("  %s level", name)
     for i, var in enumerate(variables):
         log.info(
