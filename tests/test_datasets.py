@@ -438,6 +438,22 @@ class TestLabelledAndPhysicsForms:
         with pytest.raises(ValueError, match="nonempty"):
             _ = ZXY(events, np.zeros(3, dtype=np.ubyte)).partition()
 
+    @pytest.mark.parametrize("bad", [np.nan, np.inf])
+    @pytest.mark.parametrize("name", ["mc.z", "mc.x", "data", "truth"])
+    def test_populations_reject_nonfinite_values(self, name: str, bad: float) -> None:
+        arrays = {
+            key: np.zeros((3, 1), dtype=EVENT_DTYPE)
+            for key in ("mc.z", "mc.x", "data", "truth")
+        }
+        arrays[name][1, 0] = bad
+
+        with pytest.raises(ValueError, match=f"{name} has NaN or infinite values"):
+            _ = Populations(
+                mc=Events(arrays["mc.z"], arrays["mc.x"]),
+                data=arrays["data"],
+                truth=arrays["truth"],
+            )
+
     def test_select_concatenates_only_the_requested_splits(self) -> None:
         splits = _toy_splits(n=200)
 

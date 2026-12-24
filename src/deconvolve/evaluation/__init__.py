@@ -13,6 +13,7 @@ from .evaluate import (
     evaluate_runs,
     joint_entry,
     render_metrics,
+    score_populations,
     warn_if_no_joint,
 )
 from .plotting import (
@@ -80,5 +81,6 @@ __all__: Final[Sequence[str]] = (
     "plot_selection",
     "plotting",
     "render_metrics",
+    "score_populations",
     "warn_if_no_joint",
 )

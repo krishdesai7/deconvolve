@@ -79,7 +79,7 @@ class Events:
 
 
 def _check_event_array(name: str, array: EventArray, /) -> None:
-    """One array is at the pinned dtype and 2-D, `(events, features)`."""
+    """One array is at the pinned dtype, 2-D `(events, features)`, and finite."""
     if array.dtype != EVENT_DTYPE:
         raise ValueError(
             f"{name} is {array.dtype}; events must be "
@@ -90,6 +90,8 @@ def _check_event_array(name: str, array: EventArray, /) -> None:
             f"{name} has shape {array.shape}; events must be 2-D, "
             "(events, features), even with a single feature"
         )
+    if not np.all(a=np.isfinite(array)):
+        raise ValueError(f"{name} has NaN or infinite values; events must be finite")
 
 
 @dataclass(frozen=True, eq=False, slots=True)

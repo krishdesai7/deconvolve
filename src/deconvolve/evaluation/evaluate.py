@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 import jax
 import jax.numpy as jnp
@@ -52,7 +52,7 @@ from ..data import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
@@ -61,15 +61,14 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from ..coretypes import (
-        ZXY,
         DatasetSplits,
         DeconvolveModel,
         EventArray,
         JointMetricRecord,
+        MetricRecord,
         Populations,
         RunConfig,
     )
-    from ..data import ArrayDataset
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -120,11 +119,6 @@ def _load_splits(config: RunConfig) -> DatasetSplits:
         seed=config.data_seed,
     )
     return splits
-
-
-def _collect_test_data(test_ds: ArrayDataset) -> ZXY:
-    """Return the test split as one flat labelled sample."""
-    return test_ds.as_arrays()
 
 
 def _get_weights(
@@ -602,7 +596,7 @@ def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
     }
 
 
-def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> dict[str, float]:
+def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> MetricRecord:
     """One variable's row of `metrics.json`, in `MetricSet` field order.
 
     Every value goes through `float()`. These arrive as `np.double`, which
@@ -618,7 +612,7 @@ def _metric_entry(before: MetricSet, after: MetricSet, index: int) -> dict[str, 
         entry[f"{name}_before"] = was
         entry[f"{name}_after"] = now
         entry[f"{name}_improvement_pct"] = _improvement(before=was, after=now)
-    return entry
+    return cast("MetricRecord", entry)
 
 
 def _improvement(before: float, after: float) -> float:
@@ -641,6 +635,33 @@ def warn_if_no_joint(run_name: str, filename: str, metrics: Mapping[str, Any]) -
         )
 
 
+def score_populations(
+    test: Populations, weights: EventArray, var_names: Sequence[str]
+) -> dict[str, Any]:
+    """Everything a metrics file records, for one weight per test MC event.
+
+    Deconvolve and OmniFold are both scored here. IBU is not: it has a different
+    weight vector for each variable.
+    """
+    metrics: dict[str, Any] = {}
+    joint: dict[str, JointMetricRecord] = {}
+    for level, data, mc in [
+        ("detector", test.data, test.mc.x),
+        ("particle", test.require_truth(), test.mc.z),
+    ]:
+        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
+        before: MetricSet = _metrics_per_dim(samples.unweighted())
+        after: MetricSet = _metrics_per_dim(samples)
+        for i, var in enumerate(iterable=var_names):
+            metrics[f"{level}_{var}"] = _metric_entry(before, after, index=i)
+        joint[level] = joint_entry(samples)
+
+    # After every per-variable entry, so the file still reads detector then
+    # particle top to bottom before the joint summary.
+    metrics[JOINT_METRICS_KEY] = joint
+    return metrics
+
+
 def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
     """Evaluate a single run directory."""
     out_path: Path = artifacts_dir(run_dir) / "metrics.json"
@@ -660,29 +681,11 @@ def evaluate_run(run_dir: Path, force: bool = False) -> dict[str, Any]:
     g: DeconvolveModel = load_model(artifacts_dir(run_dir) / "generator.keras")
 
     splits: DatasetSplits = _load_splits(config)
-    test: Populations = _collect_test_data(test_ds=splits.test).partition()
+    test: Populations = splits.test.as_arrays().partition()
     w: EventArray = _get_weights(g, z_gen=test.mc.z)
 
     var_names: list[str] = list(config.variable_names)
-
-    metrics: dict[str, Any] = {}
-    joint: dict[str, JointMetricRecord] = {}
-
-    for level, data, mc in [
-        ("detector", test.data, test.mc.x),
-        ("particle", test.require_truth(), test.mc.z),
-    ]:
-        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=w)
-        before: MetricSet = _metrics_per_dim(samples.unweighted())
-        after: MetricSet = _metrics_per_dim(samples)
-
-        for i, var in enumerate(iterable=var_names):
-            metrics[f"{level}_{var}"] = _metric_entry(before, after, index=i)
-        joint[level] = joint_entry(samples)
-
-    # After every per-variable entry, so the file still reads detector then
-    # particle top to bottom before the joint summary.
-    metrics[JOINT_METRICS_KEY] = joint
+    metrics: dict[str, Any] = score_populations(test, w, var_names)
 
     json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
     logger.info("%s: saved metrics to %s", run_dir.name, out_path)

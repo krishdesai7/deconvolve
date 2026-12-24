@@ -12,22 +12,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from ..coretypes import RunConfig, Split, UnfoldingPopulations
 from ..evaluation.evaluate import (
     DeviceSamples,
-    _improvement,
-    _js_per_dim,
     _load_splits,
-    _triangular_per_dim,
-    _wd_per_dim,
+    _metric_entry,
+    _metrics_per_dim,
     joint_entry,
 )
 
 if TYPE_CHECKING:
     from ..coretypes import (
-        ZXY,
         DatasetSplits,
         EventArray,
         JointMetricRecord,
@@ -36,63 +31,17 @@ if TYPE_CHECKING:
     )
 
 
-def _partitioned(data: ZXY, expected_dim: int, label: str, /) -> Populations:
-    """Check the shape assumptions a baseline relies on, then partition."""
-    if data.z.ndim != 2 or data.x.ndim != 2 or data.z.shape != data.x.shape:
-        raise ValueError(
-            f"{label}: z and x must be identically shaped two-dimensional arrays"
-        )
-    if data.z.shape[1] != expected_dim:
-        raise ValueError(
-            f"{label}: array dimension {data.z.shape[1]}, expected dim={expected_dim}"
-        )
-    if not np.all(a=np.isfinite(data.z)) or not np.all(a=np.isfinite(data.x)):
-        raise ValueError(f"{label}: z and x values must be finite")
-    try:
-        return data.partition()
-    except ValueError as error:
-        raise ValueError(f"{label}: {error}") from error
-
-
-def prepare_populations(
-    splits: DatasetSplits, expected_dim: int
-) -> UnfoldingPopulations:
-    """Partition a dataset into the populations a baseline fits and is scored on.
-
-    Returns an `UnfoldingPopulations`, which unpacks as `(fit, test)`. Both are
-    `Populations`, and they are disjoint. `fit` is train+val and supplies the
-    response (`fit.mc.z` and `fit.mc.x`, paired per event) and the measurement
-    (`fit.data`). `test` is the held-out split alone, where the metrics are
-    computed: detector level scores `test.data` against `test.mc.x`, particle
-    level scores `test.truth` against `test.mc.z`. `test.truth` is the only
-    place a baseline touches the answer key, and it appears only in scoring.
-
-    By construction, `fit` is `Split.TRAIN | Split.VAL`, not `Split.ALL`. A
-    baseline fitted on every event and then scored on the test split would be
-    scored on data it had already used and would be handed information Deconvolve is
-    denied: `train` does read the test split, to compute a test-level MMD
-    diagnostic, but nothing weight-bearing depends on that read, so the test
-    split still cannot influence the returned model or its selection
-    (`tests/test_train.py::TestTrainingNeverSeesTheTestSplit`). The comparison
-    is only a comparison if both sides see the same events.
-
-    Arrays arrive at the pipeline's pinned `EVENT_DTYPE` and are not cast here.
-    """
-    return UnfoldingPopulations(
-        fit=_partitioned(
-            splits.select(Split.TRAIN | Split.VAL), expected_dim, "train and val splits"
-        ),
-        test=_partitioned(splits.select(Split.TEST), expected_dim, "test split"),
-    )
-
-
 def load_populations(config: RunConfig) -> UnfoldingPopulations:
-    """Rebuild the run's dataset and split it into the baseline populations.
+    """Rebuild the run's dataset as what a baseline fits on and is scored on.
 
-    The populations come at the pipeline's pinned `EVENT_DTYPE`. Baselines
-    that need another precision call `astype` at their own boundary.
+    `fit` is `Split.FIT`, never `Split.ALL`: Deconvolve's weights cannot depend on
+    the test split, so a baseline fitted on it would be compared unfairly.
     """
-    return prepare_populations(_load_splits(config=config), expected_dim=config.dim)
+    splits: DatasetSplits = _load_splits(config=config)
+    return UnfoldingPopulations(
+        fit=splits.select(Split.FIT).partition(),
+        test=splits.select(Split.TEST).partition(),
+    )
 
 
 def evaluate_dimension(
@@ -101,29 +50,12 @@ def evaluate_dimension(
     weights: EventArray,
 ) -> MetricRecord:
     """Score one dimension before and after reweighting `comparison`."""
-    after = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
-    before: DeviceSamples = after.unweighted()
-    wasserstein_before: float = _wd_per_dim(before)[0]
-    wasserstein_after: float = _wd_per_dim(after)[0]
-    jensenshannon_before: float = _js_per_dim(before)[0]
-    jensenshannon_after: float = _js_per_dim(after)[0]
-    triangular_before: float = _triangular_per_dim(before)[0]
-    triangular_after: float = _triangular_per_dim(after)[0]
-    return {
-        "wasserstein_before": wasserstein_before,
-        "wasserstein_after": wasserstein_after,
-        "wasserstein_improvement_pct": _improvement(
-            wasserstein_before, wasserstein_after
-        ),
-        "jensenshannon_before": jensenshannon_before,
-        "jensenshannon_after": jensenshannon_after,
-        "jensenshannon_improvement_pct": _improvement(
-            jensenshannon_before, jensenshannon_after
-        ),
-        "triangular_before": triangular_before,
-        "triangular_after": triangular_after,
-        "triangular_improvement_pct": _improvement(triangular_before, triangular_after),
-    }
+    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
+    return _metric_entry(
+        before=_metrics_per_dim(samples=after.unweighted()),
+        after=_metrics_per_dim(samples=after),
+        index=0,
+    )
 
 
 def evaluate_joint(
@@ -137,11 +69,9 @@ def evaluate_joint(
     """
     return {
         "detector": joint_entry(
-            DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights)
+            samples=DeviceSamples.from_host(test.data, test.mc.x, weights)
         ),
         "particle": joint_entry(
-            DeviceSamples.from_host(
-                ref=test.require_truth(), comp=test.mc.z, weights=weights
-            )
+            samples=DeviceSamples.from_host(test.require_truth(), test.mc.z, weights)
         ),
     }

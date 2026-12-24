@@ -65,6 +65,7 @@ def test_evaluation_records_metrics_artifact_completion(
     import keras
     import numpy as np
     from deconvolve.coretypes import ZXY, Events
+    from deconvolve.data import ArrayDataset
     from deconvolve.evaluation import evaluate
 
     run_dir: Path = tmp_path / "sample-run"
@@ -77,21 +78,18 @@ def test_evaluation_records_metrics_artifact_completion(
 
     monkeypatch.setattr(keras.saving, "load_model", lambda _path: object())
     monkeypatch.setattr(
-        evaluate, "_load_splits", lambda _config: SimpleNamespace(test=object())
+        evaluate,
+        "_load_splits",
+        lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
-    # Both are called by keyword, so the stubs have to name their parameters.
-    def fake_collect_test_data(test_ds: object) -> ZXY:
-        del test_ds
-        return test_data
-
+    # Called by keyword, so the stub has to name its parameter.
     def fake_get_weights(
         model: object, z_gen: object
     ) -> ndarray[tuple[int], dtype[float64]]:
         del model, z_gen
         return np.ones(2)
 
-    monkeypatch.setattr(evaluate, "_collect_test_data", fake_collect_test_data)
     monkeypatch.setattr(evaluate, "_get_weights", fake_get_weights)
     monkeypatch.setattr(
         evaluate,

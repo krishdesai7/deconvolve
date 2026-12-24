@@ -298,9 +298,10 @@ class TestEvaluateSingle:
         # a positional `np.savez` would store it as `arr_0` instead.
         with np.load(artifacts / "omnifold_weights.npz", allow_pickle=False) as saved:
             assert saved.files == ["weights"]
-        assert set(metrics) == {
+        # In order, as `evaluate_run` and IBU write them.
+        assert list(metrics) == [
             f"{level}_dim_{i}" for level in ("detector", "particle") for i in range(dim)
-        } | {"joint"}
+        ] + ["joint"]
         assert set(metrics["joint"]) == {"detector", "particle"}
 
         # A second call must not re-run the unfolding.

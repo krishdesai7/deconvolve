@@ -25,7 +25,6 @@ from ..coretypes import (
 from ..data import DeconvolveDataset
 from ..evaluation.evaluate import (
     DeviceSamples,
-    _collect_test_data,
     _improvement,
     _triangular_per_dim,
     _wd_per_dim,
@@ -93,7 +92,7 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
         splits, dim=1, hidden_units=32, n_layers=2, seed=init_seed
     ).g
 
-    test: Populations = _collect_test_data(test_ds=splits.test).partition()
+    test: Populations = splits.test.as_arrays().partition()
 
     raw_w: EventArray = np.asarray(a=g(test.mc.z)).flatten()
     w: EventArray = raw_w / raw_w.mean()

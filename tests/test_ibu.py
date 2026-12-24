@@ -83,8 +83,11 @@ def test_saturating_counts_conserve_observed_population() -> None:
     np.testing.assert_array_equal(counts, [2.0, 1.0])
 
 
-def test_prepare_data_names_response_and_test_populations() -> None:
-    fit, test = shared.prepare_populations(_splits(), expected_dim=1)
+def test_load_populations_names_response_and_test_populations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: _splits())
+    fit, test = shared.load_populations(_config(dim=1))
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
     # excluded, which is the whole point of the field being called `fit`.
@@ -95,7 +98,9 @@ def test_prepare_data_names_response_and_test_populations() -> None:
     assert test.data.shape == (2, 1)
 
 
-def test_the_fit_population_contains_no_test_event() -> None:
+def test_the_fit_population_contains_no_test_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The claim the metrics rest on, checked by value rather than by count.
 
     Fitting on every split and scoring a subset of it is the convention in the
@@ -104,7 +109,8 @@ def test_the_fit_population_contains_no_test_event() -> None:
     ever comes back.
     """
     splits = _splits()
-    fit, test = shared.prepare_populations(splits, expected_dim=1)
+    monkeypatch.setattr(shared, "_load_splits", lambda **_kwargs: splits)
+    fit, test = shared.load_populations(_config(dim=1))
 
     def z_values(pops: Populations) -> set[float]:
         both = np.concatenate([pops.mc.z.ravel(), pops.data.ravel()])
@@ -116,31 +122,6 @@ def test_the_fit_population_contains_no_test_event() -> None:
     # And accounts for every row: fit is exactly train+val, test exactly test.
     assert len(fit.mc) + len(fit.data) == splits.train.size + splits.val.size
     assert len(test.mc) + len(test.data) == splits.test.size
-
-
-def test_prepare_data_rejects_configured_dimension_mismatch() -> None:
-    with pytest.raises(ValueError, match="expected dim=2"):
-        _ = shared.prepare_populations(_splits(), expected_dim=2)
-
-
-def test_prepare_data_rejects_nonfinite_values() -> None:
-    splits = _splits()
-    splits.train.data.x[0, 0] = np.nan
-
-    with pytest.raises(ValueError, match="finite"):
-        _ = shared.prepare_populations(splits, expected_dim=1)
-
-
-def test_prepare_data_rejects_empty_test_data_population() -> None:
-    splits = _splits()
-    without_test_data = DatasetSplits(
-        train=splits.train,
-        val=splits.val,
-        test=_split([[0.8], [1.8]], [[0.9], [2.5]], [0, 0]),
-    )
-
-    with pytest.raises(ValueError, match="test split: populations must be nonempty"):
-        _ = shared.prepare_populations(without_test_data, expected_dim=1)
 
 
 def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
