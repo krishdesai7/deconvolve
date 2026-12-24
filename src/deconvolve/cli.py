@@ -380,34 +380,54 @@ def omnifold_command(
     omnifold_evaluate_runs(run_dir, force, n_iterations, n_epochs, batch_size)
 
 
+# The design options, one definition each: `uncertainty freeze` declares them
+# with real defaults, `run` and `collect` with None for "as frozen". Typer copies
+# an option before filling it in, so sharing the object is safe.
+_N_DATASETS: Any = typer.Option("--n-datasets", "-B", min=2)
+_N_SEEDS: Any = typer.Option("--n-seeds", "-S", min=2)
+_N_EVAL: Any = typer.Option(min=1)
+_DATASET: Any = typer.Option("--dataset", "-D")
+_VARIABLE: Any = typer.Option("--var", "-v")
+_CONFIG: Any = typer.Option()
+_BATCH_SIZE: Any = typer.Option("--batch-size", "-b", min=1)
+_N_SAMPLES: Any = typer.Option("--n-samples", "-n", min=1)
+_HIDDEN_UNITS: Any = typer.Option("--hidden-units", "-u", min=1)
+_N_LAYERS: Any = typer.Option("--n-layers", "-l", min=1)
+_N_EPOCHS: Any = typer.Option("--n-epochs", "-e", min=1)
+_N_DISC_STEPS: Any = typer.Option("--n-disc-steps", "-k", min=1)
+_LR_G: Any = typer.Option("--lr-g", min=0.0)
+_LR_D: Any = typer.Option("--lr-d", min=0.0)
+_LAMBDA_DISPERSION: Any = typer.Option("--lambda-dispersion", min=0.0)
+_DATA_SEED: Any = typer.Option()
+_INIT_SEED: Any = typer.Option()
+_RESAMPLE: Any = typer.Option(
+    help="Which samples the bootstrap resamples: both, data or mc."
+)
+
+
 @uncertainty_app.command(name="freeze")
 def uncertainty_freeze_command(
     ctx: typer.Context,
     design_dir: Annotated[Path, typer.Argument(help="Design directory to freeze.")],
     force: Annotated[bool, typer.Option("--force")] = False,
-    n_datasets: Annotated[int, typer.Option("--n-datasets", "-B", min=2)] = 8,
-    n_seeds: Annotated[int, typer.Option("--n-seeds", "-S", min=2)] = 8,
-    n_eval: Annotated[int, typer.Option(min=1)] = 100_000,
-    dataset: Annotated[DatasetName, typer.Option("--dataset", "-D")] = DatasetName.jets,
-    variable: Annotated[list[str] | None, typer.Option("--var", "-v")] = None,
-    config: Annotated[Path | None, typer.Option()] = None,
-    batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 1024,
-    n_samples: Annotated[int, typer.Option("--n-samples", "-n", min=1)] = 500_000,
-    hidden_units: Annotated[int, typer.Option("--hidden-units", "-u", min=1)] = 64,
-    n_layers: Annotated[int, typer.Option("--n-layers", "-l", min=1)] = 2,
-    n_epochs: Annotated[int, typer.Option("--n-epochs", "-e", min=1)] = 100,
-    n_disc_steps: Annotated[int, typer.Option("--n-disc-steps", "-k", min=1)] = 5,
-    lr_g: Annotated[float, typer.Option("--lr-g", min=0.0)] = 3e-5,
-    lr_d: Annotated[float, typer.Option("--lr-d", min=0.0)] = 1e-4,
-    lambda_dispersion: Annotated[
-        float, typer.Option("--lambda-dispersion", min=0.0)
-    ] = 0.015,
-    data_seed: Annotated[int, typer.Option()] = 42,
-    init_seed: Annotated[int, typer.Option()] = 0,
-    resample: Annotated[
-        Resample,
-        typer.Option(help="Which samples the bootstrap resamples: both, data or mc."),
-    ] = Resample.both,
+    n_datasets: Annotated[int, _N_DATASETS] = 8,
+    n_seeds: Annotated[int, _N_SEEDS] = 8,
+    n_eval: Annotated[int, _N_EVAL] = 100_000,
+    dataset: Annotated[DatasetName, _DATASET] = DatasetName.jets,
+    variable: Annotated[list[str] | None, _VARIABLE] = None,
+    config: Annotated[Path | None, _CONFIG] = None,
+    batch_size: Annotated[int, _BATCH_SIZE] = 1024,
+    n_samples: Annotated[int, _N_SAMPLES] = 500_000,
+    hidden_units: Annotated[int, _HIDDEN_UNITS] = 64,
+    n_layers: Annotated[int, _N_LAYERS] = 2,
+    n_epochs: Annotated[int, _N_EPOCHS] = 100,
+    n_disc_steps: Annotated[int, _N_DISC_STEPS] = 5,
+    lr_g: Annotated[float, _LR_G] = 3e-5,
+    lr_d: Annotated[float, _LR_D] = 1e-4,
+    lambda_dispersion: Annotated[float, _LAMBDA_DISPERSION] = 0.015,
+    data_seed: Annotated[int, _DATA_SEED] = 42,
+    init_seed: Annotated[int, _INIT_SEED] = 0,
+    resample: Annotated[Resample, _RESAMPLE] = Resample.both,
 ) -> None:
     """Fix the settings for a variance design before its cells are submitted.
 
@@ -502,30 +522,24 @@ def uncertainty_run_command(
     design_dir: Annotated[
         Path, typer.Argument(help="Design directory to read options from.")
     ],
-    n_datasets: Annotated[int | None, typer.Option("--n-datasets", "-B", min=2)] = None,
-    n_seeds: Annotated[int | None, typer.Option("--n-seeds", "-S", min=2)] = None,
-    n_eval: Annotated[int | None, typer.Option(min=1)] = None,
-    dataset: Annotated[DatasetName | None, typer.Option("--dataset", "-D")] = None,
-    variable: Annotated[list[str] | None, typer.Option("--var", "-v")] = None,
-    config: Annotated[Path | None, typer.Option()] = None,
-    batch_size: Annotated[int | None, typer.Option("--batch-size", "-b", min=1)] = None,
-    n_samples: Annotated[int | None, typer.Option("--n-samples", "-n", min=1)] = None,
-    hidden_units: Annotated[
-        int | None, typer.Option("--hidden-units", "-u", min=1)
-    ] = None,
-    n_layers: Annotated[int | None, typer.Option("--n-layers", "-l", min=1)] = None,
-    n_epochs: Annotated[int | None, typer.Option("--n-epochs", "-e", min=1)] = None,
-    n_disc_steps: Annotated[
-        int | None, typer.Option("--n-disc-steps", "-k", min=1)
-    ] = None,
-    lr_g: Annotated[float | None, typer.Option("--lr-g", min=0.0)] = None,
-    lr_d: Annotated[float | None, typer.Option("--lr-d", min=0.0)] = None,
-    lambda_dispersion: Annotated[
-        float | None, typer.Option("--lambda-dispersion", min=0.0)
-    ] = None,
-    data_seed: Annotated[int | None, typer.Option()] = None,
-    init_seed: Annotated[int | None, typer.Option()] = None,
-    resample: Annotated[Resample | None, typer.Option()] = None,
+    n_datasets: Annotated[int | None, _N_DATASETS] = None,
+    n_seeds: Annotated[int | None, _N_SEEDS] = None,
+    n_eval: Annotated[int | None, _N_EVAL] = None,
+    dataset: Annotated[DatasetName | None, _DATASET] = None,
+    variable: Annotated[list[str] | None, _VARIABLE] = None,
+    config: Annotated[Path | None, _CONFIG] = None,
+    batch_size: Annotated[int | None, _BATCH_SIZE] = None,
+    n_samples: Annotated[int | None, _N_SAMPLES] = None,
+    hidden_units: Annotated[int | None, _HIDDEN_UNITS] = None,
+    n_layers: Annotated[int | None, _N_LAYERS] = None,
+    n_epochs: Annotated[int | None, _N_EPOCHS] = None,
+    n_disc_steps: Annotated[int | None, _N_DISC_STEPS] = None,
+    lr_g: Annotated[float | None, _LR_G] = None,
+    lr_d: Annotated[float | None, _LR_D] = None,
+    lambda_dispersion: Annotated[float | None, _LAMBDA_DISPERSION] = None,
+    data_seed: Annotated[int | None, _DATA_SEED] = None,
+    init_seed: Annotated[int | None, _INIT_SEED] = None,
+    resample: Annotated[Resample | None, _RESAMPLE] = None,
 ) -> None:
     """Train one (bootstrap dataset, init seed) cell of the design.
 
@@ -600,11 +614,11 @@ def uncertainty_run_command(
 def uncertainty_collect_command(
     ctx: typer.Context,
     design_dir: Annotated[Path, typer.Argument(help="Design directory to collect.")],
-    n_datasets: Annotated[int | None, typer.Option("--n-datasets", "-B", min=2)] = None,
-    n_seeds: Annotated[int | None, typer.Option("--n-seeds", "-S", min=2)] = None,
+    n_datasets: Annotated[int | None, _N_DATASETS] = None,
+    n_seeds: Annotated[int | None, _N_SEEDS] = None,
     n_bins: Annotated[int, typer.Option(min=2)] = 20,
-    data_seed: Annotated[int | None, typer.Option()] = None,
-    init_seed: Annotated[int | None, typer.Option()] = None,
+    data_seed: Annotated[int | None, _DATA_SEED] = None,
+    init_seed: Annotated[int | None, _INIT_SEED] = None,
 ) -> None:
     """Decompose a finished design and write its table, npz and figure.
 
