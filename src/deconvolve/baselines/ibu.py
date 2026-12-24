@@ -586,9 +586,6 @@ def evaluate_single(
     metrics: dict[str, Any] = {**result.metrics, JOINT_METRICS_KEY: result.joint}
     json.dump(obj=metrics, fp=out_path.open(mode="w"), indent=2)
 
-    # `outcomes` records the variables IBU's purity binning gave up on and
-    # returned unchanged. Without it, a report showing `IBU == Sim` and a 0.0%
-    # improvement reads as a measurement rather than a refusal.
     _ = (artifacts_dir(run_dir) / "ibu_outcomes.json").write_text(
         data=json.dumps(obj=[asdict(obj=o) for o in result.outcomes], indent=2)
     )
@@ -596,10 +593,6 @@ def evaluate_single(
     weights_path: Path = artifacts_dir(run_dir) / "ibu_weights.npz"
     np.savez(
         file=weights_path,
-        # Passed explicitly wherever a dict is unpacked into savez: otherwise the
-        # checkers match the dict's arrays against this bool. It also makes an
-        # object array an error instead of a silent pickle. Needs NumPy 2.2; older
-        # versions would save it as an array named "allow_pickle".
         allow_pickle=False,
         **{
             f"weights_{i}": weights for i, weights in enumerate(iterable=result.weights)
@@ -612,8 +605,7 @@ def evaluate_single(
         weights_path,
     )
     render_metrics(f"{run_dir.name} [IBU]", metrics, list(result.variable_names))
-    # The figures were drawn when training finished, before this baseline
-    # existed; nothing redraws them on its own.
+    # The figures were drawn when training finished, before this baseline existed.
     logger.info(
         "%s: run `deconvolve plot %s` to add the %s overlay to the figures",
         run_dir.name,
@@ -621,8 +613,6 @@ def evaluate_single(
         "IBU",
     )
 
-    # Its own file, not `timings.json`, for the reason OmniFold's is: this
-    # pass's `data`/`evaluate` phases would overwrite the training pass's rows.
     timing.report()
     timing.write(
         run_dir,
