@@ -37,7 +37,11 @@ src/deconvolve/                      Python package
 │   └── report.py                Decomposition table, variance.npz, correlation.pdf
 ├── training/
 │   ├── models.py               Generator and discriminator architectures
-│   ├── engine.py               Fused JAX training program (owns TrainResult/TrainState/RunCarry)
+│   ├── state.py                TrainState, RunCarry, EpochParams, TrainResult, params.npz
+│   ├── objectives.py           Losses, penalties and weight normalization
+│   ├── steps.py                Gradients and the disc/gen/eval steps
+│   ├── selection.py            Checkpoint selection by detector-level MMD
+│   ├── engine.py               Fused JAX training program: the epoch loop and `train()`
 │   └── mmd.py                  Weighted MMD, the checkpoint-selection signal
 ├── evaluation/
 │   ├── evaluate.py             Post-hoc distance metrics (Wasserstein, JS, triangular discriminator)

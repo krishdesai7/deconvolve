@@ -63,7 +63,6 @@ from deconvolve.evaluation.evaluate import (
     _wd_per_dim,
 )
 from deconvolve.instrumentation.logging_config import configure_logging
-from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
 from deconvolve.training.mmd import (
     bandwidths,
     build_cache,
@@ -71,6 +70,8 @@ from deconvolve.training.mmd import (
     weighted_mmd,
 )
 from deconvolve.training.models import build_generator
+from deconvolve.training.selection import MMD_SUBSAMPLE, weights_per_epoch
+from deconvolve.training.state import load_params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -243,7 +244,7 @@ def main(
         n_layers=config.n_layers,
     )
     per_epoch: NDArray[np.double] = np.asarray(
-        a=_weights_per_epoch(generator, load_params(path), test_pop.mc.z),
+        a=weights_per_epoch(generator, load_params(path), test_pop.mc.z),
         dtype=np.double,
     )
     logger.info(

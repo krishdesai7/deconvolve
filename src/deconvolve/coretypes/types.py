@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, TypedDict
 
 # `Variables` is used as a runtime annotation by the `@jaxtyped(beartype)`
-# functions in `deconvolve.training.engine`, and beartype has to evaluate the
+# functions in `deconvolve.training.steps`, and beartype has to evaluate the
 # alias to check it -- so `JaxArray` cannot hide under TYPE_CHECKING.
 from jax import Array as JaxArray
 
@@ -91,8 +91,8 @@ class StatelessOptimizer(Protocol):
 # destructuring at the call sites instead of leaving it as `Any`.
 #: Both networks' aux carries a second array: the loss each is *scored* on,
 #: which is not the loss it is differentiated through once a penalty is on --
-#: the dispersion penalty for `g` (see `engine.weight_dispersion`), the
-#: gradient penalty for a Wasserstein critic (`engine.gradient_penalty`).
+#: the dispersion penalty for `g` (see `objectives.weight_dispersion`), the
+#: gradient penalty for a Wasserstein critic (`objectives.gradient_penalty`).
 type GradsAndAux = tuple[tuple[JaxArray, tuple[Variables, JaxArray]], Variables]
 type GenGradsAndAux = GradsAndAux
 

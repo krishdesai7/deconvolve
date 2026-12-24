@@ -30,7 +30,8 @@ from deconvolve.coretypes import (
     Populations,
 )
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
-from deconvolve.training.engine import TrainResult, train
+from deconvolve.training.engine import train
+from deconvolve.training.state import TrainResult
 from deconvolve.workflows import train as workflow
 
 from tests._run_config import run_config_dict

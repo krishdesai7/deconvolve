@@ -1,7 +1,7 @@
 """Records, constants and aliases shared across the package.
 
 Types owned by exactly one module stay with that module. E.g., `TrainResult`
-and `TrainState` are in `deconvolve.training.engine`.
+and `TrainState` are in `deconvolve.training.state`.
 """
 
 from __future__ import annotations

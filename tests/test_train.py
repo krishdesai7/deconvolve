@@ -27,30 +27,26 @@ from deconvolve.coretypes import (
 )
 from deconvolve.data import DeconvolveDataset, DeviceSplits, train_indices
 from deconvolve.training import engine
-from deconvolve.training.engine import (
-    _OBJECTIVE_FNS,
-    EPS,
-    TrainResult,
-    TrainState,
-    _make_steps,
-    _use_compilation_cache,
-    bce_sums,
-    critic_gap_from_sums,
-    critic_sums,
-    gradient_penalty,
-    load_params,
-    normalize_weights,
-    save_params,
-    train,
-    weight_dispersion,
-    weighted_bce,
-)
+from deconvolve.training.engine import _use_compilation_cache, train
 from deconvolve.training.models import (
     backend,
     build_generator,
     load_model,
     set_random_seed,
 )
+from deconvolve.training.objectives import (
+    EPS,
+    OBJECTIVE_FNS,
+    bce_sums,
+    critic_gap_from_sums,
+    critic_sums,
+    gradient_penalty,
+    normalize_weights,
+    weight_dispersion,
+    weighted_bce,
+)
+from deconvolve.training.state import TrainResult, TrainState, load_params, save_params
+from deconvolve.training.steps import make_steps
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -65,7 +61,7 @@ if TYPE_CHECKING:
         TrainStep,
         Variables,
     )
-    from deconvolve.training.engine import EpochParams
+    from deconvolve.training.state import EpochParams
     from jax._src.basearray import Array
     from numpy.typing import NDArray
 
@@ -379,7 +375,7 @@ class TestTrainSteps:
                 np.ones(shape=n),
             )
         )
-        steps = _make_steps(
+        steps = make_steps(
             g,
             d,
             opt_g,
@@ -458,7 +454,7 @@ class TestCriticLoss:
             actual=float(_gap(f, y, w, mask)), desired=1.5, rtol=1e-6
         )
         np.testing.assert_allclose(
-            actual=float(_OBJECTIVE_FNS[Objective.wasserstein].loss(f, y, w, mask)),
+            actual=float(OBJECTIVE_FNS[Objective.wasserstein].loss(f, y, w, mask)),
             desired=-1.5,
             rtol=1e-6,
         )
@@ -1351,7 +1347,7 @@ class TestDispersionPenalty:
             seen.append(cast("float", args[4]))
             raise _ReachedError
 
-        monkeypatch.setattr(engine, "_make_steps", fake_make_steps)
+        monkeypatch.setattr(engine, "make_steps", fake_make_steps)
 
         with pytest.raises(_ReachedError):
             _ = train(

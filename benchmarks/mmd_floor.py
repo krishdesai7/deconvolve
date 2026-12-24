@@ -47,8 +47,8 @@ import numpy as np
 from deconvolve.coretypes import EVENT_DTYPE, SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
-from deconvolve.training.engine import MMD_SUBSAMPLE
 from deconvolve.training.mmd import bandwidths, build_cache, weighted_mmd
+from deconvolve.training.selection import MMD_SUBSAMPLE
 from rich.console import Console
 from rich.table import Table
 

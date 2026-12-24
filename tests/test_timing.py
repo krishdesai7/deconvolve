@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from deconvolve.coretypes import DatasetSplits
-    from deconvolve.training.engine import TrainResult
+    from deconvolve.training.state import TrainResult
 
 
 def _rendered() -> str:

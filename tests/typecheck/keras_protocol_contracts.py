@@ -14,7 +14,6 @@ from deconvolve.evaluation.evaluate import _get_weights as evaluate_weights
 
 # Specifically what this test is checking
 from deconvolve.evaluation.plotting import _get_weights as plotting_weights  # pyrefly: ignore[implicit-reexport]
-from deconvolve.training.engine import TrainResult, _make_steps
 from deconvolve.training.models import (
     backend,
     build_discriminator,
@@ -23,11 +22,13 @@ from deconvolve.training.models import (
     load_model,
     set_random_seed,
 )
+from deconvolve.training.steps import make_steps
 from deconvolve.workflows.train import _load_artifacts
 from jax._src.basearray import Array as JaxArray
 
 if TYPE_CHECKING:
     from deconvolve.coretypes import EvalStep, EventArray, StatelessOptimizer, TrainStep
+    from deconvolve.training.state import TrainResult
     from numpy.typing import ArrayLike
     from shape_extensions import IntVar
 
@@ -67,7 +68,7 @@ def check_training_boundary(
     assert_type(backend(), str)
     assert_type(epsilon(), float)
     assert_type(set_random_seed(0), None)
-    _: tuple[TrainStep, TrainStep, EvalStep] = _make_steps(
+    _: tuple[TrainStep, TrainStep, EvalStep] = make_steps(
         g=model, d=model, opt_g=optimizer, opt_d=optimizer, lambda_dispersion=0.0
     )
 

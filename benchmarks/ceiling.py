@@ -20,13 +20,6 @@ from deconvolve.coretypes import (
 )
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
-from deconvolve.training.engine import (
-    MMD_SUBSAMPLE,
-    PARAMS_FILE,
-    load_params,
-    normalize_weights,
-    weighted_bce,
-)
 from deconvolve.training.mmd import (
     bandwidths,
     build_cache,
@@ -39,6 +32,9 @@ from deconvolve.training.models import (
     load_model,
     set_random_seed,
 )
+from deconvolve.training.objectives import normalize_weights, weighted_bce
+from deconvolve.training.selection import MMD_SUBSAMPLE
+from deconvolve.training.state import PARAMS_FILE, load_params
 from jax import Array
 
 try:
@@ -131,7 +127,7 @@ def _fit_classifier(
     x_val, y_val = _labelled(val_pos, val_neg)
     # Keras reduces a weighted loss with `sum_over_batch_size` -- it divides by
     # the row count, not by the weight sum -- which is exactly what
-    # `deconvolve.training.engine.weighted_bce` does. The two are the same
+    # `deconvolve.training.objectives.weighted_bce` does. The two are the same
     # quantity, so a sample-weighted fit here early-stops on the same number C
     # then scores.
     val_data: tuple[EventArray, ...] = (
@@ -326,8 +322,9 @@ def _run_weights(
     """`(x, y, w)` for one split, weighted by a saved run's generator.
 
     Rows are `[x_data ; x_sim]`, so `y` is 1 on nature and 0 on MC and the
-    weights come back through `deconvolve.training.engine.normalize_weights` -- the same
-    normalization the training loop applies, rather than a re-derivation of it.
+    weights come back through `deconvolve.training.objectives.normalize_weights`
+    -- the same normalization the training loop applies, rather than a
+    re-derivation of it.
     """
     g: KerasModel = cast(typ="KerasModel", val=_generator_at(run_dir, config, epoch))
     raw_mc: EventArray = (
@@ -489,7 +486,7 @@ def _mmd2(
     Two index arrays, not one. The nature and MC sides of a `Populations` are
     independent samples and are *not* the same length -- a 1M-event jet run
     splits 199945 / 200055 on test -- so a single draw sized to one side runs
-    off the end of the other. `train._detector_arrays` draws them separately
+    off the end of the other. `selection._detector_arrays` draws them separately
     for the same reason; this mirrors it.
     """
     ref: Array = jnp.asarray(a=reference[i_nature])

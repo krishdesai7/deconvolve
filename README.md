@@ -303,6 +303,10 @@ Deconvolve/
 │   │   └── report.py             Decomposition table, variance.npz, correlation.pdf
 │   ├── training/
 │   │   ├── models.py             Generator and discriminator architectures
+│   │   ├── state.py              Training state, results and saved parameters
+│   │   ├── objectives.py         Losses, penalties and weight normalization
+│   │   ├── steps.py              Gradients and the per-batch update steps
+│   │   ├── selection.py          Checkpoint selection by detector-level MMD
 │   │   ├── engine.py             Fused JAX training program
 │   │   └── mmd.py                Weighted MMD for checkpoint selection
 │   ├── evaluation/

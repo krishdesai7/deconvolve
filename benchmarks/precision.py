@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from typing import Final
 
     from deconvolve.coretypes import DatasetSplits, EventArray
-    from deconvolve.training.engine import TrainResult
+    from deconvolve.training.state import TrainResult
     from jax import Array as JaxArray
     from numpy.typing import NDArray
 
