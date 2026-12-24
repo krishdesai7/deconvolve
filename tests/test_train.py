@@ -647,22 +647,31 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     )
 
 
+def _smeared_splits(
+    *, n: int, rng_seed: int, noise: float, batch_size: int, split_seed: int
+) -> DatasetSplits:
+    """`n` nature and `n` MC events from one Gaussian, smeared to detector level."""
+    rng: np.random.Generator = np.random.default_rng(seed=rng_seed)
+    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
+    x: EventArray = z + rng.normal(loc=0, scale=noise, size=(2 * n, 1)).astype(
+        dtype=EVENT_DTYPE
+    )
+    y: NDArray[np.ubyte] = np.concatenate(
+        [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
+    )
+    return DeconvolveDataset(batch_size=batch_size, seed=split_seed).splits_from_data(
+        data=ZXY(Events(z, x), y)
+    )
+
+
 @pytest.mark.slow
 class TestParameterHistory:
     """A run keeps every epoch's weights, which is what moves selection out."""
 
     @staticmethod
-    def _splits(n: int = 512) -> DatasetSplits:
-        rng: np.random.Generator = np.random.default_rng(seed=31)
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
-        x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
-            dtype=EVENT_DTYPE
-        )
-        y: NDArray[np.ubyte] = np.concatenate(
-            [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
-        )
-        return DeconvolveDataset(batch_size=128, seed=0).splits_from_data(
-            data=ZXY(Events(z, x), y)
+    def _splits() -> DatasetSplits:
+        return _smeared_splits(
+            n=512, rng_seed=31, noise=0.4, batch_size=128, split_seed=0
         )
 
     def test_every_epoch_is_retained(self) -> None:
@@ -746,17 +755,9 @@ class TestParameterHistory:
 @pytest.mark.slow
 class TestMMDSelection:
     @staticmethod
-    def _splits(n: int = 768) -> DatasetSplits:
-        rng: np.random.Generator = np.random.default_rng(seed=41)
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
-        x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
-            dtype=EVENT_DTYPE
-        )
-        y: NDArray[np.ubyte] = np.concatenate(
-            [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
-        )
-        return DeconvolveDataset(batch_size=128, seed=0).splits_from_data(
-            data=ZXY(Events(z, x), y)
+    def _splits() -> DatasetSplits:
+        return _smeared_splits(
+            n=768, rng_seed=41, noise=0.4, batch_size=128, split_seed=0
         )
 
     def test_history_carries_the_mmd_and_ess_curves(self) -> None:
@@ -862,17 +863,9 @@ class TestSeeding:
     """Weight-init seeding: reproducible runs that still ensemble."""
 
     @staticmethod
-    def _splits(n: int = 384) -> DatasetSplits:
-        rng: np.random.Generator = np.random.default_rng(seed=11)
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
-        x: EventArray = z + rng.normal(loc=0, scale=0.3, size=(2 * n, 1)).astype(
-            dtype=EVENT_DTYPE
-        )
-        y: NDArray[np.ubyte] = np.concatenate(
-            [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
-        )
-        return DeconvolveDataset(batch_size=128, seed=3).splits_from_data(
-            data=ZXY(Events(z, x), y)
+    def _splits() -> DatasetSplits:
+        return _smeared_splits(
+            n=384, rng_seed=11, noise=0.3, batch_size=128, split_seed=3
         )
 
     @staticmethod
@@ -967,17 +960,9 @@ class TestFusion:
     """The fused whole-run program against the Python-driven reference."""
 
     @staticmethod
-    def _splits(n: int = 512) -> DatasetSplits:
-        rng: np.random.Generator = np.random.default_rng(seed=21)
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=EVENT_DTYPE)
-        x: EventArray = z + rng.normal(loc=0, scale=0.3, size=(2 * n, 1)).astype(
-            dtype=EVENT_DTYPE
-        )
-        y: NDArray[np.ubyte] = np.concatenate(
-            [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
-        )
-        return DeconvolveDataset(batch_size=32, seed=5).splits_from_data(
-            data=ZXY(Events(z, x), y)
+    def _splits() -> DatasetSplits:
+        return _smeared_splits(
+            n=512, rng_seed=21, noise=0.3, batch_size=32, split_seed=5
         )
 
     @pytest.mark.slow
