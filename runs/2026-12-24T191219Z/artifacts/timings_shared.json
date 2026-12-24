@@ -1,0 +1,38 @@
+{
+  "total_seconds": 10.733432462904602,
+  "compile_cache_warm": true,
+  "phases": [
+    {
+      "name": "parse_config",
+      "seconds": 0.0014175520045682788,
+      "depth": 0,
+      "detail": null,
+      "failed": false,
+      "pass": "plot"
+    },
+    {
+      "name": "data",
+      "seconds": 0.10456055996473879,
+      "depth": 0,
+      "detail": "gaussian cache hit",
+      "failed": false,
+      "pass": "plot"
+    },
+    {
+      "name": "load",
+      "seconds": 1.4084732679184526,
+      "depth": 0,
+      "detail": null,
+      "failed": false,
+      "pass": "plot"
+    },
+    {
+      "name": "plots",
+      "seconds": 9.218981083016843,
+      "depth": 0,
+      "detail": null,
+      "failed": false,
+      "pass": "plot"
+    }
+  ]
+}

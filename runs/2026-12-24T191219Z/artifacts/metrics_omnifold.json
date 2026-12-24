@@ -1,0 +1,58 @@
+{
+  "detector_dim_0": {
+    "wasserstein_before": 0.20709188282489777,
+    "wasserstein_after": 0.009049344807863235,
+    "wasserstein_improvement_pct": 95.63027546786336,
+    "jensenshannon_before": 0.006676251812288862,
+    "jensenshannon_after": 0.00027772924349246127,
+    "jensenshannon_improvement_pct": 95.84004241749466,
+    "triangular_before": 0.0261667106510855,
+    "triangular_after": 0.0010882886203202418,
+    "triangular_improvement_pct": 95.84094220006558
+  },
+  "detector_dim_1": {
+    "wasserstein_before": 0.23008108139038086,
+    "wasserstein_after": 0.015588540583848953,
+    "wasserstein_improvement_pct": 93.22476211879423,
+    "jensenshannon_before": 0.005197631461994501,
+    "jensenshannon_after": 0.0003008721303530352,
+    "jensenshannon_improvement_pct": 94.21136083708443,
+    "triangular_before": 0.02021800944071879,
+    "triangular_after": 0.0011578039825797313,
+    "triangular_improvement_pct": 94.27340270082212
+  },
+  "particle_dim_0": {
+    "wasserstein_before": 0.20477887988090515,
+    "wasserstein_after": 0.009868640452623367,
+    "wasserstein_improvement_pct": 95.18083092437915,
+    "jensenshannon_before": 0.008733619419896801,
+    "jensenshannon_after": 0.0002502974858739312,
+    "jensenshannon_improvement_pct": 97.13409213477166,
+    "triangular_before": 0.034051007767221045,
+    "triangular_after": 0.0009684013824437242,
+    "triangular_improvement_pct": 97.15602724869731
+  },
+  "particle_dim_1": {
+    "wasserstein_before": 0.2419532984495163,
+    "wasserstein_after": 0.020485416054725647,
+    "wasserstein_improvement_pct": 91.53331812957288,
+    "jensenshannon_before": 0.00810037950551484,
+    "jensenshannon_after": 0.00029800974558716353,
+    "jensenshannon_improvement_pct": 96.3210397070375,
+    "triangular_before": 0.03134655128372449,
+    "triangular_after": 0.0011717479679206352,
+    "triangular_improvement_pct": 96.261955717824
+  },
+  "joint": {
+    "detector": {
+      "sliced_wasserstein_before": 0.16248429694678634,
+      "sliced_wasserstein_after": 0.010286016025929712,
+      "sliced_wasserstein_improvement_pct": 93.66953224452305
+    },
+    "particle": {
+      "sliced_wasserstein_before": 0.1931317420094274,
+      "sliced_wasserstein_after": 0.01456272342329612,
+      "sliced_wasserstein_improvement_pct": 92.45969446980638
+    }
+  }
+}

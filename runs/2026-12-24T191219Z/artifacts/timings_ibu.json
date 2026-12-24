@@ -1,0 +1,38 @@
+{
+  "total_seconds": 3.8255395242013037,
+  "compile_cache_warm": true,
+  "phases": [
+    {
+      "name": "parse_config",
+      "seconds": 0.0015873810043558478,
+      "depth": 0,
+      "detail": null,
+      "failed": false,
+      "pass": "ibu"
+    },
+    {
+      "name": "data",
+      "seconds": 0.1554317120462656,
+      "depth": 0,
+      "detail": "gaussian cache hit",
+      "failed": false,
+      "pass": "ibu"
+    },
+    {
+      "name": "ibu",
+      "seconds": 0.15491947007831186,
+      "depth": 0,
+      "detail": "niter=10",
+      "failed": false,
+      "pass": "ibu"
+    },
+    {
+      "name": "evaluate",
+      "seconds": 3.5136009610723704,
+      "depth": 0,
+      "detail": "2 variables",
+      "failed": false,
+      "pass": "ibu"
+    }
+  ]
+}

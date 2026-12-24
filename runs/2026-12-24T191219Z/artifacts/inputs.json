@@ -1,0 +1,16 @@
+{
+  "figures": {
+    "config.json": "3f0fe4caa231a6c240f31dd14a1ce8e8d1ad0db31f600b0f11a833384c4a1886",
+    "generator.keras": "1b2c01a74f5016964ad63b708b43e5bfa43911c444959a51d6e38b88d5e57938",
+    "history.npz": "8a79e8146da108dd596017c82119dcc66a718f64bb57a646c565100a634f248b",
+    "ibu_weights.npz": "8e56e8e7754a9f7d499a9efda76addb3dc58d14d5b56a4fce890228483ec8f76",
+    "omnifold_weights.npz": "07003256704fb9f4338e57dfc6a12f17437c8608fe88d9f68ab24d3178611bdc"
+  },
+  "report.pdf": {
+    "report.tex": "d702183ac742125c5ec9baaea0d52542fb9012fbd6cdf00651395e5aa40340c3",
+    "detector_level.pdf": "5281d1d514adbd6c7372f674eb509cbbe720ddfedc882f1fc5e4c39fbd431ee7",
+    "particle_level.pdf": "00704b748589b0d3ccf7f764b241b7a4e9e4ceddb68d0e9ec4288ac9d6b140c1",
+    "losses.pdf": "172e2394133d3d2a2b486babf0673c206ab5f4d843ad95437f8cfee62fb3a89d",
+    "selection.pdf": "fc3ab1ebe2e00fb4ef14486164e4c2531d40a0b34faaea89776d492409b9cf74"
+  }
+}
