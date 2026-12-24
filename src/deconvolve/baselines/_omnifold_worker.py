@@ -137,7 +137,7 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
     )
     # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
     # are comparable without the caller rescaling either.
-    weights = weights / weights.mean()
+    weights: EventArray = weights / weights.mean()
     reweight_seconds: float = time.perf_counter() - reweight_started
 
     np.savez(
