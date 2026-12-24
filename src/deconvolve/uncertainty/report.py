@@ -39,7 +39,7 @@ from matplotlib.figure import Figure
 from rich.console import Console
 from rich.table import Table
 
-from ..coretypes import DatasetName, GaussianParams
+from ..coretypes import EXTENDED_PRECISION, DatasetName, GaussianParams
 from ..data import gaussian_config_from_params
 from .design import DesignSpec, base_populations, load_cells
 from .variance import (
@@ -224,7 +224,7 @@ def _render(summary: dict[str, dict[str, float]], /, console: Console | None) ->
 def _plot_correlations(
     path: Path,
     names: list[str],
-    matrices: dict[str, NDArray[np.double]],
+    matrices: dict[str, NDArray[EXTENDED_PRECISION]],
     null: dict[str, float],
     /,
 ) -> None:
@@ -265,12 +265,12 @@ def collect(
     names: list[str] = _variable_names(design)
 
     summary: dict[str, dict[str, float]] = {}
-    saved: dict[str, NDArray[np.double]] = {}
-    correlations: dict[str, NDArray[np.double]] = {}
+    saved: dict[str, NDArray[EXTENDED_PRECISION]] = {}
+    correlations: dict[str, NDArray[EXTENDED_PRECISION]] = {}
     null: dict[str, float] = {}
 
     for i, name in enumerate(iterable=names):
-        column: NDArray[np.double] = z_eval[:, i].astype(np.double)
+        column: NDArray[EXTENDED_PRECISION] = z_eval[:, i].astype(EXTENDED_PRECISION)
         # Averaged over cells: the evaluation variance depends on each run's
         # weights, and the grid samples the distribution of those runs.
         summary[name] = _summary_row(
@@ -278,8 +278,8 @@ def collect(
             float(evaluation_variance(column, design.weights).mean()),
         )
 
-        edges: NDArray[np.double] = quantile_edges(column, n_bins=n_bins)
-        spectra: NDArray[np.double] = binned_spectra(
+        edges: NDArray[EXTENDED_PRECISION] = quantile_edges(column, n_bins=n_bins)
+        spectra: NDArray[EXTENDED_PRECISION] = binned_spectra(
             column, design.weights, edges=edges
         )
         covariances: Covariances = component_covariances(spectra)

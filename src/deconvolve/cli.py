@@ -19,8 +19,8 @@ from .config.spec import build_spec
 from .coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
-    EVENT_DTYPE,
     POISON_SENTINEL,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     LogLevel,
@@ -352,7 +352,7 @@ def ibu_command(
         run_dir,
         force,
         n_iterations,
-        EVENT_DTYPE(purity_threshold),
+        STANDARD_PRECISION(purity_threshold),
     )
 
 

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from typing import Final
 
 
-# The one floating type the pipeline carries, end to end.
+# The module's standard floating type: events, weights and networks alike.
 #
 # The jet inputs justify it: `mass` and `mult` are bit-exact through a float32
 # round trip, and the other observables lose at most half a ULP, so there is
@@ -31,8 +31,18 @@ if TYPE_CHECKING:
 # this line, and nothing else names a float32 type.
 #
 # Deliberately without `Final`: a bare assignment is a type alias as well as a
-# value, so `dtype=EVENT_DTYPE` and `NDArray[EVENT_DTYPE]` both resolve here.
-EVENT_DTYPE = np.single
+# value, so `dtype=STANDARD_PRECISION` and `NDArray[STANDARD_PRECISION]` both
+# resolve here.
+STANDARD_PRECISION = np.single
+
+# The wider type for host arithmetic that rounding would otherwise spoil: jet
+# observables, Gaussian configs, scores and the variance decomposition. Nothing
+# else in the package names a float64 type, except the OmniFold worker, which
+# cannot import this module. It never reaches a network, and
+# `JAX_ENABLE_X64` does not follow it. Narrowing it to `np.single` runs, at the
+# cost of the accuracy described in `notes/agent/precision.md`. A bare
+# assignment for the same reason as `STANDARD_PRECISION`.
+EXTENDED_PRECISION = np.double
 
 DEFAULT_LAMBDA_DISPERSION: Final = {
     Objective.bce: 0.015,
@@ -308,8 +318,8 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
     return ordered if len(ordered) == len(variables) else tuple(range(len(variables)))
 
 
-DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=EVENT_DTYPE)
-TRUTH_SENTINEL: Final = np.double(np.iinfo(int_type=np.short).min)
+DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=STANDARD_PRECISION)
+TRUTH_SENTINEL: Final = EXTENDED_PRECISION(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 
 That happens in one place: a real measurement, which has data but no answer
@@ -335,6 +345,6 @@ float16's range (65504) that it survives a narrowing cast instead of becoming
 # `Populations.create` writes when there is no truth at all, so `has_truth`
 # would report the poisoned arm as having none and `require_truth()` would
 # refuse the particle-level comparison the check exists to make.
-POISON_SENTINEL: Final = np.double(-999.0)
+POISON_SENTINEL: Final = EXTENDED_PRECISION(-999.0)
 
 LOG2: Final = np.log(2.0)

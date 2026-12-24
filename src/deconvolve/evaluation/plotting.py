@@ -16,11 +16,12 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..coretypes import (
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
     LOG2,
     PANEL_COLUMNS,
     PANEL_WIDTH_INCHES,
     PANELS_PER_PAGE,
+    STANDARD_PRECISION,
     Objective,
     display_order,
 )
@@ -42,8 +43,8 @@ if TYPE_CHECKING:
     from ..data import ArrayDataset
 
 type AxesHist = tuple[
-    NDArray[np.double],
-    NDArray[np.double],
+    NDArray[EXTENDED_PRECISION],
+    NDArray[EXTENDED_PRECISION],
     BarContainer | Polygon | list[BarContainer | Polygon],
 ]
 
@@ -149,7 +150,7 @@ class _PanelSpec(NamedTuple):
 
     nature: EventArray
     mc: EventArray
-    bins: NDArray[np.double]
+    bins: NDArray[EXTENDED_PRECISION]
     xlabel: str
     title: str
 
@@ -280,14 +281,16 @@ def _hist_ratio_panel(
             label=mc_label,
         ),
     )
-    bin_edges: NDArray[np.double] = h_nature[1]
-    centres: NDArray[np.double] = (bin_edges[:-1] + bin_edges[1:]) / 2
+    bin_edges: NDArray[EXTENDED_PRECISION] = h_nature[1]
+    centres: NDArray[EXTENDED_PRECISION] = (bin_edges[:-1] + bin_edges[1:]) / 2
     safe: NDArray[np.bool] = h_nature[0] > 0
 
-    def ratio_to_nature(counts: NDArray[np.double]) -> NDArray[np.double]:
+    def ratio_to_nature(
+        counts: NDArray[EXTENDED_PRECISION],
+    ) -> NDArray[EXTENDED_PRECISION]:
         """Per-bin ratio, NaN (so not drawn) where nature has no events."""
-        ratio: NDArray[np.double] = np.full_like(
-            a=counts, fill_value=np.nan, dtype=np.double
+        ratio: NDArray[EXTENDED_PRECISION] = np.full_like(
+            a=counts, fill_value=np.nan, dtype=EXTENDED_PRECISION
         )
         ratio[safe] = counts[safe] / h_nature[0][safe]
         return ratio
@@ -439,10 +442,10 @@ def _panel_spec(level: _Level, i: int) -> _PanelSpec:
             title=cfg["xlabel"],
         )
 
-    lo: EVENT_DTYPE = (
+    lo: STANDARD_PRECISION = (
         min(nature_i.min(), mc_i.min()) if style.bins_span_both else nature_i.min()
     )
-    hi: EVENT_DTYPE = (
+    hi: STANDARD_PRECISION = (
         max(nature_i.max(), mc_i.max()) if style.bins_span_both else nature_i.max()
     )
     return _PanelSpec(
@@ -594,12 +597,16 @@ def plot_losses(
     figure.canvas = FigureCanvasPdf(figure)
     # argument must be positional only.
     ax: Axes = figure.add_subplot(111)
-    train_d: NDArray[np.double] = np.array(
+    train_d: NDArray[EXTENDED_PRECISION] = np.array(
         object=history["train_d"],
-        dtype=np.double,
+        dtype=EXTENDED_PRECISION,
     )
-    val_d: NDArray[np.double] = np.array(object=history["val_d"], dtype=np.double)
-    train_g: NDArray[np.double] = np.array(object=history["train_g"], dtype=np.double)
+    val_d: NDArray[EXTENDED_PRECISION] = np.array(
+        object=history["val_d"], dtype=EXTENDED_PRECISION
+    )
+    train_g: NDArray[EXTENDED_PRECISION] = np.array(
+        object=history["train_g"], dtype=EXTENDED_PRECISION
+    )
     _ = ax.plot(epochs, train_d, label="Train D", color="C0", ls=":", lw=1)
     _ = ax.plot(epochs, train_g, label="Train G", color="C1", ls=":", lw=1)
     # One validation curve, because there is one validation number: `eval_step`
@@ -660,7 +667,9 @@ def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
         ("train_g", "Train G", "C1", ":", 1, 1.0),
         ("val_d", "Val D", "C0", "--", 3, 0.5),
     ):
-        gap: NDArray[np.double] = -np.array(object=history[key], dtype=np.double)
+        gap: NDArray[EXTENDED_PRECISION] = -np.array(
+            object=history[key], dtype=EXTENDED_PRECISION
+        )
         _ = ax.plot(epochs, gap, label=label, color=color, ls=ls, lw=lw, alpha=alpha)
     _ = ax.axhline(y=0.0, color="gray", lw=1)
     _ = ax.set_xlabel(xlabel="Epoch")
@@ -671,7 +680,9 @@ def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
     _save_fig(figure, save_path=Path(save_path))
 
 
-def _rolling_median(values: NDArray[np.double], window: int, /) -> NDArray[np.double]:
+def _rolling_median(
+    values: NDArray[EXTENDED_PRECISION], window: int, /
+) -> NDArray[EXTENDED_PRECISION]:
     """Centred rolling median, edges held at the nearest full window.
 
     Invariant: `window` must be ODD. An even one pads `window // 2` on both
@@ -679,17 +690,19 @@ def _rolling_median(values: NDArray[np.double], window: int, /) -> NDArray[np.do
     The only caller passes `SELECTION_SMOOTHING_WINDOW`, which is 5.
     """
     pad: int = window // 2
-    padded: NDArray[np.double] = np.pad(array=values, pad_width=pad, mode="edge")
+    padded: NDArray[EXTENDED_PRECISION] = np.pad(
+        array=values, pad_width=pad, mode="edge"
+    )
     return np.array(
         object=[np.median(a=padded[i : i + window]) for i in range(values.size)],
-        dtype=np.double,
+        dtype=EXTENDED_PRECISION,
     )
 
 
 def _mmd_series(
     ax: Axes,
     epochs: NDArray[np.uintc],
-    values: NDArray[np.double],
+    values: NDArray[EXTENDED_PRECISION],
     *,
     color: str,
     ls: str,
@@ -697,7 +710,9 @@ def _mmd_series(
 ) -> None:
     """Raw trace at low alpha, rolling median on top carrying the label."""
     _ = ax.plot(epochs, values, color=color, ls=ls, lw=1, alpha=0.3)
-    smoothed: NDArray[np.double] = _rolling_median(values, SELECTION_SMOOTHING_WINDOW)
+    smoothed: NDArray[EXTENDED_PRECISION] = _rolling_median(
+        values, SELECTION_SMOOTHING_WINDOW
+    )
     _ = ax.plot(epochs, smoothed, color=color, ls=ls, lw=2, label=label)
 
 
@@ -710,8 +725,8 @@ def _mmd_scatter(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> 
     curves it is meant to explain would hide exactly the criterion points it
     is there to relate.
     """
-    detector = np.array(history["val_mmd"], dtype=np.double)
-    particle = np.array(history["val_mmd_particle"], dtype=np.double)
+    detector = np.array(history["val_mmd"], dtype=EXTENDED_PRECISION)
+    particle = np.array(history["val_mmd_particle"], dtype=EXTENDED_PRECISION)
     _ = ax.scatter(detector, particle, s=8, alpha=0.6, color=COLOR_SELECTION)
     if 0 <= best_epoch < detector.size:
         _ = ax.scatter(
@@ -722,11 +737,11 @@ def _mmd_scatter(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> 
     ax.tick_params(labelsize="x-small")
 
 
-def _mmd_values(history: dict[str, list[float]]) -> NDArray[np.double]:
+def _mmd_values(history: dict[str, list[float]]) -> NDArray[EXTENDED_PRECISION]:
     """Every plotted raw MMD value, detector and particle (when present)."""
-    detector = np.array(history["val_mmd"], dtype=np.double)
+    detector = np.array(history["val_mmd"], dtype=EXTENDED_PRECISION)
     if "val_mmd_particle" in history:
-        particle = np.array(history["val_mmd_particle"], dtype=np.double)
+        particle = np.array(history["val_mmd_particle"], dtype=EXTENDED_PRECISION)
         return np.concatenate([detector, particle])
     return detector
 
@@ -743,9 +758,9 @@ def _mmd_ylim(history: dict[str, list[float]]) -> tuple[float, float]:
     narrows) the view when the unbiased MMD estimator's noise puts the
     extreme value below zero.
     """
-    values: NDArray[np.double] = _mmd_values(history)
-    data_min: np.double = values.min()
-    data_max: np.double = values.max()
+    values: NDArray[EXTENDED_PRECISION] = _mmd_values(history)
+    data_min: EXTENDED_PRECISION = values.min()
+    data_max: EXTENDED_PRECISION = values.max()
     bottom: float = data_min - 0.2 * np.abs(data_min)
     top: float = data_max + 0.2 * np.abs(data_max)
     return bottom, top
@@ -761,7 +776,7 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
     _mmd_series(
         ax,
         epochs,
-        values=np.array(object=history["val_mmd"], dtype=np.double),
+        values=np.array(object=history["val_mmd"], dtype=EXTENDED_PRECISION),
         color=COLOR_DETECTOR_MMD,
         ls="-",
         label="Detector MMD$^2$ (criterion)",
@@ -770,7 +785,9 @@ def _mmd_panel(ax: Axes, history: dict[str, list[float]], best_epoch: int) -> No
         _mmd_series(
             ax,
             epochs,
-            values=np.array(object=history["val_mmd_particle"], dtype=np.double),
+            values=np.array(
+                object=history["val_mmd_particle"], dtype=EXTENDED_PRECISION
+            ),
             color=COLOR_PARTICLE_MMD,
             ls="--",
             label="Particle MMD$^2$ (diagnostic)",
@@ -809,8 +826,10 @@ def _clip_ticks_to_view(ax: Axes) -> None:
     current view; this just keeps the ones inside it.
     """
     low, high = ax.get_ylim()
-    ticks: NDArray[np.double] = np.asarray(ax.get_yticks(), dtype=np.double)
-    in_view: NDArray[np.double] = ticks[(ticks >= low) & (ticks <= high)]
+    ticks: NDArray[EXTENDED_PRECISION] = np.asarray(
+        ax.get_yticks(), dtype=EXTENDED_PRECISION
+    )
+    in_view: NDArray[EXTENDED_PRECISION] = ticks[(ticks >= low) & (ticks <= high)]
     if in_view.size:
         _ = ax.set_yticks(ticks=in_view)
 
@@ -819,8 +838,10 @@ def _ess_panel(ax: Axes, history: dict[str, list[float]]) -> None:
     """Bottom panel: effective sample size as a percentage of epoch 0. A
     falling MMD bought by a collapsing ESS is not an improvement."""
     epochs: NDArray[np.uintc] = np.arange(len(history["val_ess"]), dtype=np.uintc)
-    ess: NDArray[np.double] = np.array(object=history["val_ess"], dtype=np.double)
-    ess_pct: NDArray[np.double] = 100 * ess / ess[0]
+    ess: NDArray[EXTENDED_PRECISION] = np.array(
+        object=history["val_ess"], dtype=EXTENDED_PRECISION
+    )
+    ess_pct: NDArray[EXTENDED_PRECISION] = 100 * ess / ess[0]
 
     _ = ax.plot(epochs, ess_pct, color=COLOR_SELECTION, lw=1.5)
     _ = ax.set_xlabel(xlabel="Epoch")

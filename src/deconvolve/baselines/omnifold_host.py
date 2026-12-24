@@ -188,7 +188,7 @@ def unfold(
                 )
                 # Only the timing entries are read through this view.
                 _record_worker_timings(
-                    cast(typ="Mapping[str, NDArray[np.double]]", val=handle)
+                    cast(typ="Mapping[str, NDArray[np.floating]]", val=handle)
                 )
 
     _warn_if_on_cpu(device)
@@ -203,7 +203,7 @@ _WORKER_PHASES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _record_worker_timings(result: Mapping[str, NDArray[np.double]], /) -> None:
+def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
     """Fold the worker's breakdown into this run's timing tree.
 
     These were measured in another interpreter, so `timing.record` enters
@@ -226,7 +226,7 @@ def _record_worker_timings(result: Mapping[str, NDArray[np.double]], /) -> None:
         logger.info("OmniFold worker timings: %s", ", ".join(logged))
 
 
-def _record_iteration_timings(result: Mapping[str, NDArray[np.double]], /) -> None:
+def _record_iteration_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
     """One row per MultiFold iteration per step, siblings of `unfold`.
 
     `timing`'s tree is one level deep in practice,

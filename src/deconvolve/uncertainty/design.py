@@ -60,6 +60,7 @@ import msgspec
 import numpy as np
 
 from ..coretypes import (
+    EXTENDED_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     Events,
@@ -386,7 +387,7 @@ class Design(NamedTuple):
     every cell.
     """
 
-    weights: NDArray[np.double]
+    weights: NDArray[EXTENDED_PRECISION]
     spec: DesignSpec
     meta: dict[str, Any]
 
@@ -429,11 +430,11 @@ def _check_settings_agree(metas: Sequence[Mapping[str, Any]], /) -> None:
             )
 
 
-def _read_cell(path: Path, /) -> tuple[NDArray[np.double], dict[str, Any]]:
+def _read_cell(path: Path, /) -> tuple[NDArray[EXTENDED_PRECISION], dict[str, Any]]:
     with np.load(file=path) as cell:
         weights: EventArray = cell["weights"]
         meta: NDArray[np.str_] = cell["meta"]
-        return weights.astype(np.double), json.loads(s=meta.item())
+        return weights.astype(EXTENDED_PRECISION), json.loads(s=meta.item())
 
 
 def _missing_cells(design_dir: Path, spec: DesignSpec, /) -> list[int]:
@@ -460,14 +461,14 @@ def load_cells(design_dir: Path, spec: DesignSpec, /) -> Design:
         )
 
     first, meta = _read_cell(cell_path(design_dir, 0))
-    grid: NDArray[np.double] = np.empty(
-        shape=(spec.n_datasets, spec.n_seeds, first.size)
+    grid: NDArray[EXTENDED_PRECISION] = np.empty(
+        shape=(spec.n_datasets, spec.n_seeds, first.size), dtype=EXTENDED_PRECISION
     )
     metas: list[dict[str, Any]] = [meta]
     b0, s0 = spec.cell_of_index(0)
     grid[b0, s0] = first
     for index in range(1, spec.n_cells):
-        weights: NDArray[np.double]
+        weights: NDArray[EXTENDED_PRECISION]
         cell_meta: dict[str, Any]
         weights, cell_meta = _read_cell(cell_path(design_dir, index))
         if weights.size != first.size:

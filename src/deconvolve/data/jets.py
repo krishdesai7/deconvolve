@@ -17,7 +17,7 @@ import numpy as np
 from ..coretypes import (
     CACHE_DIR,
     CACHE_FILENAMES,
-    EVENT_DTYPE,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     ZXY,
     DatasetSplits,
@@ -79,7 +79,9 @@ def load_jet_dataset(
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
-) -> tuple[DatasetSplits, int, dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]]]:
+) -> tuple[
+    DatasetSplits, int, dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
+]:
     """Build jet splits with column `i` taken from `variables[i]`.
 
     `variables` is a `Sequence` and the order is load-bearing: it is the column
@@ -110,11 +112,12 @@ def load_jet_dataset(
             parameters `{var_name: (mu, sigma)}`.
     """
     _reject_unordered(variables)
-    # The npz caches on disk are float64, as the Zenodo release ships them.
+    # The npz caches on disk hold whatever EXTENDED_PRECISION was when they were
+    # downloaded (float64 as shipped); changing it later does not rewrite them.
     # Narrowing happens once here, on the way into the pipeline, so the
     # standardization statistics below are float32 reductions (pairwise
     # summation keeps them accurate).
-    scalar: np.dtype[EVENT_DTYPE] = np.dtype(EVENT_DTYPE)
+    scalar: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
 
     if missing_jet_caches(variables, cache_dir):
         note("downloaded from Zenodo", to="data")
@@ -138,7 +141,7 @@ def load_jet_dataset(
     z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
 
-    std_params: dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]] = {}
+    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
             col: Mapping[str, NDArray[np.floating]] = cast(
@@ -150,8 +153,8 @@ def load_jet_dataset(
             x_sim[:, i] = col["x_sim"][:n_samples]
 
         # Standardize using MC gen-level statistics only
-        mu: EVENT_DTYPE = z_gen[:, i].mean()
-        sigma: EVENT_DTYPE = z_gen[:, i].std()
+        mu: STANDARD_PRECISION = z_gen[:, i].mean()
+        sigma: STANDARD_PRECISION = z_gen[:, i].std()
         std_params[var] = (mu, sigma)
 
         z_true[:, i] = (z_true[:, i] - mu) / sigma

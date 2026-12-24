@@ -9,10 +9,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..coretypes import (
-    EVENT_DTYPE,
     JET_OBS,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
+    STANDARD_PRECISION,
     DatasetName,
     Objective,
     RunConfig,
@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from ..coretypes import (
+        EXTENDED_PRECISION,
         DatasetSplits,
         DeconvolveModel,
         EventArray,
@@ -112,7 +113,7 @@ def _prepare_jets(
     data_seed: int,
 ) -> tuple[DatasetSplits, int, list[VarInfo]]:
     """Build jet splits plus the per-variable metadata the plots need."""
-    std_params: dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]]
+    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
     splits, dim, std_params = load_jet_dataset(
         n_samples=n_samples,
         batch_size=batch_size,
@@ -373,7 +374,7 @@ def _particle_curve(
     ref: Array = jnp.asarray(z_true[i_t])
     comp: Array = jnp.asarray(z_gen_sub)
     sigmas: tuple[float, ...] = bandwidths(ref)
-    curve: NDArray[np.double] = mmd_curve(
+    curve: NDArray[EXTENDED_PRECISION] = mmd_curve(
         build_cache(ref, comp, sigmas=sigmas),
         weights_per_epoch(result.g, result.params, z_gen_sub),
     )[0]

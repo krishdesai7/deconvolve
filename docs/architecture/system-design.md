@@ -148,7 +148,7 @@ Decisions about model quality are made afterwards, on the host. The [MMD selecti
 
 ### Keras on JAX, in single precision
 
-Importing `deconvolve` sets Keras's backend to JAX and matches JAX's 64-bit mode to `EVENT_DTYPE` (off at the shipped float32), unless the environment already specifies otherwise. Events and networks are float32. Where float32 accumulation would visibly affect a reported number, the computation is arranged to avoid it: the Wasserstein distance accumulates a signed difference rather than two cumulative distributions, and the histogram divergences are evaluated in float64 on the host.
+Importing `deconvolve` sets Keras's backend to JAX and matches JAX's 64-bit mode to `STANDARD_PRECISION` (off at the shipped float32), unless the environment already specifies otherwise. Events and networks are float32. Where float32 accumulation would visibly affect a reported number, the computation is arranged to avoid it: the Wasserstein distance accumulates a signed difference rather than two cumulative distributions, and the histogram divergences are evaluated in float64 on the host.
 
 ### OmniFold runs in a separate process
 

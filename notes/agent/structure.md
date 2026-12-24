@@ -4,7 +4,7 @@ The package lives under `src/` and is importable as `deconvolve`.
 
 ```text
 src/deconvolve/                      Python package
-├── __init__.py               Pins KERAS_BACKEND=jax, x64 mode from EVENT_DTYPE (see tech-stack.md)
+├── __init__.py               Pins KERAS_BACKEND=jax, x64 mode from STANDARD_PRECISION (see tech-stack.md)
 ├── __main__.py                Fallback entry point (python -m deconvolve)
 ├── cli.py                    Unified Typer command tree; `deconvolve` script targets cli:app
 ├── py.typed                  PEP 561 marker

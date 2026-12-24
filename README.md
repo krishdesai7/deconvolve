@@ -236,15 +236,15 @@ bit-identical between the clean and poisoned arms.
 
 This build relies on the JAX backend.
 
-`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `EVENT_DTYPE` (off as shipped). If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
+`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `STANDARD_PRECISION` (off as shipped). If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
 
 ### Precision
 
-The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it, and JAX's 64-bit mode follows it.
+The project runs in single precision end to end. The pin is a single constant, `STANDARD_PRECISION` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it, and JAX's 64-bit mode follows it.
 
 Every jet observable is float32-clean. In particular, `mass` and `mult` survive a float32 round trip bit-exactly, and the others lose exactly half a ULP, the least a cast can cost. Across 320 paired seeds, single and double precision are indistinguishable on unfolding improvement to within 3.5 sigma, while the seed-to-seed spread within either precision is larger than the gap between them. `benchmarks/precision.py` reproduces the comparison and `benchmarks/compare_precision.py` runs the statistics.
 
-`deconvolve.data.download` computes jet observables in double precision, because the ε protecting degenerate jets is below the smallest single precision denormal.
+`deconvolve.data.download` computes jet observables in `EXTENDED_PRECISION` (double precision, defined beside `STANDARD_PRECISION`), because the ε protecting degenerate jets is below the smallest single precision denormal.
 
 `src/deconvolve/training/engine.py` is a hand-rolled loop, since the two-optimizer min-max game does not fit a standard `keras.Model.fit`. It does, however, follow the standard Keras 3 + JAX pattern:
 

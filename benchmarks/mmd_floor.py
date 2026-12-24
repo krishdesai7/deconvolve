@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import deconvolve  # ruff: ignore[unused-import]  -- pins the backend and the dtype
 import jax.numpy as jnp
 import numpy as np
-from deconvolve.coretypes import EVENT_DTYPE, SUBSTRUCTURE_VARIABLES, Split
+from deconvolve.coretypes import STANDARD_PRECISION, SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.mmd import bandwidths, build_cache, weighted_mmd
@@ -136,7 +136,7 @@ def null_floor(x: EventArray, /, *, m: int, repeats: int, seed: int) -> FloorEst
         # Bandwidths from the reference side, as `train` takes them from the
         # data side of the comparison it is about to make.
         cache = build_cache(left, right, sigmas=bandwidths(left))
-        mmd2, _ess = weighted_mmd(cache, jnp.ones(m, dtype=EVENT_DTYPE))
+        mmd2, _ess = weighted_mmd(cache, jnp.ones(m, dtype=STANDARD_PRECISION))
         values.append(float(mmd2))
     return FloorEstimate(values=tuple(values))
 

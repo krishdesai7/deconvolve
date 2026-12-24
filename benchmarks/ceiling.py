@@ -12,7 +12,8 @@ import keras
 import numpy as np
 import typer
 from deconvolve.coretypes import (
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     Split,
     artifacts_dir,
@@ -71,7 +72,7 @@ if TYPE_CHECKING:
         patience: int
 
 
-LOG2: Final[np.double] = np.log(2.0)
+LOG2: Final[EXTENDED_PRECISION] = np.log(2.0)
 
 # Resolution limit of a float32 sigmoid.
 _P_CLIP: Final[float] = 1e-7
@@ -93,7 +94,7 @@ def _labelled(
         np.concatenate([positive, negative], axis=0),
         np.concatenate(
             [np.ones(shape=len(positive)), np.zeros(shape=len(negative))],
-            dtype=EVENT_DTYPE,
+            dtype=STANDARD_PRECISION,
         ),
     )
 
@@ -173,16 +174,18 @@ def _fit_classifier(
     return fit
 
 
-def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]:
+def _likelihood_ratio(
+    model: KerasModel, z: EventArray, /
+) -> NDArray[EXTENDED_PRECISION]:
     """`p / (1 - p)` from a calibrated classifier, normalized to preserve count.
 
     The normalization matches `train.normalize_weights` so the weights entering
     the metrics below are on the same footing as the ones Deconvolve produces.
     """
-    p: NDArray[np.double] = (
+    p: NDArray[EXTENDED_PRECISION] = (
         np.asarray(a=model.predict(z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(np.double)
+        .astype(EXTENDED_PRECISION)
     )
     # A float32 sigmoid saturates to exactly 1.0 above a logit of ~17, and the
     # ratio there is a division by zero. Clip at float32 resolution rather than
@@ -199,14 +202,14 @@ def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]
             100.0 * saturated / len(p),
             _P_CLIP,
         )
-    raw: NDArray[np.double] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
+    raw: NDArray[EXTENDED_PRECISION] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
     raw = raw / (1.0 - raw)
     return raw * (len(raw) / raw.sum())
 
 
 def _weight_stats(w: EventArray, /) -> None:
     """Effective sample size is what a degenerate reweighting destroys first."""
-    ess: np.double = w.sum() ** 2 / np.square(w).sum()
+    ess: EXTENDED_PRECISION = w.sum() ** 2 / np.square(w).sum()
     logger.info(
         "  weights: min %.3g  max %.3g  ESS %.0f / %d (%.1f%%)",
         w.min(),
@@ -266,7 +269,7 @@ def diagnostic_b(
         **kwargs,
     )
     w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(
-        dtype=EVENT_DTYPE
+        dtype=STANDARD_PRECISION
     )
     _weight_stats(w)
     # Particle level is the level w* was fitted to separate, so a large
@@ -330,15 +333,15 @@ def _run_weights(
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(EVENT_DTYPE)
+        .astype(STANDARD_PRECISION)
     )
     x, y = _labelled(pop.data, pop.mc.x)
     raw: EventArray = np.concatenate(
-        [np.ones(shape=len(pop.data), dtype=EVENT_DTYPE), raw_mc]
+        [np.ones(shape=len(pop.data), dtype=STANDARD_PRECISION), raw_mc]
     )
     w: EventArray = np.asarray(
         a=normalize_weights(jnp.asarray(raw), jnp.asarray(y), jnp.ones_like(a=y)),
-        dtype=EVENT_DTYPE,
+        dtype=STANDARD_PRECISION,
     )
     return x, y, w
 
@@ -413,7 +416,7 @@ def diagnostic_c(
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
         .ravel()
-        .astype(EVENT_DTYPE)
+        .astype(STANDARD_PRECISION)
     )
     # Scored with the training loop's own function, so this is `val_d` as
     # `history.npz` defines it and not merely something close to it.
@@ -429,9 +432,9 @@ def diagnostic_c(
     # weights this fresh `d` never saw. Comparing against the minimum reports a
     # difference between two generators as if it were a difference between two
     # discriminators, and can come out negative.
-    curve: NDArray[np.double] = np.asarray(
+    curve: NDArray[EXTENDED_PRECISION] = np.asarray(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
-        dtype=np.double,
+        dtype=EXTENDED_PRECISION,
     )
     best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])
@@ -528,7 +531,7 @@ def diagnostic_d(
     # indices compares the same physical events at both levels.
     i_nature: NDArray[np.intp] = subsample_indices(seed, n_nature, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
-    ones: EventArray = np.ones(shape=n_mc, dtype=EVENT_DTYPE)
+    ones: EventArray = np.ones(shape=n_mc, dtype=STANDARD_PRECISION)
 
     rows: list[tuple[str, EventArray]] = [
         ("unweighted", ones),
@@ -538,7 +541,10 @@ def diagnostic_d(
         config: RunConfig = load_run_config(run_dir)
         _, y, w = _run_weights(run_dir, test_pop, config=config)
         rows.append(
-            (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=EVENT_DTYPE))
+            (
+                f"deconvolve {run_dir.name}",
+                np.asarray(a=w[y == 0], dtype=STANDARD_PRECISION),
+            )
         )
 
     logger.info(

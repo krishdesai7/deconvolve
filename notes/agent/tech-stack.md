@@ -38,7 +38,7 @@
 JAX is the only backend in the build; there is no second framework competing
 for the Keras backend slot or for the GPU.
 
-`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `EVENT_DTYPE` (off as shipped). Keras 3
+`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `STANDARD_PRECISION` (off as shipped). Keras 3
 defaults to TensorFlow when that variable is unset, and TensorFlow is not
 installed, so the pin makes `import keras` work at all. It must land before
 the first keras import, which is why it lives in the package `__init__`;

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from shape_extensions import IntVar
 
     from ..training import TrainState
-    from .constants import EVENT_DTYPE
+    from .constants import STANDARD_PRECISION
 
 # ---------------------------------
 # Plotting
@@ -194,4 +194,4 @@ type Nested[T] = T | list[Nested[T]]
 
 # Every event array in the pipeline, at the one dtype pinned in
 # `deconvolve.coretypes.constants`.
-type EventArray = NDArray[EVENT_DTYPE]
+type EventArray = NDArray[STANDARD_PRECISION]

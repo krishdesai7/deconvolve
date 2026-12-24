@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import msgspec
 import numpy as np
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import STANDARD_PRECISION
 from deconvolve.data import parse_gaussian_config
 from deconvolve.instrumentation import timing
 from deconvolve.workflows import plot as plot_workflow
@@ -79,7 +79,7 @@ def _write_run(root: Path, name: str = "2026-10-04T022859Z") -> Path:
 
 
 def _write_baselines(run_dir: Path, n: int = 10) -> None:
-    ones: EventArray = np.ones(n, dtype=EVENT_DTYPE)
+    ones: EventArray = np.ones(n, dtype=STANDARD_PRECISION)
     np.savez(run_dir / "artifacts" / "ibu_weights.npz", weights_0=ones, weights_1=ones)
     np.savez(run_dir / "artifacts" / "omnifold_weights.npz", weights=ones)
 

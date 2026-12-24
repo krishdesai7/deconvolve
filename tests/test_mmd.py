@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import STANDARD_PRECISION
 from deconvolve.training.mmd import (
     MMDCache,
     bandwidths,
@@ -30,7 +30,9 @@ if TYPE_CHECKING:
 
 def _samples(n: int = 1024, d: int = 6, shift: float = 0.0, seed: int = 0) -> Array:
     rng: Generator = np.random.default_rng(seed)
-    return jnp.asarray(rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=EVENT_DTYPE)
+    return jnp.asarray(
+        rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=STANDARD_PRECISION
+    )
 
 
 def _cache(x: Array, y: Array) -> MMDCache[Any]:
@@ -117,7 +119,7 @@ class TestWeightedMMD:
         sig: tuple[float, ...] = bandwidths(x)
         rng: Generator = np.random.default_rng(30)
         w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=EVENT_DTYPE
+            rng.uniform(low=0.1, high=3.0, size=512), dtype=STANDARD_PRECISION
         )
 
         def _k(a: Array, b: Array) -> Literal[0] | Array:
@@ -143,7 +145,7 @@ class TestWeightedMMD:
         cache = _cache(x, y)
         rng: Generator = np.random.default_rng(seed=15)
         w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=EVENT_DTYPE
+            rng.uniform(low=0.1, high=3.0, size=512), dtype=STANDARD_PRECISION
         )
         a, _ = weighted_mmd(cache, w)
         b, _ = weighted_mmd(cache, w * 1000.0)
@@ -156,7 +158,7 @@ class TestWeightedMMD:
         np.testing.assert_allclose(float(flat), 256.0, rtol=1e-4)
         w: Array = jnp.asarray(
             a=np.concatenate([np.ones(shape=1), np.full(shape=255, fill_value=1e-6)]),
-            dtype=EVENT_DTYPE,
+            dtype=STANDARD_PRECISION,
         )
         _, spiked = weighted_mmd(cache, w)
         assert float(spiked) < 2.0
@@ -165,7 +167,7 @@ class TestWeightedMMD:
         """As ESS -> 1 the unbiased estimator is undefined: one effective
         sample cannot estimate E[k(y,y')]. Selection must never pick it."""
         x, y = _samples(256, 6, seed=18), _samples(256, 6, seed=19)
-        w = np.zeros(256, dtype=EVENT_DTYPE)
+        w = np.zeros(256, dtype=STANDARD_PRECISION)
         w[0] = 1.0
         mmd, ess = weighted_mmd(_cache(x, y), jnp.asarray(w))
         assert np.isinf(float(mmd))
@@ -180,7 +182,7 @@ class TestWeightedMMD:
         w = rng.uniform(0.1, 3.0, 1024)
         sig = bandwidths(x32)
         a, _ = weighted_mmd(
-            build_cache(x32, y32, sigmas=sig), jnp.asarray(w, EVENT_DTYPE)
+            build_cache(x32, y32, sigmas=sig), jnp.asarray(w, STANDARD_PRECISION)
         )
         # Without 64-bit mode JAX narrows its inputs to float32, and the
         # "reference" is this same calculation again.
@@ -216,7 +218,7 @@ class TestCurve:
         x, y = _samples(512, 6, seed=25), _samples(512, 6, shift=0.3, seed=26)
         cache = _cache(x, y)
         rng = np.random.default_rng(27)
-        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=EVENT_DTYPE)
+        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=STANDARD_PRECISION)
         mmds, esss = mmd_curve(cache, w)
         assert mmds.shape == (7,)
         assert esss.shape == (7,)

@@ -5,7 +5,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE, LOG_RHO_FLOOR, SUBSTRUCTURE_VARIABLES
+from deconvolve.coretypes import (
+    EXTENDED_PRECISION,
+    LOG_RHO_FLOOR,
+    STANDARD_PRECISION,
+    SUBSTRUCTURE_VARIABLES,
+)
 from deconvolve.data import download
 from deconvolve.data.download import _constituents, _get_var
 
@@ -59,9 +64,9 @@ def _raw(
 
 
 @pytest.mark.parametrize(argnames="var", argvalues=SUBSTRUCTURE_VARIABLES)
-def test_every_variable_is_finite_float64(var: str) -> None:
+def test_every_variable_is_finite_and_extended(var: str) -> None:
     got: NDArray[np.double] = _get_var(_raw(), var, "gen")
-    assert got.dtype == np.double
+    assert got.dtype == EXTENDED_PRECISION
     assert np.isfinite(got).all()
 
 
@@ -96,7 +101,9 @@ class TestDegenerateJets:
         convention. Guarding the operation rather than the operand does not
         care what the raw arrays were stored as.
         """
-        narrow: NDArray[np.double] = _get_var(_raw(dtype=EVENT_DTYPE), "tau21", "gen")
+        narrow: NDArray[np.double] = _get_var(
+            _raw(dtype=STANDARD_PRECISION), "tau21", "gen"
+        )
         assert np.isfinite(narrow).all()
         np.testing.assert_array_equal(narrow[:3], 0.0)
 

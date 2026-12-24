@@ -20,7 +20,13 @@ from typing import TYPE_CHECKING
 import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before keras loads
 import jax
 import numpy as np
-from deconvolve.coretypes import EVENT_DTYPE, ZXY, Events, Objective
+from deconvolve.coretypes import (
+    EXTENDED_PRECISION,
+    STANDARD_PRECISION,
+    ZXY,
+    Events,
+    Objective,
+)
 from deconvolve.data import DeconvolveDataset
 from deconvolve.training import train
 from deconvolve.training.selection import weights_per_epoch
@@ -36,20 +42,22 @@ COLUMNS: tuple[str, ...] = ("train_d", "train_g", "val_d", "val_mmd", "val_ess")
 def toy_splits(n: int, dim: int) -> DatasetSplits:
     """`n` nature and `n` MC events, shifted apart so `g` has work to do."""
     rng = np.random.default_rng(seed=0)
-    z: EventArray = rng.normal(size=(2 * n, dim)).astype(EVENT_DTYPE)
+    z: EventArray = rng.normal(size=(2 * n, dim)).astype(STANDARD_PRECISION)
     z[:n] += 0.2
-    x: EventArray = z + rng.normal(scale=0.4, size=z.shape).astype(EVENT_DTYPE)
+    x: EventArray = z + rng.normal(scale=0.4, size=z.shape).astype(STANDARD_PRECISION)
     y: NDArray[np.ubyte] = np.repeat(np.array([1, 0], dtype=np.ubyte), n)
     return DeconvolveDataset(batch_size=1024, seed=1).splits_from_data(
         data=ZXY(Events(z, x), y)
     )
 
 
-def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[np.double]:
+def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[EXTENDED_PRECISION]:
     """Each epoch's largest absolute difference over both networks' parameters."""
     return np.max(
         [
-            np.abs(np.asarray(p, np.double) - np.asarray(q, np.double))
+            np.abs(
+                np.asarray(p, EXTENDED_PRECISION) - np.asarray(q, EXTENDED_PRECISION)
+            )
             .reshape(len(p), -1)
             .max(axis=1)
             for p, q in zip(
@@ -72,14 +80,16 @@ def compare(name: str, pair: tuple[TrainResult, TrainResult], z: EventArray, /) 
         f"first epoch {gaps[0]:.2e}, last epoch {gaps[-1]:.2e}"
     )
     for key in COLUMNS:
-        p, q = (np.asarray(r.history[key], np.double) for r in (a, b))
+        p, q = (np.asarray(r.history[key], EXTENDED_PRECISION) for r in (a, b))
         print(
             f"    {key:<9} {int(np.count_nonzero(p != q)):>3}/{len(p)} epochs differ, "
             f"max |diff| {np.abs(p - q).max():.2e}, "
             f"max relative {np.max(np.abs(p - q) / np.abs(q)):.2e}"
         )
     w, v = (
-        np.asarray(weights_per_epoch(r.g, r.params, z)[r.best_epoch], np.double)
+        np.asarray(
+            weights_per_epoch(r.g, r.params, z)[r.best_epoch], EXTENDED_PRECISION
+        )
         for r in (a, b)
     )
     print(

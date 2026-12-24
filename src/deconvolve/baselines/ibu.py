@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..coretypes import (
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
     JOINT_METRICS_KEY,
+    STANDARD_PRECISION,
     IBUResult,
     VariableOutcome,
     artifacts_dir,
@@ -143,14 +144,14 @@ def _normalize_weights(weights: EventArray) -> EventArray:
     if np.any(a=weights < 0):
         raise ValueError("weights must be nonnegative")
 
-    mean: EVENT_DTYPE = np.mean(a=weights)
+    mean: STANDARD_PRECISION = np.mean(a=weights)
     if not np.isfinite(mean) or mean <= 0:
         raise ValueError("weights mean must be finite and strictly positive")
 
     normalized: EventArray = np.divide(weights, mean)
     if not np.all(a=np.isfinite(normalized)) or np.any(a=normalized < 0):
         raise ValueError("normalized weights must be finite and nonnegative")
-    if not np.isclose(a=normalized.mean(dtype=np.double), b=1.0):
+    if not np.isclose(a=normalized.mean(dtype=EXTENDED_PRECISION), b=1.0):
         raise ValueError("normalized weights must have mean one")
     return normalized
 
@@ -159,11 +160,11 @@ def _next_pure_edge(
     gen_sorted: EventArray,
     upper_sorted: EventArray,
     lower_by_upper: EventArray,
-    lo: EVENT_DTYPE,
-    gen_max: EVENT_DTYPE,
-    purity_threshold: EVENT_DTYPE,
+    lo: STANDARD_PRECISION,
+    gen_max: STANDARD_PRECISION,
+    purity_threshold: STANDARD_PRECISION,
     n_candidates: int = 100,
-) -> EVENT_DTYPE | None:
+) -> STANDARD_PRECISION | None:
     """Find the first candidate edge whose bin exceeds the purity threshold.
 
     Returns:
@@ -203,7 +204,9 @@ def _next_pure_edge(
     )
     n_both: NDArray[np.ulong] = prefix[upper_stop]
 
-    purity: NDArray[np.double] = np.zeros(shape=n_candidates, dtype=np.double)
+    purity: NDArray[EXTENDED_PRECISION] = np.zeros(
+        shape=n_candidates, dtype=EXTENDED_PRECISION
+    )
     _ = np.divide(
         n_both,
         n_truth,
@@ -216,13 +219,13 @@ def _next_pure_edge(
     if qualifying.size == 0:
         return None
 
-    return EVENT_DTYPE(candidates[qualifying[0]])
+    return STANDARD_PRECISION(candidates[qualifying[0]])
 
 
 def _purity_bins(
     gen: EventArray,
     sim: EventArray,
-    purity_threshold: EVENT_DTYPE,
+    purity_threshold: STANDARD_PRECISION,
     max_bins: int = 50,
 ) -> EventArray:
     """Determine bin edges where purity exceeds the threshold."""
@@ -251,7 +254,7 @@ def _purity_bins(
 
     gen_max: Final = gen.max()
     while n_edges <= max_bins and edges[n_edges - 1] < gen_max:
-        edge: EVENT_DTYPE | None = _next_pure_edge(
+        edge: STANDARD_PRECISION | None = _next_pure_edge(
             gen_sorted,
             upper_sorted,
             lower_by_upper,
@@ -328,7 +331,7 @@ def _ibu(
 def unfold_variable(
     variable_name: str,
     n_iterations: int,
-    purity_threshold: EVENT_DTYPE,
+    purity_threshold: STANDARD_PRECISION,
     mc_gen: EventArray,
     mc_sim: EventArray,
     observed: EventArray,
@@ -354,7 +357,7 @@ def unfold_variable(
         recording whether the fit was successful. Its `weights_for(gen)` gives per-event
         weights for whichever sample is being scored.
     """
-    dtype: np.dtype[EVENT_DTYPE] = mc_gen.dtype
+    dtype: np.dtype[STANDARD_PRECISION] = mc_gen.dtype
     bins: EventArray = _purity_bins(mc_gen, mc_sim, purity_threshold)
     n_bins: int = bins.size - 1
     if n_bins < 2:
@@ -378,13 +381,13 @@ def unfold_variable(
     data_hist: EventArray = _bin_counts(observed_bins, n_bins).astype(dtype)
     # Accumulated in extended precision: integer counts that standard precision may stop
     # representing past a point which would fail the comparison on sample size alone.
-    prior_count: np.double = prior.sum(dtype=np.double)
+    prior_count: EXTENDED_PRECISION = prior.sum(dtype=EXTENDED_PRECISION)
     if prior_count != mc_gen.size:
         raise ValueError(
             "prior/response population count mismatch: "
             f"actual={prior_count}, expected={mc_gen.size}"
         )
-    observed_count: np.double = data_hist.sum(dtype=np.double)
+    observed_count: EXTENDED_PRECISION = data_hist.sum(dtype=EXTENDED_PRECISION)
     if observed_count != observed.size:
         raise ValueError(
             "observed/data population count mismatch: "
@@ -413,8 +416,12 @@ def joint_weights(weights: EventArray) -> EventArray:
     product. The product is computed in extended precision: a large number of variables
     can leave standard precision's range before the normalization brings them back.
     """
-    product: NDArray[np.double] = np.prod(a=weights, axis=0, dtype=np.double)
-    return _normalize_weights(weights=(product / product.mean()).astype(EVENT_DTYPE))
+    product: NDArray[EXTENDED_PRECISION] = np.prod(
+        a=weights, axis=0, dtype=EXTENDED_PRECISION
+    )
+    return _normalize_weights(
+        weights=(product / product.mean()).astype(STANDARD_PRECISION)
+    )
 
 
 def evaluate_dimension(
@@ -450,7 +457,7 @@ def evaluate_joint(
 
 def _run_and_evaluate(
     config: RunConfig,
-    purity_threshold: EVENT_DTYPE,
+    purity_threshold: STANDARD_PRECISION,
     n_iterations: int,
 ) -> IBUResult:
     """Run 1D IBU per variable and evaluate on test set."""
@@ -465,7 +472,9 @@ def _run_and_evaluate(
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
     test_truth: EventArray = test.require_truth()
-    weights: EventArray = np.empty(shape=(config.dim, len(test.mc)), dtype=EVENT_DTYPE)
+    weights: EventArray = np.empty(
+        shape=(config.dim, len(test.mc)), dtype=STANDARD_PRECISION
+    )
     detector: dict[str, MetricRecord] = {}
     particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
@@ -515,7 +524,7 @@ def _run_and_evaluate(
 
 def evaluate_single(
     run_dir: Path,
-    purity_threshold: EVENT_DTYPE,
+    purity_threshold: STANDARD_PRECISION,
     force: bool,
     n_iterations: int,
 ) -> dict[str, Any]:
@@ -597,7 +606,7 @@ def evaluate_runs(
     run_dir: Path,
     force: bool,
     n_iterations: int,
-    purity_threshold: EVENT_DTYPE,
+    purity_threshold: STANDARD_PRECISION,
 ) -> None:
     """Run the IBU baseline on completed Deconvolve runs.
 

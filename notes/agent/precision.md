@@ -1,22 +1,33 @@
 # Precision
 
 **Deconvolve is float32 end to end, and the pin lives in one place:**
-`EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`. It is a bare
+`STANDARD_PRECISION` in `src/deconvolve/coretypes/constants.py`. It is a bare
 assignment rather than a `Final`, which makes it a type alias as well as a
-value: `dtype=EVENT_DTYPE`, `NDArray[EVENT_DTYPE]`, `EventArray` in
+value: `dtype=STANDARD_PRECISION`, `NDArray[STANDARD_PRECISION]`, `EventArray` in
 `coretypes/types.py` and the layer dtypes in
 `src/deconvolve/training/models.py` all resolve to that one line. Write
-`EVENT_DTYPE` or `EventArray`, never `np.single` or `np.float32`.
+`STANDARD_PRECISION` or `EventArray`, never `np.single` or `np.float32`.
 The package `__init__` turns on JAX's and Keras's 64-bit modes when the pin is
 wider than float32; an explicit `JAX_ENABLE_X64` still wins. So changing the
 precision means editing that one line, and
-`tests/test_source_hygiene.py` rejects a narrow float literal anywhere else in
-the package. Wider types (`np.double`) are fine wherever a calculation needs
-them. float16 is not a usable pin: the losses, MMD and metrics lose too much. There is no dtype parameter
-anywhere in the pipeline and no `astype` on the containers; there used to be
+`tests/test_source_hygiene.py` rejects a float-width literal, narrow or wide,
+anywhere else in the package. float16 is not a usable pin: the losses, MMD and
+metrics lose too much. There is no dtype parameter anywhere in the pipeline and no `astype` on the containers; there used to be
 generics (`Events[T]`, `Populations[T]`, …) whose only purpose was letting IBU
 carry float32 through a float64 pipeline, and with one dtype they were
 ceremony.
+
+**The wider type is a constant too:** `EXTENDED_PRECISION`, `np.double` as
+shipped, defined next to `STANDARD_PRECISION`. Host arithmetic that needs more
+than the pin names it instead of `np.double`: jet observables, Gaussian
+configs, scores and the variance decomposition. Setting it to `np.single` runs,
+but gives up the accuracy the sections below explain. Pass it explicitly to
+`np.empty`, `np.full` and `np.linspace`, whose default is float64 whatever the
+constant says. A few files keep a literal `np.double` on purpose: the OmniFold
+worker, which cannot import `deconvolve`; and `benchmarks/precision.py` and
+`benchmarks/sliced.py`, whose job is to be a fixed float64 reference. So does
+`benchmarks/compare_precision.py`, which never imports the package. The jet
+caches keep the precision they were downloaded at.
 
 The evidence, because this is the kind of decision that gets re-litigated:
 
@@ -35,32 +46,32 @@ The evidence, because this is the kind of decision that gets re-litigated:
     different random numbers at each dtype. The comparison is unbiased, but
     pairing cancels less seed-to-seed variation than it could.
   - Between 2026-08-23 and 2026-12-22, `data/device.py` cast events to
-    `EVENT_DTYPE` even in the float64 arm. A float64 run from that window that
+    `STANDARD_PRECISION` even in the float64 arm. A float64 run from that window that
     completed had float64 weights but float32 events. When the 320 seeds ran
     is not recorded here, so check before citing them as float64 end to end.
 
 The pin is enforced twice. The type checkers enforce `EventArray` at author
 time, and `Populations.__post_init__` checks at run time that all four arrays
-are `EVENT_DTYPE` and 2-D, with `truth` matching `mc.z` and `data` matching
+are `STANDARD_PRECISION` and 2-D, with `truth` matching `mc.z` and `data` matching
 `mc.x` in feature count. That check is the one runtime boundary: every source
 builds a `Populations`, and each of the three (`_draw_gaussian`,
 `load_jet_dataset`, and the sample construction in `workflows/leakage.py`)
 narrows explicitly before doing so. It validates rather than coerces, so a
 source that forgot to narrow fails where it built its events instead of deep
 inside a jitted function. Test doubles are held to the same contract: a
-float64 fixture fails there too. `EventArray` stays `NDArray[EVENT_DTYPE]`
+float64 fixture fails there too. `EventArray` stays `NDArray[STANDARD_PRECISION]`
 rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.
 
 Two things the pin does **not** cover:
 
-- **`deconvolve.data.download` stays float64 on purpose.** `_get_var` upcasts before
+- **`deconvolve.data.download` is `EXTENDED_PRECISION` on purpose.** `_get_var` upcasts before
   computing observables, because the ε it uses to protect degenerate jets is
   below the smallest float32 denormal — narrowing there would hand back `NaN`
   for exactly the jets the ε exists to protect. The narrowing happens after, in
   `load_jet_dataset`.
-- **`deconvolve.uncertainty.variance` is float64 on purpose.** It measures small
+- **`deconvolve.uncertainty.variance` is `EXTENDED_PRECISION` on purpose.** It measures small
   run-to-run differences between large sums, and `np.histogram` accumulates
   weights at their own precision: in float32 that error is as large as the
   spread being measured. The module docstring has the numbers.
@@ -68,7 +79,7 @@ Two things the pin does **not** cover:
 Five gotchas worth knowing:
 
 - **Scores are not pinned.** Wasserstein, JS and the triangular discriminator
-  are float64 and stay there. What is pinned is the data, not the measurement
+  are `EXTENDED_PRECISION` and stay there. What is pinned is the data, not the measurement
   taken of it. The reductions over the full sample in `deconvolve.evaluation.evaluate` — the
   sort-and-scan behind Wasserstein, the histogram scatter behind the other
   two — are necessarily float32, so each is arranged so its error is relative

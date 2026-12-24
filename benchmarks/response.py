@@ -56,7 +56,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
+from deconvolve.coretypes import EXTENDED_PRECISION, SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.models import set_random_seed
@@ -140,7 +140,9 @@ class PseudoDomainRule:
         pivot = int(np.argmax(np.abs(projection)))
         if projection[pivot] < 0:
             projection = -projection
-        score: NDArray[np.double] = np.asarray(a=z @ projection, dtype=np.double)
+        score: NDArray[EXTENDED_PRECISION] = np.asarray(
+            a=z @ projection, dtype=EXTENDED_PRECISION
+        )
         scale = float(score.std())
         if not np.isfinite(scale) or scale == 0:
             raise ValueError("pseudo-domain projection has zero variance")
@@ -153,10 +155,10 @@ class PseudoDomainRule:
 
     def partition(self, pairs: Pairs, /, *, seed: int) -> Domains:
         """Sample pseudo-labels from P(S=1|z) without looking at x."""
-        score: NDArray[np.double] = (
+        score: NDArray[EXTENDED_PRECISION] = (
             pairs.z @ self.projection - self.center
         ) / self.scale
-        probability: NDArray[np.double] = expit(self.strength * score)
+        probability: NDArray[EXTENDED_PRECISION] = expit(self.strength * score)
         positive: NDArray[np.bool_] = (
             np.random.default_rng(seed).random(len(pairs.z)) < probability
         )
@@ -174,9 +176,9 @@ def response_statistic(
     p_zx: NDArray[np.floating],
 ) -> ResponseStatistic:
     """Calculate the paired held-out BCE gain from adding detector information."""
-    labels = np.asarray(labels, dtype=np.double).ravel()
-    p_z = np.asarray(p_z, dtype=np.double).ravel()
-    p_zx = np.asarray(p_zx, dtype=np.double).ravel()
+    labels = np.asarray(labels, dtype=EXTENDED_PRECISION).ravel()
+    p_z = np.asarray(p_z, dtype=EXTENDED_PRECISION).ravel()
+    p_zx = np.asarray(p_zx, dtype=EXTENDED_PRECISION).ravel()
     if not (len(labels) == len(p_z) == len(p_zx)) or len(labels) < 2:
         raise ValueError("labels and predictions must have the same length >= 2")
     if not np.isin(labels, (0.0, 1.0)).all():
@@ -274,9 +276,9 @@ def _fit(
     ).model
 
 
-def _probability(model: KerasModel, inputs: EventArray) -> NDArray[np.double]:
+def _probability(model: KerasModel, inputs: EventArray) -> NDArray[EXTENDED_PRECISION]:
     predicted = model.predict(inputs, batch_size=8192, verbose=0)
-    return np.asarray(predicted).ravel().astype(np.double)
+    return np.asarray(predicted).ravel().astype(EXTENDED_PRECISION)
 
 
 def _measure(
@@ -551,7 +553,7 @@ def main() -> None:
             " classifier-bias diagnostic, not as a significance calibration."
         )
         for name, values in null_by_source.items():
-            null = np.asarray(values, dtype=np.double)
+            null = np.asarray(values, dtype=EXTENDED_PRECISION)
             null_sd = float(null.std(ddof=1)) if len(null) > 1 else float("nan")
             logger.info(
                 "  %-7s mean %+.6f  SD %.6f nats/event  (%d statistics, %d fits)",

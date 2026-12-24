@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE, ZXY, DatasetSplits, Events
+from deconvolve.coretypes import STANDARD_PRECISION, ZXY, DatasetSplits, Events
 from deconvolve.data import DeconvolveDataset
 from deconvolve.data.device import (
     DEFAULT_EVAL_BATCH_SIZE,
@@ -26,7 +26,7 @@ from deconvolve.data.device import (
 
 def _toy(n: int = 200, batch_size: int = 32, seed: int = 4) -> DatasetSplits:
     """z counts up, x is its negation, so pairing is checkable by eye."""
-    z = np.arange(2 * n, dtype=EVENT_DTYPE).reshape(-1, 1)
+    z = np.arange(2 * n, dtype=STANDARD_PRECISION).reshape(-1, 1)
     y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
     return DeconvolveDataset(batch_size=batch_size, seed=seed).splits_from_data(
         ZXY(Events(z, -z), y)
@@ -39,8 +39,10 @@ class TestTrainSplit:
         host = _toy().train.as_arrays()
         assert host.y.dtype == np.ubyte
         split = TrainSplit.from_zxy(host)
-        assert split.z.dtype == split.y.dtype == EVENT_DTYPE
-        np.testing.assert_array_equal(np.asarray(split.y), host.y.astype(EVENT_DTYPE))
+        assert split.z.dtype == split.y.dtype == STANDARD_PRECISION
+        np.testing.assert_array_equal(
+            np.asarray(split.y), host.y.astype(STANDARD_PRECISION)
+        )
 
     def test_is_a_pytree(self) -> None:
         """The splits have to survive `tree_map` to cross a jit boundary."""
@@ -163,7 +165,7 @@ class TestDeviceSplits:
 
 
 class TestDtypeIsPinnedAtTheBoundary:
-    """The host->device seam is where `EVENT_DTYPE` stops being an annotation.
+    """The host->device seam is where `STANDARD_PRECISION` stops being an annotation.
 
     Nothing coerces at the `Populations` boundary, so a caller that builds one
     out of raw float64 -- `benchmarks/boundary.py` did exactly this -- hands
@@ -194,20 +196,20 @@ class TestDtypeIsPinnedAtTheBoundary:
 
         with warnings.catch_warnings():
             # A dtype JAX cannot honour is a UserWarning, not an error; the
-            # point of asking for EVENT_DTYPE is that it never has to refuse.
+            # point of asking for STANDARD_PRECISION is that it never has to refuse.
             warnings.simplefilter("error", UserWarning)
             device = DeviceSplits.from_splits(splits)
 
-        assert device.train.z.dtype == EVENT_DTYPE
-        assert device.train.x.dtype == EVENT_DTYPE
-        assert device.train.y.dtype == EVENT_DTYPE
+        assert device.train.z.dtype == STANDARD_PRECISION
+        assert device.train.x.dtype == STANDARD_PRECISION
+        assert device.train.y.dtype == STANDARD_PRECISION
 
     def test_every_eval_field_including_the_mask_is_pinned(self) -> None:
         """`mask` multiplies into every sum, so a wider mask would silently
         promote the reductions it guards."""
         device = DeviceSplits.from_splits(self._wide(n=100), eval_batch_size=7)
         for split in (device.val, device.test):
-            assert split.z.dtype == EVENT_DTYPE
-            assert split.x.dtype == EVENT_DTYPE
-            assert split.y.dtype == EVENT_DTYPE
-            assert split.mask.dtype == EVENT_DTYPE
+            assert split.z.dtype == STANDARD_PRECISION
+            assert split.x.dtype == STANDARD_PRECISION
+            assert split.y.dtype == STANDARD_PRECISION
+            assert split.mask.dtype == STANDARD_PRECISION
