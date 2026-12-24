@@ -17,7 +17,6 @@ from deconvolve.coretypes import EVENT_DTYPE, Events, Populations, Resample, Spl
 from deconvolve.uncertainty import (
     DesignSpec,
     binned_spectra,
-    bootstrap,
     bootstrap_multiplicities,
     cell_path,
     component_covariances,
@@ -363,51 +362,6 @@ def _populations(n: int = 400, seed: int = 0) -> Populations:
     )
 
 
-class TestBootstrap:
-    def test_a_replicate_is_the_same_size_as_the_original(self) -> None:
-        """`n` of `n`: the variance estimated is the one at the size collected."""
-        pops: Populations = _populations()
-
-        replicate: Populations = bootstrap(pops, seed=0)
-
-        assert len(replicate.mc) == len(pops.mc)
-        assert replicate.data.shape == pops.data.shape
-
-    def test_it_draws_with_replacement(self) -> None:
-        replicate: Populations = bootstrap(_populations(), seed=0)
-
-        assert len(np.unique(ar=replicate.mc.z, axis=0)) < len(replicate.mc)
-
-    def test_it_keeps_the_pairing_inside_each_sample(self) -> None:
-        """`(z_gen, x_sim)` is one event seen twice, not two draws."""
-        pops: Populations = _populations()
-
-        replicate: Populations = bootstrap(pops, seed=1)
-
-        assert replicate.mc.x == pytest.approx(expected=replicate.mc.z + 0.1)
-        assert replicate.data == pytest.approx(expected=replicate.truth + 0.1)
-
-    def test_mc_and_nature_resample_independently(self) -> None:
-        """They are two separate samples; coupling them invents a correlation."""
-        pops: Populations = _populations()
-
-        replicate: Populations = bootstrap(pops, seed=2)
-
-        # If the two shared one index draw, row i of each would come from the
-        # same original row and the two columns would agree everywhere.
-        assert not np.allclose(a=replicate.mc.z, b=replicate.truth)
-
-    def test_it_is_reproducible_from_its_seed(self) -> None:
-        pops: Populations = _populations()
-
-        assert bootstrap(pops, seed=(42, 3)).mc.z == pytest.approx(
-            expected=bootstrap(pops, seed=(42, 3)).mc.z
-        )
-        assert not np.allclose(
-            a=bootstrap(pops, seed=(42, 3)).mc.z, b=bootstrap(pops, seed=(42, 4)).mc.z
-        )
-
-
 def _sorted_rows(a: EventArray) -> EventArray:
     """Rows in a canonical order, so two samples compare as multisets."""
     return a[np.lexsort(keys=a.T[::-1])]
@@ -438,6 +392,26 @@ class TestBootstrapMultiplicities:
         fixed, varied = (mc, nature) if untouched == "mc" else (nature, mc)
         assert np.all(fixed == 1)
         assert not np.all(varied == 1)
+
+    def test_mc_and_nature_resample_independently(self) -> None:
+        """They are two separate samples; coupling them invents a correlation."""
+        mc, nature = bootstrap_multiplicities(_populations(), seed=2)
+
+        # Equally sized samples sharing one index draw would have equal counts.
+        assert mc.shape == nature.shape
+        assert not np.array_equal(mc, nature)
+
+    def test_it_is_reproducible_from_its_seed(self) -> None:
+        pops: Populations = _populations()
+
+        mc, nature = bootstrap_multiplicities(pops, seed=(42, 3))
+        same_mc, same_nature = bootstrap_multiplicities(pops, seed=(42, 3))
+        other_mc, other_nature = bootstrap_multiplicities(pops, seed=(42, 4))
+
+        np.testing.assert_array_equal(mc, same_mc)
+        np.testing.assert_array_equal(nature, same_nature)
+        assert not np.array_equal(mc, other_mc)
+        assert not np.array_equal(nature, other_nature)
 
 
 class TestReplicateSplits:
@@ -471,6 +445,14 @@ class TestReplicateSplits:
             assert not keys[0] & keys[1]
             assert not keys[0] & keys[2]
             assert not keys[1] & keys[2]
+
+    def test_it_keeps_the_pairing_inside_each_sample(self) -> None:
+        """`(z_gen, x_sim)` is one event seen twice, not two draws."""
+        for split in self._splits(split_seed=5):
+            part: Populations = split.as_arrays().partition()
+
+            assert part.mc.x == pytest.approx(expected=part.mc.z + 0.1)
+            assert part.data == pytest.approx(expected=part.truth + 0.1)
 
     def test_the_split_does_not_change_the_replicate(self) -> None:
         """So the dataset axis means the same sample in every cell of a row."""

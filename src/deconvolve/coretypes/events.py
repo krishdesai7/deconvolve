@@ -98,9 +98,10 @@ def _check_event_array(name: str, array: EventArray, /) -> None:
 class Populations:
     """The physics view of a labelled sample.
 
-    Construct through `create`, which sets `truth` to
-    `deconvolve.coretypes.constants.TRUTH_SENTINEL` when there is none; the
-    field itself is always present.
+    Use the constructor when there is a `truth`, and `create` when there is
+    none, as with a real measurement: it fills `truth` with
+    `deconvolve.coretypes.constants.TRUTH_SENTINEL`, so the field itself is
+    always present.
 
     Attributes:
         mc: The simulation, its particle level generation (`mc.z`) paired per
