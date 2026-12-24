@@ -432,19 +432,16 @@ def unfold_variable(
 def joint_weights(weights: EventArray) -> EventArray:
     """One weight per event from IBU's `(dim, n)` per-variable weights.
 
-    IBU unfolds each variable on its own, so it never produces a joint
-    reweighting; the product of its 1D weights, renormalized, is the joint it
-    implicitly assumes -- the observables reweighted as if independent. That is
-    exactly the assumption the sliced Wasserstein distance exists to test, so
-    it is what IBU's joint score is computed on.
+    IBU unfolds each variable on its own, so it never produces a joint reweighting; the
+    product of its 1D weights, renormalized, is the joint it implicitly assumes. The
+    observables are reweighted as if independent.
 
-    A variable IBU refused to unfold carries weight one everywhere and drops
-    out of the product. The product is taken in float64: twelve factors can
-    leave float32's comfortable range before the normalization brings them
-    back.
+    A variable IBU refused to unfold carries weight one everywhere and drops out of the
+    product. The product is computed in extended precision: a large number of variables
+    can leave standard precision's range before the normalization brings them back.
     """
     product: NDArray[np.double] = np.prod(a=weights, axis=0, dtype=np.double)
-    return _normalize_weights((product / product.mean()).astype(EVENT_DTYPE))
+    return _normalize_weights(weights=(product / product.mean()).astype(EVENT_DTYPE))
 
 
 def evaluate_dimension(
