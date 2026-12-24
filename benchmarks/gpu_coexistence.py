@@ -247,7 +247,7 @@ def as_parent(arm: Arm) -> dict[str, object]:
         held = jnp.ones((n,), dtype=jnp.float32)
         jax.block_until_ready(held)
         report["parent_platform"] = jax.default_backend()
-        report["parent_device"] = str(held.device)
+        report["parent_device"] = str(held.device)  # pyrefly: ignore[unknown-from-error]
     else:
         report["parent_platform"] = "none"
         report["parent_device"] = "none"

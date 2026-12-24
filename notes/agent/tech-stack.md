@@ -19,7 +19,13 @@
 - scipy for evaluation metrics (Wasserstein distance, Jensen-Shannon divergence)
 - msgspec for `config.json`: `RunConfig` is a `msgspec.Struct`, validated on load
 - jaxtyping + beartype for shape/dtype checking on the training loop's array seams
-- ruff (lint + format), pyrefly (types, `--min-severity info`) + `ty check`, complexipy (max 10)
+- ruff (lint + format), pyrefly (types, `--min-severity info`), complexipy (max 10)
+- `jax-pyrefly-stubs` for static array shapes, a dev dependency. Where beartype
+  checks a function at run time (`training/engine.py`), keep jaxtyping's syntax
+  and declare its dimensions with `coretypes.shapes.static_jaxtyping`; use `""`
+  if it has none, since an undeclared function is not shape-checked. Elsewhere
+  (`training/mmd.py`) use Pyrefly's own `Array[[N, D]]` with `IntVar` type
+  parameters. Calls into a `@jax.jit` function are checked for rank only.
 - TensorFlow is not a dependency, direct or transitive. JAX is the only array
   backend in the build, so nothing here has to negotiate for the GPU.
 

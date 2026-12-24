@@ -776,8 +776,8 @@ class TestRunCell:
                 }
             )
             return TrainResult(
-                g=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
-                d=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+                g=None,  # pyrefly: ignore[bad-argument-type]
+                d=None,  # pyrefly: ignore[bad-argument-type]
                 history={},
                 seed=seed,
                 mmd_test=1.5e-4,

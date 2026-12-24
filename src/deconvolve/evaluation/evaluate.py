@@ -270,7 +270,8 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
         return count * mean_weight + residual
 
     # arguments must be positional, not keyword, for vmap
-    return jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    return counts
 
 
 def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxArray:

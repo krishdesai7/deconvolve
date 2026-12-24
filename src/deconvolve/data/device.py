@@ -102,19 +102,19 @@ class EvalSplit:
         def _pad2d(arr: EventArray) -> Float[Array, "nb bs d"]:
             # Edge padding repeats a real row; `mask` keeps it out of every
             # sum, so the value only has to be finite.
-            wide: Float[Array, "nb bs d"] = jnp.pad(
+            flat: Float[Array, "padded d"] = jnp.pad(
                 array=jnp.asarray(a=arr, dtype=EVENT_DTYPE),
                 pad_width=((0, pad), (0, 0)),
                 mode="edge",
             )
-            return wide.reshape(n_batches, size, dim)
+            return flat.reshape(n_batches, size, dim)
 
-        y: Float[Array, "nb bs"] = jnp.pad(
+        y: Float[Array, " padded"] = jnp.pad(
             array=jnp.asarray(a=data.y, dtype=EVENT_DTYPE),
             pad_width=(0, pad),
             mode="edge",
         )
-        mask: Float[Array, "nb bs"] = jnp.concatenate(
+        mask: Float[Array, " padded"] = jnp.concatenate(
             arrays=[
                 jnp.ones(shape=n, dtype=EVENT_DTYPE),
                 jnp.zeros(shape=pad, dtype=EVENT_DTYPE),

@@ -18,6 +18,7 @@ src/deconvolve/                      Python package
 │   ├── results.py             UnfoldingPopulations, VariableOutcome, IBUResult
 │   ├── constants.py           Zenodo record, cache layout, JET_OBS
 │   ├── enums.py                LogLevel, DatasetName (CLI choice enums)
+│   ├── shapes.py               `static_jaxtyping`, or a no-op stand-in when it is not installed
 │   └── types.py                TypedDicts and array aliases (annotation-space only)
 ├── data/
 │   ├── config.py               YAML config parsing, sigma promotion, gaussian_config_from_params

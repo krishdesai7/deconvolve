@@ -60,7 +60,6 @@ from deconvolve.evaluation.evaluate import _improvement, _load_splits, _wd_per_d
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
 from deconvolve.training.mmd import (
-    MMDCache,
     bandwidths,
     build_cache,
     subsample_indices,
@@ -170,7 +169,7 @@ def _mmd_scorer(test_pop: Populations, seed: int, /) -> Callable[[EventArray], f
     i_nat: NDArray[np.intp] = subsample_indices(seed, n_nat, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
     ref, comp = test_pop.data[i_nat], test_pop.mc.x[i_mc]
-    cache: MMDCache = build_cache(ref, comp, sigmas=bandwidths(jnp.asarray(a=ref)))
+    cache = build_cache(ref, comp, sigmas=bandwidths(jnp.asarray(a=ref)))
 
     def score(w: EventArray, /) -> float:
         return float(weighted_mmd(cache, jnp.asarray(a=w[i_mc]))[0])

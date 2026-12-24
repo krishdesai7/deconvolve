@@ -350,8 +350,8 @@ class TestParticleCurve:
         """
         splits: DatasetSplits = self.truthless_splits()
         stub = TrainResult(
-            g=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
-            d=None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            g=None,  # pyrefly: ignore[bad-argument-type]
+            d=None,  # pyrefly: ignore[bad-argument-type]
             history={},
             seed=0,
         )
@@ -498,8 +498,8 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
-            None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _StubSplits(),  # pyrefly: ignore[bad-argument-type]
+            None,  # pyrefly: ignore[bad-argument-type]
             history,
             1,
             None,
@@ -536,8 +536,8 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
-            None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _StubSplits(),  # pyrefly: ignore[bad-argument-type]
+            None,  # pyrefly: ignore[bad-argument-type]
             history,
             1,
             None,

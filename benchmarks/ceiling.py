@@ -54,7 +54,6 @@ if TYPE_CHECKING:
         Populations,
         RunConfig,
     )
-    from deconvolve.training.mmd import MMDCache
     from numpy.typing import NDArray
     from typing_extensions import TypedDict
 
@@ -512,7 +511,7 @@ def _mmd2(
     """
     ref, comp = reference[i_nature], comparison[i_mc]
     sigmas: tuple[float, ...] = bandwidths(jnp.asarray(ref))
-    cache: MMDCache = build_cache(ref, comp, sigmas=sigmas)
+    cache = build_cache(ref, comp, sigmas=sigmas)
     mmd2, ess = weighted_mmd(cache, jnp.asarray(a=w[i_mc]))
     return float(mmd2), float(ess)
 

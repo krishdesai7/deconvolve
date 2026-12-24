@@ -184,7 +184,6 @@ class TestDtypeIsPinnedAtTheBoundary:
         y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
         return DeconvolveDataset(batch_size=batch_size, seed=4).splits_from_data(
             # pyrefly: ignore[bad-argument-type]
-            # ty: ignore[invalid-argument-type]
             ZXY(Events(z, -z), y)
         )
 
