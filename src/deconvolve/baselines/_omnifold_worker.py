@@ -108,7 +108,7 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
     out_dir = Path(str(object=payload["out_dir"]))
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    unfold = MultiFold(
+    unfold: MultiFold = MultiFold(
         "omnifold_baseline",
         MLP(x_data.shape[1]),
         MLP(x_data.shape[1]),

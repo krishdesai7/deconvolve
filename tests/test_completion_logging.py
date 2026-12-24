@@ -85,14 +85,14 @@ def test_evaluation_records_metrics_artifact_completion(
         del test_ds
         return test_data
 
-    def fake_generator_weights(
+    def fake_get_weights(
         model: object, z_gen: object
     ) -> ndarray[tuple[int], dtype[float64]]:
         del model, z_gen
         return np.ones(2)
 
     monkeypatch.setattr(evaluate, "_collect_test_data", fake_collect_test_data)
-    monkeypatch.setattr(evaluate, "_generator_weights", fake_generator_weights)
+    monkeypatch.setattr(evaluate, "_get_weights", fake_get_weights)
     monkeypatch.setattr(
         evaluate,
         "_metrics_per_dim",

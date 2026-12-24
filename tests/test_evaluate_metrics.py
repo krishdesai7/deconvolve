@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from deconvolve.coretypes import EVENT_DTYPE
@@ -103,7 +104,7 @@ class TestNormalizedHistograms:
         weights = rng.gamma(2.0, size=4000).astype(EVENT_DTYPE)
 
         p, q = _normalized_histograms(ref, comp, weights=weights, n_bins=64)
-        edges = _bin_edges(ref, comp, 64)
+        edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 64)
 
         for i in range(3):
             h_ref = np.histogram(ref[:, i], bins=edges[i])[0].astype(np.float64)
@@ -130,7 +131,7 @@ class TestBinEdges:
         ref = rng.normal(size=(500, 3)).astype(EVENT_DTYPE)
         comp = (rng.normal(size=(500, 3)) * 2.0).astype(EVENT_DTYPE)
 
-        edges = _bin_edges(ref, comp, 32)
+        edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 32)
 
         assert edges.shape == (3, 33)
         for i in range(3):
@@ -149,7 +150,7 @@ class TestBinEdges:
         ref = rng.normal(size=(100, 2)).astype(EVENT_DTYPE)
         comp = rng.normal(size=(100, 2)).astype(EVENT_DTYPE)
 
-        assert _bin_edges(ref, comp, 8).dtype == EVENT_DTYPE
+        assert _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 8).dtype == EVENT_DTYPE
 
 
 class TestWassersteinPerDim:
@@ -290,7 +291,7 @@ class TestFloat32Histograms:
     ) -> tuple[np.ndarray, np.ndarray]:
         p = np.empty((ref.shape[1], n_bins))
         q = np.empty((ref.shape[1], n_bins))
-        edges = _bin_edges(ref, comp, n_bins)
+        edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), n_bins)
         for i in range(ref.shape[1]):
             h_ref: NDArray[np.float64] = np.histogram(ref[:, i], bins=edges[i])[
                 0
@@ -366,7 +367,7 @@ class TestFloat32Histograms:
         _, exact_q = self._float64_histograms(ref, comp, weights, 100)
 
         legacy_q = np.empty_like(exact_q)
-        edges = _bin_edges(ref, comp, 100)
+        edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 100)
         for i in range(3):
             h = np.histogram(comp[:, i], bins=edges[i], weights=weights)[0].astype(
                 np.float64
@@ -430,20 +431,6 @@ class TestFusedMetrics:
         )
         np.testing.assert_allclose(
             fused.triangular, _triangular_per_dim(ref, comp, weights=w), rtol=1e-6
-        )
-
-    def test_accepts_weights_already_on_device(self) -> None:
-        """`evaluate_run` hands over the generator's output without a host copy."""
-        import jax.numpy as jnp
-
-        rng = np.random.default_rng(9)
-        ref = rng.normal(size=(2000, 2)).astype(EVENT_DTYPE)
-        comp = rng.normal(size=(2000, 2)).astype(EVENT_DTYPE)
-        w = rng.gamma(2.0, size=2000).astype(EVENT_DTYPE)
-
-        np.testing.assert_allclose(
-            _metrics_per_dim(ref, comp, weights=jnp.asarray(w)).wasserstein,
-            _metrics_per_dim(ref, comp, weights=w).wasserstein,
         )
 
 
