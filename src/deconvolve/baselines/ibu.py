@@ -97,10 +97,17 @@ def _assign_bins(values: EventArray, edges: EventArray, /) -> NDArray[np.intp]:
         raise ValueError("bin values must be a finite one-dimensional array")
     if edges.ndim != 1 or edges.size < 2 or not np.all(a=np.diff(a=edges) > 0):
         raise ValueError("bin edges must be a strictly increasing 1D array")
-    n_bins: int = edges.size - 1
-    return (
-        np.clip(a=np.digitize(x=values, bins=edges), a_min=1, a_max=n_bins) - 1
-    ).astype(dtype=np.intp, copy=False)
+    # Only interior edges separate bins. The outer bins absorb both tails.
+    interior = edges[1:-1]
+    # A few contiguous comparison passes beat a binary search per event for
+    # small bin counts. Bound the number of passes for finer partitions.
+    if interior.size <= 16:
+        values = np.ascontiguousarray(values)
+        indices = np.zeros(shape=values.size, dtype=np.ubyte)
+        for edge in interior:
+            indices += values >= edge
+        return indices.astype(dtype=np.intp)
+    return np.searchsorted(a=interior, v=values, side="right")
 
 
 def _bin_counts(indices: NDArray[np.intp], n_bins: int, /) -> NDArray[np.intp]:
@@ -156,15 +163,18 @@ def _normalize_weights(weights: EventArray) -> EventArray:
 
 
 def _next_pure_edge(
-    gen_sorted: EventArray,
-    upper_sorted: EventArray,
-    lower_by_upper: EventArray,
+    gen: EventArray,
+    upper: EventArray,
     lo: STANDARD_PRECISION,
     gen_max: STANDARD_PRECISION,
     purity_threshold: STANDARD_PRECISION,
     n_candidates: int = 100,
 ) -> STANDARD_PRECISION | None:
     """Find the first candidate edge whose bin exceeds the purity threshold.
+
+    `gen` contains the remaining truth values >= lo. Independently, `upper`
+    contains max(truth, reco) for pairs with both values >= lo. Counting each
+    below the candidate gives the denominator and numerator for [lo, candidate).
 
     Returns:
         The edge, or `None` if no candidate between `lo` and `gen_max` gives
@@ -180,43 +190,15 @@ def _next_pure_edge(
         dtype=STANDARD_PRECISION,
     )
 
-    # Denominator = count(lo <= gen < candidate) for every candidate.
-    truth_start: np.intp = np.searchsorted(a=gen_sorted, v=lo, side="left")
-    truth_stop: NDArray[np.intp] = np.searchsorted(
-        a=gen_sorted, v=candidates, side="left"
-    )
-    n_truth: NDArray[np.intp] = truth_stop - truth_start
-
-    # Because upper_sorted is ordered, the first k elements are precisely
-    # those for which max(gen, reco) < candidates[j].
-    upper_stop: NDArray[np.intp] = np.searchsorted(
-        a=upper_sorted, v=candidates, side="left"
-    )
-
-    # Among those elements, count the ones satisfying min(gen, reco) >= lo.
-    prefix: NDArray[np.ulong] = np.empty(shape=lower_by_upper.size + 1, dtype=np.ulong)
-    prefix[0] = 0
-    _ = np.cumsum(
-        a=lower_by_upper >= lo,
-        dtype=np.ulong,
-        out=prefix[1:],
-    )
-    n_both: NDArray[np.ulong] = prefix[upper_stop]
-
-    purity: EventArray = np.zeros(shape=n_candidates, dtype=STANDARD_PRECISION)
-    _ = np.divide(
-        n_both,
-        n_truth,
-        out=purity,
-        where=n_truth != 0,
-    )
-
-    resolved: NDArray[np.bool] = (n_truth != 0) & (purity > purity_threshold)
-    qualifying: NDArray[np.intp] = np.flatnonzero(a=resolved)
-    if qualifying.size == 0:
-        return None
-
-    return STANDARD_PRECISION(candidates[qualifying[0]])
+    for candidate in candidates:
+        total = np.count_nonzero(gen < candidate)
+        if total == 0:
+            continue
+        # Round before comparing, as in the vectorized purity calculation.
+        purity = STANDARD_PRECISION(np.count_nonzero(upper < candidate) / total)
+        if purity > purity_threshold:
+            return STANDARD_PRECISION(candidate)
+    return None
 
 
 def _purity_bins(
@@ -235,14 +217,9 @@ def _purity_bins(
     if max_bins <= 0:
         raise ValueError("max_bins must be positive")
 
-    gen_sorted: EventArray = np.sort(a=gen)
-
+    remaining = np.ascontiguousarray(gen)
     lower: EventArray = np.minimum(gen, sim)
     upper: EventArray = np.maximum(gen, sim)
-
-    upper_order: NDArray[np.intp] = np.argsort(a=upper)
-    upper_sorted: EventArray = upper[upper_order]
-    lower_by_upper: EventArray = lower[upper_order]
 
     # max_bins bins require at most max_bins + 1 edges.
     edges: EventArray = np.empty(shape=max_bins + 1, dtype=STANDARD_PRECISION)
@@ -251,17 +228,18 @@ def _purity_bins(
 
     gen_max: Final = gen.max()
     while n_edges <= max_bins and edges[n_edges - 1] < gen_max:
+        lo = edges[n_edges - 1]
         edge: STANDARD_PRECISION | None = _next_pure_edge(
-            gen_sorted,
-            upper_sorted,
-            lower_by_upper,
-            lo=edges[n_edges - 1],
+            remaining,
+            upper[lower >= lo],
+            lo=lo,
             gen_max=gen_max,
             purity_threshold=purity_threshold,
         )
         if edge is None:
             break
 
+        remaining = remaining[remaining >= edge]
         edges[n_edges] = edge
         n_edges += 1
 
@@ -275,8 +253,11 @@ def _build_response(
     /,
 ) -> EventArray:
     """Build row-normalized response matrix R[t,r] = P(reco=r | truth=t)."""
-    response: EventArray = np.zeros(shape=(n_bins, n_bins), dtype=STANDARD_PRECISION)
-    np.add.at(response, (gen_bins, sim_bins), 1)
+    # Flatten (truth, reco) in row-major order and count before converting to floats.
+    counts = np.bincount(gen_bins * n_bins + sim_bins, minlength=n_bins**2)
+    response: EventArray = counts.reshape(n_bins, n_bins).astype(
+        dtype=STANDARD_PRECISION
+    )
     row_sums: EventArray = response.sum(axis=1, keepdims=True)
     row_sums[row_sums == 0] = 1
     response /= row_sums
