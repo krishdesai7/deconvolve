@@ -1,14 +1,11 @@
 """The OmniFold baseline, run in a quarantined subprocess.
 
-OmniFold needs TensorFlow, which this project cannot depend on directly.
-`_omnifold_worker.py` carries a PEP 723 header;
-`uv run --no-project` provisions TensorFlow for it in an
-interpreter that cannot import `deconvolve`; the two halves exchange one `.npz` file.
+OmniFold needs TensorFlow, which this project cannot depend on. `_omnifold_worker.py`
+carries a PEP 723 header; `uv run` provisions TensorFlow in an interpreter that cannot
+import `deconvolve`; the two halves exchange one `.npz` file.
 
-This half does what every other baseline does: read a run's `config.json`,
-rebuild its populations, score a weight vector against the same metrics
-`deconvolve evaluate` uses, so the comparison is scored by shared code rather than a
-vendored copy that could drift.
+This half reads a run's `config.json`, rebuilds its populations, scores a weight vector
+against the same metrics `deconvolve evaluate` uses.
 """
 
 from __future__ import annotations
@@ -37,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from contextlib import AbstractContextManager
     from logging import Logger
-    from typing import Any
+    from typing import Any, Final
 
     from numpy.typing import NDArray
 
@@ -49,38 +46,36 @@ if TYPE_CHECKING:
 
 logger: Logger = logging.getLogger(name=__name__)
 
-DEFAULT_N_ITERATIONS: int = 3
-DEFAULT_N_EPOCHS: int = 50
-DEFAULT_BATCH_SIZE: int = 512
+DEFAULT_N_ITERATIONS: Final = 3
+DEFAULT_N_EPOCHS: Final = 50
+DEFAULT_BATCH_SIZE: Final = 512
 
-# Generous because it bounds a full training run on a possibly-cold environment,
-# not a single call: uv may be resolving and downloading ~3.5GB of CUDA wheels on
-# the first invocation. A bound still exists so a hung worker fails the job
-# rather than holding the allocation to its wall clock.
-WORKER_TIMEOUT_SECONDS: float = 10_800.0
+# Generous because it bounds a full training run on a possibly-cold environment. uv may
+# resolve and download ~3.5GB of CUDA wheels on first invocation. A hung worker still
+# fails the job rather than holding the allocation to its wall clock.
+WORKER_TIMEOUT_SECONDS: Final = 10_800.0
 
 
 def worker_script() -> AbstractContextManager[Path]:
-    """A real filesystem path to the worker, for the lifetime of the context.
+    """A filesystem path to the worker, for the lifetime of the context.
 
-    `uv run` needs a path on disk, which a `Traversable` is not obliged to be;
-    `as_file` extracts one when needed (e.g. from a zipimport), which is why
-    the caller must treat this as a context manager rather than stash the path.
+    `uv run` needs a path on disk, which `Traversable` may not be; `as_file` extracts
+    one when needed (e.g. from a zipimport). The caller must treat this as a context
+    manager rather than stash the path.
     """
-    # Positional: `as_file` is a `functools.singledispatch` function that
-    # dispatches on the type of `args[0]` and rejects `path=`.
+    # Positional: `as_file` is a `functools.singledispatch` function that dispatches on
+    # the type of `args[0]` and rejects `path=`.
     return resources.as_file(
         resources.files(anchor="deconvolve") / "baselines" / "_omnifold_worker.py"
     )
 
 
 def _worker_env() -> dict[str, str]:
-    """This process's environment without `LD_LIBRARY_PATH`.
+    """Process's environment without `LD_LIBRARY_PATH`.
 
-    TensorFlow's `[and-cuda]` extra brings its own CUDA 12 libraries, and
-    `LD_LIBRARY_PATH` can put a system CUDA ahead of them. Some sonames, such as
-    `libcusparse.so.12`, are the same in CUDA 12 and 13, so the loader cannot
-    tell that it has the wrong one.
+    TensorFlow's `[and-cuda]` extra brings its own CUDA 12, and `LD_LIBRARY_PATH` can
+    put system CUDA ahead of them. Some sonames, such as `libcusparse.so.12`, are the
+    same in CUDA 12 and 13, so the loader cannot tell that it has the wrong one.
     """
     env: dict[str, str] = dict(os.environ)
     _ = env.pop("LD_LIBRARY_PATH", None)
@@ -89,13 +84,10 @@ def _worker_env() -> dict[str, str]:
 
 def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     """Run the worker, translating the two failures a caller can act on."""
-    # Fixed argv, no shell; the interpolated elements are paths this process
-    # created. The worker's PEP 723 header is what isolates it: uv gives a script
-    # with inline metadata its own environment, never the project's, which must
-    # not contain TensorFlow. `--no-project` states that intent, and keeps uv from
-    # syncing the project for a header-less script such as the tests' stubs.
-    # `--locked` makes a worker whose header and lock disagree an error; without
-    # it uv would re-resolve and rewrite the lock, changing the baseline silently.
+    # Fixed argv, no shell; the interpolated elements are paths this process created.
+    # The worker's PEP723 header isolates it: uv gives a script with inline metadata its
+    # own self-contained environment. `--locked` raises if the header and lock disagree;
+    # Without it uv could re-resolve and rewrite the lock, changing the baseline.
     command: list[str] = [
         "uv",
         "run",
@@ -107,7 +99,7 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
     ]
     try:
         completed: subprocess.CompletedProcess[str] = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
-            command,
+            args=command,
             capture_output=True,
             text=True,
             check=False,
@@ -116,10 +108,8 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
         )
     except FileNotFoundError as error:
         raise RuntimeError(
-            "`uv` was not found on PATH. The OmniFold baseline runs its worker "
-            "through `uv run`, which provisions the TensorFlow "
-            "environment this project cannot contain. Install uv, or run the "
-            "baseline from a checkout that has it."
+            "`uv` not found on PATH. The OmniFold baseline runs its worker through"
+            "`uv run`, which provisions the TensorFlow environment. Please install uv."
         ) from error
 
     if completed.returncode != 0:
@@ -132,18 +122,16 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
 def _warn_if_on_cpu(device: str) -> None:
     """Warn, rather than error, when the worker did not get a GPU.
 
-    The weights are still correct; a CPU run of a small configuration is
-    legitimate. TensorFlow logs its CUDA troubles and carries on by default,
-    so this is the only signal a caller gets that it happened.
+    The weights are still correct; a CPU run is legitimate. TensorFlow logs CUDA issues
+    and continues by default, so records them for the caller to diagnose.
     """
     if "GPU" in device:
         logger.info("OmniFold worker deconvolve on %s", device)
         return
     logger.warning(
         "OmniFold worker deconvolve on %s, not a GPU. TensorFlow does not raise when "
-        "it cannot load its CUDA libraries, it just runs slowly. Run "
-        "benchmarks/_tf_probe_worker.py with `uv run --no-project` on the same "
-        "node to see which library it could not open.",
+        "it cannot load its CUDA libraries. Run benchmarks/_tf_probe_worker.py with "
+        "`uv run --no-project` on the same hardware for further diagnosis.",
         device,
     )
 
@@ -161,7 +149,7 @@ def unfold(
 ) -> EventArray:
     """Per-event weights for `z_target`, mean one, from OmniFold.
 
-    `worker` overrides the packaged script, which is how the tests exercise this
+    `worker` overrides the packaged script, to allow tests to exercise this
     seam without a TensorFlow environment. Nothing in the package passes it.
     """
     with worker_script() as packaged:
@@ -196,7 +184,7 @@ def unfold(
 
 
 # The worker's own phases, in the order it runs them, with what each covers.
-_WORKER_PHASES: tuple[tuple[str, str], ...] = (
+_WORKER_PHASES: Final = (
     ("init_seconds", "DataLoaders and the two MLPs"),
     ("unfold_seconds", "MultiFold.Unfold"),
     ("reweight_seconds", "evaluating weights on z_target"),
@@ -204,11 +192,10 @@ _WORKER_PHASES: tuple[tuple[str, str], ...] = (
 
 
 def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
-    """Fold the worker's breakdown into this run's timing tree.
+    """Fold worker's breakdown into run's timing tree.
 
-    These were measured in another interpreter, so `timing.record` enters
-    them directly rather than wrapping a block. Called from inside
-    `with timing.phase("omnifold")`, so they nest under it.
+    Measured in another interpreter, so `timing.record` enters directly rather than
+    wrapping a block. Called inside `with timing.phase("omnifold")`, nested under it.
     """
     for key, detail in _WORKER_PHASES:
         if key not in result:
@@ -229,10 +216,8 @@ def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> Non
 def _record_iteration_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
     """One row per MultiFold iteration per step, siblings of `unfold`.
 
-    `timing`'s tree is one level deep in practice,
-    so these render beside `unfold` rather than under it. Absent when the
-    worker's wrapping found nothing to wrap -- e.g. after a rename inside
-    OmniFold -- in which case the `unfold` total still arrives.
+    `timing`'s tree is one level deep so these render beside `unfold` rather than under
+    it. Absent when the worker's wrapping found nothing to wrap.
     """
     for key, step, what in (
         ("step1_seconds", 1, "detector-level reweighting"),
@@ -267,7 +252,7 @@ def evaluate_single(
         config: RunConfig = load_run_config(run_dir)
 
     logger.info(
-        "%s: running OmniFold (niter=%d, epochs=%d)...",
+        "\t%s: running OmniFold (niter=%d, epochs=%d).",
         run_dir.name,
         n_iterations,
         n_epochs,
@@ -279,7 +264,7 @@ def evaluate_single(
 
     # The weights are a function of particle-level MC only, and are evaluated on
     # the test split so nothing the unfolding was fit on is scored.
-    with timing.phase("omnifold", detail=f"niter={n_iterations}, epochs={n_epochs}"):
+    with timing.phase("omnifold", detail=f"{n_iterations = }, {n_epochs = }"):
         weights: EventArray = unfold(
             x_data=data.fit.data,
             x_sim=data.fit.mc.x,
@@ -293,13 +278,12 @@ def evaluate_single(
 
     with timing.phase("evaluate", detail=f"{len(config.variable_names)} variables"):
         metrics: dict[str, Any] = score_populations(
-            data.test, weights, config.variable_names
+            data.test, weights, var_names=config.variable_names
         )
 
     json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
-    # Keyword, not positional: np.savez names positional arrays "arr_0", and
-    # workflows.train reads this file back as `["weights"]`.
-    np.savez(weights_path, weights=weights)
+    # Keyword, not positional: np.savez names positional arrays "arr_0, ..."
+    np.savez(file=weights_path, weights=weights)
     logger.info(
         "%s: saved OmniFold metrics to %s and weights to %s",
         run_dir.name,
@@ -307,8 +291,7 @@ def evaluate_single(
         weights_path,
     )
     render_metrics(f"{run_dir.name} [OmniFold]", metrics, list(config.variable_names))
-    # The figures were drawn when training finished, before this baseline
-    # existed; nothing redraws them on its own.
+    # Figures were drawn when training finished, so OmniFold needs to be added to them.
     logger.info(
         "%s: run `deconvolve report %s` to add %s to the figures and the PDF",
         run_dir.name,
@@ -316,9 +299,6 @@ def evaluate_single(
         "OmniFold",
     )
 
-    # Its own file, not `timings.json`: `timing.write` merges by phase name
-    # alone, and this pass's `data`/`evaluate` phases would overwrite the
-    # training pass's rows.
     timing.report()
     timing.write(
         run_dir,
