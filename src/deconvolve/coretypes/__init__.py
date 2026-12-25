@@ -1,8 +1,4 @@
-"""Records, constants and aliases shared across the package.
-
-Types owned by exactly one module stay with that module. E.g., `TrainResult`
-and `TrainState` are in `deconvolve.training.state`.
-"""
+"""Records, constants and aliases shared across the package."""
 
 from __future__ import annotations
 
@@ -71,10 +67,9 @@ from .types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Final
 
-__all__: Final[Sequence[str]] = (
+__all__: Final = (
     "ARTIFACTS_DIR",
     "CACHE_DIR",
     "CACHE_ENV_VAR",
