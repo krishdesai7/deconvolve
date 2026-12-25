@@ -78,7 +78,7 @@ scripts/
 
 tests/                         pytest tests (601 cases; `just test`, or `just test-fast`)
 Justfile                       Dev recipes: just validate / lint-fix / test / type-check / ci
-.github/workflows/ci.yml       Same suite on push
+.github/workflows/ci.yml       Check, test matrix (3.12-3.14), and docs build
 runs/<timestamp>Z/             One run. Two files at the top, the rest below:
 ├── config.json                Every knob that produced the run
 ├── report.pdf                  `deconvolve report` output; the thing a human reads

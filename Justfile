@@ -6,6 +6,7 @@ default:
     @printf '  %-26s %s\n' '      validate'     '# Run all local, read-only validation.'
     @printf '  %-26s %s\n' '        format *args' '# Check formatting without modifying files.'
     @printf '  %-26s %s\n' '        lint'        '# Run Ruff lint checks.'
+    @printf '  %-26s %s\n' '        toml'        '# Check TOML formatting and lint.'
     @printf '  %-26s %s\n' '        typecheck'  '# Run Pyrefly and ty type checks.'
     @printf '  %-26s %s\n' '        complexity'   '# Run complexity checks.'
     @printf '  %-26s %s\n' '        workflows'    '# Check the GitHub Actions workflows for security problems.'
@@ -29,6 +30,11 @@ format *args:
 lint:
     uv run --locked ruff check
 
+# Check TOML formatting and lint. uv.lock is excluded: uv rejects a reformatted lockfile.
+toml:
+    uv run --locked tombi format --check --diff pyproject.toml zensical.toml
+    uv run --locked tombi lint pyproject.toml zensical.toml
+
 # Run Pyrefly and ty type checks.
 typecheck:
     uv run --locked pyrefly check --min-severity info --remove-unused-ignores=all
@@ -43,12 +49,19 @@ workflows:
     uv run --locked zizmor --offline .github/workflows
 
 # Reports go to .cache/pyscn/. Findings are for reference, so this is not part
-# of `validate` or `ci`.
-# One run per format: pyscn's -o takes a single format, and CI needs fixed names.
+# of `validate` or `ci`. pyscn writes timestamped names; copy the newest run to
+# report.{html,json,txt} so CI can publish a stable artifact.
 # Report module structure, coupling and duplicated code.
 structure:
+    #!/usr/bin/env bash
+    set -euo pipefail
     mkdir -p .cache/pyscn
     uv run --locked pyscn analyze --html --json --text --no-open src benchmarks scripts
+    latest=$(ls -1t .cache/pyscn/analyze_*.txt | head -n1)
+    stem=${latest%.txt}
+    cp "$stem.html" .cache/pyscn/report.html
+    cp "$stem.json" .cache/pyscn/report.json
+    cp "$stem.txt" .cache/pyscn/report.txt
 
 # Run tests, optionally forwarding arguments to pytest.
 test *args:
@@ -68,6 +81,7 @@ validate:
     uv lock --check --script src/deconvolve/baselines/_omnifold_worker.py
     just format
     just lint
+    just toml
     just typecheck
     just complexity
     just workflows
