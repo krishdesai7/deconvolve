@@ -840,3 +840,39 @@ This is the tool behind
 `notes/working-notes/2026-10-residual-dispersion.md`. That note tested
 penalising only the residual, and the idea was dropped: it lost to the
 total-variance penalty on jets by 3.5 points, beyond seed noise.
+
+## Paired sliced Wasserstein on a GPU
+
+From the repository root inside a single-GPU Slurm allocation, run either
+workload. The first needs no dataset. The second reconstructs the test split
+and fits IBU with ten iterations and the default purity threshold, independent
+of archived weights. Neither modifies the saved run.
+
+```sh
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --output "paired-synthetic-${SLURM_JOB_ID}.json"
+
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --run-dir runs/2026-12-24T191219Z --output "paired-gaussian-${SLURM_JOB_ID}.json"
+```
+
+The synthetic case uses 100,000 events per population in six dimensions by
+default (`--events`, `--dim`). The script requires a GPU unless `--allow-cpu`
+is set for local smoke tests. It respects the job's JAX cache configuration.
+
+Each timed call computes both sliced W1 scores on device-resident inputs.
+The baseline calls production `joint_entry`. The candidate standardizes once
+and maps over the two weight vectors with common projected coordinates.
+Both use 128 directions, seed 0, blocks of 32, and synchronous host reads.
+Input preparation, compilation probes and numerical checks are outside the
+timings. After two warmups per method, ten paired repetitions alternate the
+first method. Set `--warmups` and `--repeats` to adjust these counts.
+
+In the JSON, `levels.*.speedup` is the existing median divided by the paired
+median. Each timing array preserves trial order. Compare only passing runs.
+The script checks the two means on every call pair and all projected distances
+in a separate pass (absolute tolerance 1e-6, relative tolerance 1e-5). A finite
+mismatch writes the measurements and exits unsuccessfully. The percentage
+improvement is reported separately because it is unstable near zero distance.
+Kernel compilation times include possible cache loads. Temporary bytes are
+compiler estimates for one block, not measured peak GPU memory.
