@@ -13,6 +13,7 @@
 #     "h5py~=3.15.1; python_version >= '3.14'",
 # ]
 # ///
+# ruff: file-ignore[module-import-not-at-top-of-file]
 """
 This file is inside the package but is not part of it. Nothing imports it, and
 nothing can: it runs with Keras bound to the TensorFlow backend, and `deconvolve` binds
@@ -52,12 +53,16 @@ if TYPE_CHECKING:
 os.environ["KERAS_BACKEND"] = "tensorflow"
 _ = os.environ.setdefault(key="TF_CPP_MIN_LOG_LEVEL", value="2")
 
+import keras
+import tensorflow as tf
+from omnifold import MLP, DataLoader, MultiFold
+from omnifold.net import weighted_binary_crossentropy
+
 
 def _device_of(model: object) -> str:
     """TensorFlow device. If TF cannot load its CUDA libraries reports no GPU and runs
     on the CPU tens of times slower.
     """
-    import tensorflow as tf
 
     del model
     gpus: list[tf.config.PhysicalDevice] = tf.config.list_physical_devices("GPU")
@@ -86,12 +91,9 @@ def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
 
 
 def run(payload: dict[str, EventArray], out_path: Path) -> None:
-    import keras
-    from omnifold import MLP, DataLoader, MultiFold
-    from omnifold.net import weighted_binary_crossentropy
 
-    # MultiFold saves and reloads its own checkpoints between iterations, and the
-    # loss it compiled with is not in Keras's default custom-object scope.
+    # MultiFold saves and reloads its own checkpoints between iterations, and its loss
+    # is not in Keras's default custom-object scope.
     keras.saving.get_custom_objects()[  # pyrefly: ignore[unknown-attribute-access]
         "weighted_binary_crossentropy"
     ] = weighted_binary_crossentropy
@@ -143,7 +145,7 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
         file=out_path,
         weights=weights,
         device=np.array(object=_device_of(model=unfold.model2)),
-        tf_version=np.array(object=__import__(name="tensorflow").__version__),
+        tf_version=np.array(object=tf.__version__),
         init_seconds=np.array(object=init_seconds),
         unfold_seconds=np.array(object=unfold_seconds),
         reweight_seconds=np.array(object=reweight_seconds),

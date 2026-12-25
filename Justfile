@@ -48,9 +48,7 @@ workflows:
 # Report module structure, coupling and duplicated code.
 structure:
     mkdir -p .cache/pyscn
-    uv run --locked pyscn analyze --html --no-open -o .cache/pyscn/report.html src benchmarks scripts
-    uv run --locked pyscn analyze --json --no-open -o .cache/pyscn/report.json src benchmarks scripts > /dev/null
-    uv run --locked pyscn analyze --text --no-open -o .cache/pyscn/report.txt src benchmarks scripts > /dev/null
+    uv run --locked pyscn analyze --html --json --text --no-open src benchmarks scripts
 
 # Run tests, optionally forwarding arguments to pytest.
 test *args:
