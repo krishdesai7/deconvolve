@@ -6,8 +6,8 @@ is worth testing is the quarantine: that the worker stays unimportable, that the
 host half talks to it over the contract it claims, and that the one silent
 failure mode this baseline has is reported rather than swallowed.
 
-Every test here substitutes a stub worker for the real one, which is why the
-`unfold` seam takes a `worker` override at all.
+Host tests substitute a stub worker via the `unfold` override. The timing probe
+runs the worker in a separate process with stubbed ML dependencies.
 """
 
 from __future__ import annotations
@@ -541,3 +541,39 @@ class TestWorkerTimings:
 
         assert not [n for n in names if n.startswith("iter")]
         assert "init" in names  # the stub does report the three totals
+
+
+def test_worker_times_nested_steps_in_an_isolated_process() -> None:
+    """Exercise the real worker's wrappers without loading either ML backend."""
+    probe = """
+import runpy
+import sys
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+for module in ("keras", "tensorflow", "omnifold", "omnifold.net"):
+    sys.modules[module] = MagicMock()
+worker = runpy.run_path(sys.argv[1])
+unfold = SimpleNamespace(step=lambda i: 1 / i)
+steps = worker["_time_step"](unfold, "step", 3)
+ticks = (0, 100_000_000, 350_000_000, 400_000_000, 900_000_000, 2_000_000_000)
+with patch("time.perf_counter_ns", side_effect=ticks):
+    with worker["_measure"]() as phase:
+        assert unfold.step(1) == 1
+        try:
+            unfold.step(0)
+        except ZeroDivisionError:
+            pass
+        else:
+            raise AssertionError("step exception swallowed")
+
+assert phase.shape == () and phase.dtype == np.double and phase == 2
+np.testing.assert_array_equal(steps, np.array([0.5, 0.25, np.nan], dtype=np.single),
+                              strict=True)
+"""
+    with omnifold_host.worker_script() as script:
+        _ = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+            [sys.executable, "-c", probe, str(script)], check=True
+        )

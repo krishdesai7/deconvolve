@@ -37,17 +37,20 @@ from __future__ import annotations
 import os
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from numpy.typing import NDArray
 
     from deconvolve.coretypes import EventArray
+
+    type Seconds = NDArray[np.single] | NDArray[np.double]
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
@@ -69,6 +72,21 @@ def _device_of(model: object) -> str:
     return gpus[0].name if gpus else "/physical_device:CPU:0"
 
 
+@contextmanager
+def _measure(
+    seconds: Seconds | None = None,
+    index: int | tuple[()] = (),
+) -> Generator[Seconds, None, None]:
+    """Time a scalar phase or write directly into an iteration's slot."""
+    if seconds is None:
+        seconds = np.empty(shape=(), dtype=np.double)
+    started = time.perf_counter_ns()
+    try:
+        yield seconds
+    finally:
+        seconds[index] = (time.perf_counter_ns() - started) / 1_000_000_000
+
+
 def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
     """MultiFold calls each step once per zero-based iteration."""
     original: Callable[[int], object] | None = getattr(unfold, name, None)
@@ -80,11 +98,8 @@ def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
     )
 
     def timed(iteration: int) -> object:
-        started: int = time.perf_counter_ns()
-        try:
+        with _measure(seconds, iteration):
             return original(iteration)
-        finally:
-            seconds[iteration] = (time.perf_counter_ns() - started) / (10**9)
 
     setattr(unfold, name, timed)
     return seconds
@@ -98,57 +113,53 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
         "weighted_binary_crossentropy"
     ] = weighted_binary_crossentropy
 
-    started: float = time.perf_counter()
-    x_data: EventArray = payload["x_data"]
-    x_sim: EventArray = payload["x_sim"]
-    z_gen: EventArray = payload["z_gen"]
-    z_target: EventArray = payload["z_target"]
+    with _measure() as init_seconds:
+        x_data: EventArray = payload["x_data"]
+        x_sim: EventArray = payload["x_sim"]
+        z_gen: EventArray = payload["z_gen"]
+        z_target: EventArray = payload["z_target"]
 
-    out_dir = Path(str(object=payload["out_dir"]))
-    out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = Path(str(object=payload["out_dir"]))
+        out_dir.mkdir(parents=True, exist_ok=True)
 
-    niter = int(payload["niter"])
-    unfold: MultiFold = MultiFold(
-        "omnifold_baseline",
-        MLP(x_data.shape[1]),
-        MLP(x_data.shape[1]),
-        DataLoader(reco=x_data),
-        DataLoader(reco=x_sim, gen=z_gen),
-        log_folder=str(object=out_dir),
-        weights_folder=str(object=out_dir / "omnifold_checkpoints"),
-        niter=niter,
-        epochs=int(payload["epochs"]),
-        batch_size=int(payload["batch_size"]),
-        verbose=False,
-    )
-    init_seconds: float = time.perf_counter() - started
+        niter = int(payload["niter"])
+        unfold: MultiFold = MultiFold(
+            "omnifold_baseline",
+            MLP(x_data.shape[1]),
+            MLP(x_data.shape[1]),
+            DataLoader(reco=x_data),
+            DataLoader(reco=x_sim, gen=z_gen),
+            log_folder=str(object=out_dir),
+            weights_folder=str(object=out_dir / "omnifold_checkpoints"),
+            niter=niter,
+            epochs=int(payload["epochs"]),
+            batch_size=int(payload["batch_size"]),
+            verbose=False,
+        )
 
     step1_seconds = _time_step(unfold, "RunStep1", niter)
     step2_seconds = _time_step(unfold, "RunStep2", niter)
-    unfold_started: float = time.perf_counter()
-    unfold.Unfold()
-    unfold_seconds: float = time.perf_counter() - unfold_started
+    with _measure() as unfold_seconds:
+        unfold.Unfold()
 
     # `model2` is the particle-level (step 2) classifier: the one that maps gen
     # features to weights, and the only one whose output is an unfolding. Step 1
     # lives at detector level and would not be applicable to `z_target`.
-    reweight_started: float = time.perf_counter()
-    weights: EventArray = (
-        unfold.reweight(z_target, unfold.model2).astype(z_target.dtype).ravel()
-    )
-    # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
-    # are comparable without the caller rescaling either.
-    weights: EventArray = weights / weights.mean()
-    reweight_seconds: float = time.perf_counter() - reweight_started
+    with _measure() as reweight_seconds:
+        weights: EventArray = (
+            unfold.reweight(z_target, unfold.model2).astype(z_target.dtype).ravel()
+        )
+        # Match the mean-one normalization of deconvolve's weights.
+        weights: EventArray = weights / weights.mean()
 
     np.savez(
         file=out_path,
         weights=weights,
         device=np.array(object=_device_of(model=unfold.model2)),
         tf_version=np.array(object=tf.__version__),
-        init_seconds=np.array(object=init_seconds),
-        unfold_seconds=np.array(object=unfold_seconds),
-        reweight_seconds=np.array(object=reweight_seconds),
+        init_seconds=init_seconds,
+        unfold_seconds=unfold_seconds,
+        reweight_seconds=reweight_seconds,
         step1_seconds=step1_seconds,
         step2_seconds=step2_seconds,
     )
