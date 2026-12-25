@@ -281,7 +281,7 @@ Deconvolve/
 │   ├── py.typed                  PEP 561 typing marker
 │   ├── coretypes/
 │   │   ├── events.py             Split, Events, ZXY, Populations, DatasetSplits
-│   │   ├── configs.py            GaussianParams, RunConfig
+│   │   ├── configs.py            JetData, GaussianParams, RunConfig
 │   │   ├── results.py            UnfoldingPopulations, VariableOutcome, IBUResult
 │   │   ├── constants.py          Zenodo record, cache layout, jet plot metadata
 │   │   ├── enums.py              CLI choice enums

@@ -22,22 +22,21 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from ..coretypes import DatasetName, load_run_config
+from ..coretypes import load_run_config
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
 from .train import (
     _display_variables,
     _draw_figures,
     _load_artifacts,
-    _prepare_gaussian,
-    _prepare_jets,
+    _prepare_data,
 )
 
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
 
-    from ..coretypes import DatasetSplits, RunConfig, VarInfo
+    from ..coretypes import RunConfig
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -65,24 +64,10 @@ def plot_run(run_dir: Path, /) -> None:
 def _plot_run(run_dir: Path, /) -> None:
     with timing.phase("parse_config"):
         config: RunConfig = load_run_config(run_dir)
-    var_info: list[VarInfo] | None = None
     with timing.phase("data"):
-        if config.dataset == DatasetName.jets:
-            splits: DatasetSplits
-            splits, _, var_info = _prepare_jets(
-                config.n_samples,
-                config.batch_size,
-                config.variable_names,
-                config.data_seed,
-            )
-        else:
-            splits, _, _ = _prepare_gaussian(
-                None,
-                config.require_gaussian_params(),
-                config.batch_size,
-                config.n_samples,
-                config.data_seed,
-            )
+        splits, var_info = _prepare_data(
+            config.dataset, config.batch_size, config.n_samples, config.data_seed
+        )
 
     with timing.phase("load"):
         g, history = _load_artifacts(run_dir)
@@ -95,7 +80,7 @@ def _plot_run(run_dir: Path, /) -> None:
             config.dim,
             var_info,
             config.best_epoch,
-            _display_variables(config.dataset, config.variable_names),
+            _display_variables(config.dataset),
             plots=True,
             objective=config.objective,
         )

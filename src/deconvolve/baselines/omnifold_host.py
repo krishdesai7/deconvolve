@@ -276,7 +276,9 @@ def evaluate_single(
         n_epochs,
     )
 
-    detail: str = f"{config.dataset.value} (n={config.n_samples}, dim={config.dim})"
+    detail: str = (
+        f"{config.dataset.name.value} (n={config.n_samples}, dim={config.dim})"
+    )
     with timing.phase("data", detail=detail):
         data: UnfoldingPopulations = load_populations(config)
 

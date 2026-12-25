@@ -12,6 +12,7 @@ from deconvolve.coretypes import (
     EXTENDED_PRECISION,
     DatasetName,
     GaussianParams,
+    JetData,
     Objective,
     RunConfig,
     config_to_builtins,
@@ -35,7 +36,8 @@ class TestLoading:
     def test_values_arrive_typed(self, tmp_path: Path) -> None:
         config = _load(tmp_path, run_config_dict(data_seed=7, objective="wasserstein"))
 
-        assert config.dataset is DatasetName.gaussian
+        assert isinstance(config.dataset, GaussianParams)
+        assert config.dataset.name is DatasetName.gaussian
         assert config.objective is Objective.wasserstein
         assert config.data_seed == 7
         assert config.variable_names == ("dim_0", "dim_1")
@@ -45,11 +47,13 @@ class TestLoading:
     ) -> None:
         raw = run_config_dict(dataset="jets", variables=["w", "m"])
 
-        assert _load(tmp_path, raw).variable_names == ("w", "m")
+        config = _load(tmp_path, raw)
+        assert isinstance(config.dataset, JetData)
+        assert config.dataset.name is DatasetName.jets
+        assert config.variable_names == ("w", "m")
+        assert config.dim == 2
 
-    @pytest.mark.parametrize(
-        "field", sorted(run_config_dict().keys() - {"gaussian_params"})
-    )
+    @pytest.mark.parametrize("field", sorted(run_config_dict()))
     def test_every_setting_is_required(self, tmp_path: Path, field: str) -> None:
         """A default would describe a run that may not be the one on disk."""
         raw = run_config_dict()
@@ -58,7 +62,7 @@ class TestLoading:
         with pytest.raises(ValueError, match=rf"config\.json.*`{field}`"):
             _ = _load(tmp_path, raw)
 
-    @pytest.mark.parametrize("field", ["dim", "n_samples", "batch_size"])
+    @pytest.mark.parametrize("field", ["n_samples", "batch_size"])
     def test_sizes_must_be_positive(self, tmp_path: Path, field: str) -> None:
         raw = run_config_dict() | {field: 0}
 
@@ -71,19 +75,39 @@ class TestLoading:
             ({"data_seed": "seven"}, r"\$\.data_seed"),
             ({"dataset": "other"}, r"\$\.dataset"),
             ({"learning_rate": 1e-4}, "unknown field `learning_rate`"),
-            ({"dataset": "jets", "variables": ["m", 4]}, r"\$\.variables"),
-            ({"dataset": "jets", "variables": ["m", ""]}, r"\$\.variables"),
-            ({"dataset": "jets", "variables": ["m"]}, "1 columns, but dim is 2"),
-            ({"dataset": "jets", "variables": None}, "`variables`"),
-            ({"variables": ["dim_0", "dim_1"]}, "`variables`"),
-            ({"gaussian_params": None}, "`gaussian_params`"),
+            ({"dataset": {"name": "other"}}, r"\$\.dataset\.name"),
+            ({"dataset": {"variables": ["m"]}}, "name"),
+            ({"dataset": {"name": "jets"}}, "variables"),
+            (
+                {"dataset": {"name": "jets", "variables": ["m", 4]}},
+                r"\$\.dataset\.variables",
+            ),
+            (
+                {"dataset": {"name": "jets", "variables": [""]}},
+                r"\$\.dataset\.variables",
+            ),
+            ({"dataset": {"name": "jets", "variables": []}}, "at least one"),
+            (
+                {"dataset": {"name": "jets", "variables": ["m"], "dim": 1}},
+                "unknown field `dim`",
+            ),
+            (
+                {"dataset": run_config_dict()["dataset"] | {"variables": ["m"]}},
+                "unknown field `variables`",
+            ),
+            ({"dim": 2}, "unknown field `dim`"),
         ],
     )
     def test_an_invalid_config_names_the_problem(
         self, tmp_path: Path, overrides: dict[str, Any], message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
-            _ = _load(tmp_path, run_config_dict(**overrides))
+            _ = _load(tmp_path, run_config_dict() | overrides)
+
+    def test_flat_run_is_rejected(self, tmp_path: Path) -> None:
+        raw = run_config_dict() | {"dataset": "jets", "dim": 1, "variables": ["m"]}
+        with pytest.raises(ValueError, match="dataset"):
+            _ = _load(tmp_path, raw)
 
     def test_a_config_must_be_an_object(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="object"):
@@ -105,16 +129,16 @@ class TestLoading:
         self, tmp_path: Path, field: str, invalid: object
     ) -> None:
         raw = run_config_dict()
-        raw["gaussian_params"][field] = invalid
-        with pytest.raises(ValueError, match=r"config\.json.*gaussian_params"):
+        raw["dataset"][field] = invalid
+        with pytest.raises(ValueError, match=r"config\.json.*dataset"):
             _ = _load(tmp_path, raw)
 
     def test_the_old_gaussian_format_is_refused(self, tmp_path: Path) -> None:
-        params = run_config_dict()["gaussian_params"]
+        params = run_config_dict()["dataset"]
         params["sigma_gen"] = params.pop("cov_gen")
 
-        with pytest.raises(ValueError, match="gaussian_params"):
-            _ = _load(tmp_path, run_config_dict(gaussian_params=params))
+        with pytest.raises(ValueError, match="dataset"):
+            _ = _load(tmp_path, run_config_dict(dataset=params))
 
 
 class TestWriting:
@@ -130,7 +154,19 @@ class TestWriting:
         _ = write_run_config(tmp_path, config)
 
         assert load_run_config(tmp_path) == config
+        raw = json.loads((tmp_path / "config.json").read_text())
+        assert raw["dataset"]["name"] == dataset
+        assert raw.keys().isdisjoint({"dim", "variables", "gaussian_params"})
         assert '"_origin": {' in (tmp_path / "config.json").read_text()
+
+    def test_jet_dimension_follows_the_observable_count(self, tmp_path: Path) -> None:
+        config = _load(tmp_path, run_config_dict(dataset="jets", variables=["m"]))
+        assert config.dim == 1
+        path = write_run_config(tmp_path, config)
+        assert json.loads(path.read_text())["dataset"] == {
+            "name": "jets",
+            "variables": ["m"],
+        }
 
     def test_the_variable_list_takes_one_line(self, tmp_path: Path) -> None:
         """Twelve one-line strings should not cost twelve lines of a config file."""
@@ -176,9 +212,10 @@ class TestGaussianParams:
         return convert_config(raw | overrides, target=GaussianParams)
 
     def test_arrays_stay_native_until_json_encoding(self, tmp_path: Path) -> None:
-        raw = run_config_dict(gaussian_params=config_to_builtins(self._params()))
+        raw = run_config_dict(dataset=config_to_builtins(self._params()))
         config = _load(tmp_path, raw)
-        params = config.require_gaussian_params()
+        params = config.dataset
+        assert isinstance(params, GaussianParams)
         for array in (
             params.mu_gen,
             params.mu_true,
@@ -211,6 +248,7 @@ class TestGaussianParams:
     @pytest.mark.parametrize(
         ("overrides", "message"),
         [
+            ({"dim": 0}, "dim must be at least 1"),
             ({"mu_gen": [0.0]}, "mu_gen has length 1"),
             ({"cov_gen": [[1.0]]}, "2"),
             ({"cov_true": [[1.0, 2.0], [2.0, 1.0]]}, "positive"),

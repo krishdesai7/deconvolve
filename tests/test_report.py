@@ -563,7 +563,7 @@ def test_a_gaussian_run_renders(
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
         config=run_config_dict(
-            gaussian_params=config_to_builtins(
+            dataset=config_to_builtins(
                 parse_gaussian_config(Path("params/2d_correlated.yaml"))
             )
         ),
@@ -761,7 +761,7 @@ def test_a_gaussian_run_compiles(
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
         config=run_config_dict(
-            gaussian_params=config_to_builtins(
+            dataset=config_to_builtins(
                 parse_gaussian_config(Path("params/2d_correlated.yaml"))
             )
         ),

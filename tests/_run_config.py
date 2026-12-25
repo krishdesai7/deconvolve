@@ -5,18 +5,39 @@ from __future__ import annotations
 from typing import Any
 
 
-def run_config_dict(**overrides: Any) -> dict[str, Any]:
+def run_config_dict(
+    *,
+    dataset: str | dict[str, Any] = "gaussian",
+    dim: int = 2,
+    variables: list[str] | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
     """What `deconvolve train` records, as decoded JSON, with `overrides` applied.
 
-    Gaussian and two-dimensional unless told otherwise. `gaussian_params` or
-    `variables` is filled in to match `dataset` and `dim`, so a test names
-    either only when its content matters.
+    Supply the full dataset object or select a fixture by name and dimension.
     """
-    config: dict[str, Any] = {
+    if dataset == "jets":
+        names = (
+            ["m", "M", "w", "tau21", "zg", "sdm"][:dim]
+            if variables is None
+            else variables
+        )
+        dataset = {"name": "jets", "variables": names}
+    elif dataset == "gaussian":
+        identity = [[float(i == j) for j in range(dim)] for i in range(dim)]
+        dataset = {
+            "name": "gaussian",
+            "dim": dim,
+            "mu_gen": [0.0] * dim,
+            "mu_true": [0.5] * dim,
+            "cov_gen": identity,
+            "cov_true": identity,
+            "cov_detector": identity,
+        }
+    return {
         "batch_size": 64,
         "n_samples": 400,
-        "dim": 2,
-        "dataset": "gaussian",
+        "dataset": dataset,
         "seed": 0,
         "data_seed": 42,
         "hidden_units": 4,
@@ -35,20 +56,3 @@ def run_config_dict(**overrides: Any) -> dict[str, Any]:
         "best_epoch": 2,
         **overrides,
     }
-    dim: int = config["dim"]
-    if config["dataset"] == "jets":
-        _ = config.setdefault("variables", ["m", "M", "w", "tau21", "zg", "sdm"][:dim])
-    else:
-        identity = [[float(i == j) for j in range(dim)] for i in range(dim)]
-        _ = config.setdefault(
-            "gaussian_params",
-            {
-                "dim": dim,
-                "mu_gen": [0.0] * dim,
-                "mu_true": [0.5] * dim,
-                "cov_gen": identity,
-                "cov_true": identity,
-                "cov_detector": identity,
-            },
-        )
-    return config

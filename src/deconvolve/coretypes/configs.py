@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Annotated, ClassVar, get_args, get_origin, override
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    ClassVar,
+    Literal,
+    get_args,
+    get_origin,
+    override,
+)
 
 import msgspec
 import numpy as np
@@ -47,8 +55,40 @@ def validate_covariance(
     _ = np.linalg.cholesky(matrix)
 
 
+class JetData(
+    msgspec.Struct,
+    frozen=True,
+    kw_only=True,
+    forbid_unknown_fields=True,
+    tag_field="name",
+    tag=DatasetName.jets.value,
+):
+    """Jet observables in training column order."""
+
+    name: ClassVar[Literal[DatasetName.jets]] = DatasetName.jets
+    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...]
+
+    def __post_init__(self) -> None:
+        if not self.variables:
+            raise ValueError("at least one jet variable is required")
+
+    @property
+    def dim(self) -> int:
+        return len(self.variables)
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return self.variables
+
+
 class GaussianParams(
-    msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True, eq=False
+    msgspec.Struct,
+    frozen=True,
+    kw_only=True,
+    forbid_unknown_fields=True,
+    eq=False,
+    tag_field="name",
+    tag=DatasetName.gaussian.value,
 ):
     """Gaussian means and covariances shared by generation and run replay.
 
@@ -56,6 +96,7 @@ class GaussianParams(
     keeps a parameter such as 0.2 from becoming 0.20000000298 on disk.
     """
 
+    name: ClassVar[Literal[DatasetName.gaussian]] = DatasetName.gaussian
     dim: int
     mu_gen: NDArray[EXTENDED_PRECISION]
     mu_true: NDArray[EXTENDED_PRECISION]
@@ -81,6 +122,10 @@ class GaussianParams(
                     f"{name} has length {len(values)}, expected dim = {self.dim}"
                 )
 
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return tuple(f"dim_{i}" for i in range(self.dim))
+
     @override
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, GaussianParams):
@@ -95,6 +140,8 @@ class GaussianParams(
     def __ne__(self, other: object) -> bool:
         return not self == other
 
+
+type Dataset = JetData | GaussianParams
 
 _Positive = Annotated[int, msgspec.Meta(gt=0)]
 
@@ -119,17 +166,14 @@ class RunConfig(
         mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a
             number.
         best_epoch: Zero-indexed, into the history arrays.
-        gaussian_params: Present exactly when `dataset` is Gaussian.
-        variables: The jet observables in column order. Present exactly when
-            `dataset` is jets.
+        dataset: Jet observables or Gaussian parameters in column order.
         origins: Which config layer supplied each option. Metadata about the
             run rather than a parameter of it, hence the underscore on disk.
     """
 
     batch_size: _Positive
     n_samples: _Positive
-    dim: _Positive
-    dataset: DatasetName
+    dataset: Dataset
     seed: int
     data_seed: int
     hidden_units: int
@@ -146,38 +190,15 @@ class RunConfig(
     mmd_sigmas_particle: tuple[float, ...]
     mmd_test: float | None
     best_epoch: int
-    gaussian_params: GaussianParams | None = None
-    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...] | None = None
     origins: dict[str, str] | None = msgspec.field(default=None, name="_origin")
 
-    def __post_init__(self) -> None:
-        is_jets: bool = self.dataset == DatasetName.jets
-        if (self.variables is not None) != is_jets:
-            raise ValueError("`variables` must be given for jets, and only for jets")
-        if (self.gaussian_params is not None) == is_jets:
-            raise ValueError(
-                "`gaussian_params` must be given for a Gaussian dataset, and only then"
-            )
-        described: int = len(self.variable_names)
-        if self.gaussian_params is not None:
-            described = self.gaussian_params.dim
-        if described != self.dim:
-            raise ValueError(
-                f"the dataset describes {described} columns, but dim is {self.dim}"
-            )
+    @property
+    def dim(self) -> int:
+        return self.dataset.dim
 
     @property
     def variable_names(self) -> tuple[str, ...]:
-        """The observables' names, one per column."""
-        if self.variables is not None:
-            return self.variables
-        return tuple(f"dim_{i}" for i in range(self.dim))
-
-    def require_gaussian_params(self) -> GaussianParams:
-        """`gaussian_params`, for a caller that has checked `dataset`."""
-        if self.gaussian_params is None:
-            raise ValueError(f"a {self.dataset} run has no gaussian_params")
-        return self.gaussian_params
+        return self.dataset.variable_names
 
 
 def _encode_array(value: object) -> object:

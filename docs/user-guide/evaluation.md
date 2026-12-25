@@ -19,7 +19,9 @@ A directory is treated as a run if it contains a `config.json`. When `RUN_DIR` i
 
 Evaluation reloads the generator from `artifacts/generator.keras` and rebuilds the dataset from `config.json`. It uses the recorded `data_seed`, so the **test split** is the same one the run held out during training. Every metric is computed on that test split only.
 
-`config.json` is checked when it is read. If it was written by a version of <span style="font-variant: small-caps;">Deconvolve</span> that recorded different settings, the command stops and names the field that doesn't match. Retrain the run, or use the version that wrote it.
+The `dataset` object records the dataset type in `name`. For jets, `dataset.variables` lists the observables in training order and its length determines the dimension. For Gaussian runs, `dataset` contains `dim`, the means and the covariance matrices.
+
+`config.json` is checked when it is read. Earlier files with a string-valued `dataset` are incompatible. If it was written by a version of <span style="font-variant: small-caps;">Deconvolve</span> that recorded different settings, the command stops and names the field that doesn't match. Retrain the run, or use the version that wrote it.
 
 The generator's weights \(w = g(z_\text{gen})\) are computed on the test split's Generation events and normalized to mean 1. Then, at each level:
 
@@ -104,7 +106,7 @@ The expensive part of every metric runs on the JAX device (the accelerator, if t
 
 ### `artifacts/metrics.json`
 
-Metrics are written to `RUN_DIR/artifacts/metrics.json`. There is one entry per level and observable, keyed `<level>_<observable>`. Detector-level entries come first, then particle-level ones, each in the column order of `config.json`'s `variables`. A final `joint` entry holds the sliced Wasserstein distance, one record per level. For example, for a jet run:
+Metrics are written to `RUN_DIR/artifacts/metrics.json`. There is one entry per level and observable, keyed `<level>_<observable>`. Detector-level entries come first, then particle-level ones, each in the order of `dataset.variables` for jets or `dim_0`, `dim_1`, … for Gaussian runs. A final `joint` entry holds the sliced Wasserstein distance, one record per level. For example, for a jet run:
 
 ```json
 {

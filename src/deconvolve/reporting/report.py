@@ -27,6 +27,7 @@ from ..coretypes import (
     JET_VARIABLE_GROUPS,
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
+    JetData,
     artifacts_dir,
     config_to_builtins,
     display_order,
@@ -197,7 +198,7 @@ def _variables_cell(names: Sequence[str], /) -> str:
 
 
 def _gaussian_params_cell(params: Mapping[str, Any], /) -> str:
-    """A Gaussian run's `dim`/`mu_*`/`cov_*` as text.
+    """A Gaussian run's means and covariances as text.
 
     There is no scalar slot for a mean vector or a covariance matrix, so the whole dict
     is rendered `key=value` and spans the row like `variables` does for a jet run.
@@ -256,6 +257,21 @@ def _wide_lines(entries: Mapping[str, Any], /) -> list[str]:
         if key in entries
     )
     return lines
+
+
+def _report_settings(config: RunConfig) -> dict[str, Any]:
+    """Give the dataset name and dimension scalar cells and its payload a wide row."""
+    entries = config_to_builtins(config)
+    dataset = entries["dataset"]
+    entries["dataset"] = config.dataset.name.value
+    entries["dim"] = config.dim
+    if isinstance(config.dataset, JetData):
+        entries["variables"] = config.dataset.variables
+    else:
+        entries["gaussian_params"] = {
+            k: v for k, v in dataset.items() if k not in {"name", "dim"}
+        }
+    return entries
 
 
 def config_rows(config: Mapping[str, Any], timings: Mapping[str, Any] | None, /) -> str:
@@ -674,7 +690,7 @@ def render(run_dir: Path, /) -> str:
     source: str = load_template()
     for token, value in (
         ("<<RUN_NAME>>", run_dir.name),
-        ("<<CONFIG_ROWS>>", config_rows(config_to_builtins(config), timings)),
+        ("<<CONFIG_ROWS>>", config_rows(_report_settings(config), timings)),
         ("<<TIMINGS_ROWS>>", timings_body(timed) if timed else ""),
         *(
             (

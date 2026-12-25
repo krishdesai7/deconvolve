@@ -70,7 +70,7 @@ def _write_run(root: Path, name: str = "2026-10-04T022859Z") -> Path:
     params: GaussianParams = parse_gaussian_config(config_path=root / "cfg.yaml")
     run_dir: Path = root / "runs" / name
     (run_dir / "artifacts").mkdir(parents=True)
-    config: dict[str, Any] = run_config_dict(gaussian_params=config_to_builtins(params))
+    config: dict[str, Any] = run_config_dict(dataset=config_to_builtins(params))
     _ = (run_dir / "config.json").write_text(data=json.dumps(obj=config))
     return run_dir
 

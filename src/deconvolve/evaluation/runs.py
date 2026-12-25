@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE, DatasetName
+from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE, GaussianParams
 from ..data import (
     DeconvolveDataset,
     load_jet_dataset,
@@ -61,19 +61,19 @@ def apply_to_runs(
 
 def load_splits(config: RunConfig) -> DatasetSplits:
     """Rebuild exactly the dataset the run trained on."""
-    logger.info("Loading dataset: %s", config.dataset)
-    if config.dataset == DatasetName.gaussian:
+    logger.info("Loading dataset: %s", config.dataset.name)
+    if isinstance(config.dataset, GaussianParams):
         return DeconvolveDataset(
             config.batch_size, config.data_seed
         ).generate_gaussian_dataset(
-            params=config.require_gaussian_params(),
+            params=config.dataset,
             n_samples=config.n_samples,
         )
     splits, _, _ = load_jet_dataset(
         config.n_samples,
         config.batch_size,
         # In the recorded order: a permuted list is a different dataset.
-        variables=config.variable_names,
+        variables=config.dataset.variables,
         seed=config.data_seed,
     )
     return splits
