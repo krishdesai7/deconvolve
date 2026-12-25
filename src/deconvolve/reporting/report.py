@@ -19,7 +19,6 @@ from importlib import resources
 from itertools import starmap
 from typing import TYPE_CHECKING, cast
 
-import msgspec
 import numpy as np
 
 from ..coretypes import (
@@ -29,6 +28,7 @@ from ..coretypes import (
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
     artifacts_dir,
+    config_to_builtins,
     display_order,
     figure_pages,
     load_run_config,
@@ -674,7 +674,7 @@ def render(run_dir: Path, /) -> str:
     source: str = load_template()
     for token, value in (
         ("<<RUN_NAME>>", run_dir.name),
-        ("<<CONFIG_ROWS>>", config_rows(msgspec.to_builtins(config), timings)),
+        ("<<CONFIG_ROWS>>", config_rows(config_to_builtins(config), timings)),
         ("<<TIMINGS_ROWS>>", timings_body(timed) if timed else ""),
         *(
             (

@@ -10,9 +10,8 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from pathlib import Path
 from typing import Any, Protocol
 
-import msgspec
 import pytest
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES
+from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, config_to_builtins
 from deconvolve.reporting import report
 
 from tests._run_config import run_config_dict
@@ -564,8 +563,8 @@ def test_a_gaussian_run_renders(
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
         config=run_config_dict(
-            gaussian_params=msgspec.to_builtins(
-                parse_gaussian_config(Path("params/2d_correlated.yaml")).to_params()
+            gaussian_params=config_to_builtins(
+                parse_gaussian_config(Path("params/2d_correlated.yaml"))
             )
         ),
     )
@@ -762,8 +761,8 @@ def test_a_gaussian_run_compiles(
     run_dir: Path = make_reference_run(
         tmp_path / "gaussian_run",
         config=run_config_dict(
-            gaussian_params=msgspec.to_builtins(
-                parse_gaussian_config(Path("params/2d_correlated.yaml")).to_params()
+            gaussian_params=config_to_builtins(
+                parse_gaussian_config(Path("params/2d_correlated.yaml"))
             )
         ),
     )

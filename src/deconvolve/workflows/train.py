@@ -23,7 +23,6 @@ from ..coretypes import (
 )
 from ..data import (
     DeconvolveDataset,
-    gaussian_config_from_params,
     load_jet_dataset,
     parse_gaussian_config,
 )
@@ -61,7 +60,6 @@ if TYPE_CHECKING:
         DatasetSplits,
         DeconvolveModel,
         EventArray,
-        GaussianConfig,
         GaussianParams,
         Populations,
     )
@@ -76,11 +74,11 @@ FIGURES: Final = ("detector_level.pdf", "particle_level.pdf", "losses.pdf")
 
 def _prepare_gaussian(
     config: Path | None,
-    saved_config: GaussianConfig | None,
+    saved_config: GaussianParams | None,
     batch_size: int,
     n_samples: int,
     data_seed: int,
-) -> tuple[DatasetSplits, int, GaussianConfig]:
+) -> tuple[DatasetSplits, int, GaussianParams]:
     """Build Gaussian splits from a reloaded run's config, or from a YAML file.
 
     Returns:
@@ -90,18 +88,14 @@ def _prepare_gaussian(
     builder: DeconvolveDataset = DeconvolveDataset(
         batch_size=batch_size, seed=data_seed
     )
-    if saved_config is not None:
-        gaussian_params: GaussianConfig = saved_config
-        splits: DatasetSplits = builder.generate_gaussian_dataset(
-            params=saved_config, n_samples=n_samples
-        )
-    else:
+    gaussian_params = saved_config
+    if gaussian_params is None:
         if config is None:
             raise ValueError("Gaussian mode requires --config path/to/config.yaml")
         gaussian_params = parse_gaussian_config(config)
-        splits = builder.generate_gaussian_dataset(
-            config_path=config, n_samples=n_samples
-        )
+    splits = builder.generate_gaussian_dataset(
+        params=gaussian_params, n_samples=n_samples
+    )
     return splits, gaussian_params.dim, gaussian_params
 
 
@@ -508,7 +502,7 @@ def _pipeline(
     # When loading a saved run, read config from that run and rebuild the
     # Gaussian params it recorded, so a reload never re-parses --config (which
     # may not even be passed, or may have since changed on disk).
-    saved_gaussian_config: GaussianConfig | None = None
+    saved_gaussian_config: GaussianParams | None = None
     # No `TrainResult` on the reload path, so `best_epoch` has to come from
     # what training recorded.
     saved_best_epoch: int = -1
@@ -525,22 +519,19 @@ def _pipeline(
         if dataset == DatasetName.jets:
             variables = saved_config.variable_names
         else:
-            saved_gaussian_config = gaussian_config_from_params(
-                saved_config.require_gaussian_params()
-            )
+            saved_gaussian_config = saved_config.require_gaussian_params()
 
     with phase("data"):
         # Which branch this took --- cache hit, generated, downloaded --- is
         # filled in from inside the loaders, which know and this does not.
         if dataset == DatasetName.gaussian:
-            splits, dim, parsed = _prepare_gaussian(
+            splits, dim, gaussian_params = _prepare_gaussian(
                 config,
                 saved_gaussian_config,
                 batch_size,
                 n_samples,
                 data_seed,
             )
-            gaussian_params = parsed.to_params()
         elif dataset == DatasetName.jets:
             splits, dim, var_info = _prepare_jets(
                 n_samples, batch_size, variables, data_seed

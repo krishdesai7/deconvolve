@@ -10,10 +10,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
 import pytest
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import STANDARD_PRECISION, config_to_builtins
 from deconvolve.data import parse_gaussian_config
 from deconvolve.instrumentation import timing
 from deconvolve.workflows import plot as plot_workflow
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import EventArray, GaussianConfig
+    from deconvolve.coretypes import EventArray, GaussianParams
     from deconvolve.evaluation import BaselineOverlay
 
 CONFIG_2D: Final[str] = """
@@ -68,12 +67,10 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
 
 def _write_run(root: Path, name: str = "2026-10-04T022859Z") -> Path:
     _ = (root / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=root / "cfg.yaml")
+    params: GaussianParams = parse_gaussian_config(config_path=root / "cfg.yaml")
     run_dir: Path = root / "runs" / name
     (run_dir / "artifacts").mkdir(parents=True)
-    config: dict[str, Any] = run_config_dict(
-        gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    config: dict[str, Any] = run_config_dict(gaussian_params=config_to_builtins(params))
     _ = (run_dir / "config.json").write_text(data=json.dumps(obj=config))
     return run_dir
 

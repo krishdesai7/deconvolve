@@ -9,14 +9,16 @@ import msgspec
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
+    EXTENDED_PRECISION,
     DatasetName,
     GaussianParams,
     Objective,
     RunConfig,
+    config_to_builtins,
+    convert_config,
     load_run_config,
     write_run_config,
 )
-from deconvolve.data import gaussian_config_from_params
 
 from tests._run_config import run_config_dict
 
@@ -87,6 +89,26 @@ class TestLoading:
         with pytest.raises(ValueError, match="object"):
             _ = _load(tmp_path, ["not", "a", "mapping"])
 
+    @pytest.mark.parametrize(
+        ("field", "invalid"),
+        [
+            ("mu_gen", ["0.2", 0]),
+            ("mu_true", [None, 0]),
+            ("mu_true", [[0], [1]]),
+            ("cov_gen", [[True, 0], [0, 1]]),
+            ("cov_gen", [[1, 0], [1]]),
+            ("cov_true", [[1, 0.5], [0, 1]]),
+            ("cov_detector", [[1, 2], [2, 1]]),
+        ],
+    )
+    def test_bad_arrays_fail_at_load(
+        self, tmp_path: Path, field: str, invalid: object
+    ) -> None:
+        raw = run_config_dict()
+        raw["gaussian_params"][field] = invalid
+        with pytest.raises(ValueError, match=r"config\.json.*gaussian_params"):
+            _ = _load(tmp_path, raw)
+
     def test_the_old_gaussian_format_is_refused(self, tmp_path: Path) -> None:
         params = run_config_dict()["gaussian_params"]
         params["sigma_gen"] = params.pop("cov_gen")
@@ -100,9 +122,9 @@ class TestWriting:
     def test_a_written_config_reads_back_equal(
         self, tmp_path: Path, dataset: str
     ) -> None:
-        config = msgspec.convert(
+        config = convert_config(
             run_config_dict(dataset=dataset, _origin={"seed": "default"}),
-            type=RunConfig,
+            target=RunConfig,
         )
 
         _ = write_run_config(tmp_path, config)
@@ -114,14 +136,14 @@ class TestWriting:
         """Twelve one-line strings should not cost twelve lines of a config file."""
         raw = run_config_dict(dataset="jets", dim=3, variables=["m", "M", "w"])
 
-        path = write_run_config(tmp_path, msgspec.convert(raw, type=RunConfig))
+        path = write_run_config(tmp_path, convert_config(raw, target=RunConfig))
 
         assert '"variables": ["m", "M", "w"]' in path.read_text()
         assert json.loads(path.read_text()) == raw
 
     def test_what_does_not_apply_is_left_out(self, tmp_path: Path) -> None:
         path = write_run_config(
-            tmp_path, msgspec.convert(run_config_dict(), type=RunConfig)
+            tmp_path, convert_config(run_config_dict(), target=RunConfig)
         )
 
         assert json.loads(path.read_text()).keys().isdisjoint({"variables", "_origin"})
@@ -131,7 +153,7 @@ class TestWriting:
     ) -> None:
         """`NaN` is not JSON, and no strict reader accepts it."""
         config = msgspec.structs.replace(
-            msgspec.convert(run_config_dict(), type=RunConfig), mmd_test=float("nan")
+            convert_config(run_config_dict(), target=RunConfig), mmd_test=float("nan")
         )
 
         path = write_run_config(tmp_path, config)
@@ -151,11 +173,32 @@ class TestGaussianParams:
             "cov_true": [[0.81, -0.5], [-0.5, 1.69]],
             "cov_detector": [[0.25, 0.0], [0.0, 0.64]],
         }
-        return msgspec.convert(raw | overrides, type=GaussianParams)
+        return convert_config(raw | overrides, target=GaussianParams)
+
+    def test_arrays_stay_native_until_json_encoding(self, tmp_path: Path) -> None:
+        raw = run_config_dict(gaussian_params=config_to_builtins(self._params()))
+        config = _load(tmp_path, raw)
+        params = config.require_gaussian_params()
+        for array in (
+            params.mu_gen,
+            params.mu_true,
+            params.cov_gen,
+            params.cov_true,
+            params.cov_detector,
+        ):
+            assert isinstance(array, np.ndarray)
+            assert array.dtype == EXTENDED_PRECISION
+        saved = write_run_config(tmp_path, config)
+        assert json.loads(saved.read_text()) == raw
+        assert params == self._params()
+        assert not (params != self._params())  # ruff: ignore[negate-not-equal-op]
+        assert params != self._params(mu_true=[0.2, 0.9])
+        with pytest.raises(TypeError):
+            _ = hash(params)
 
     def test_covariances_are_used_as_written(self) -> None:
         """Squaring them again would quietly change the regenerated dataset."""
-        config = gaussian_config_from_params(self._params())
+        config = self._params()
 
         np.testing.assert_array_equal(config.cov_gen, [[1.0, 0.5], [0.5, 2.25]])
         np.testing.assert_array_equal(config.mu_true, [0.2, 0.8])
@@ -163,7 +206,7 @@ class TestGaussianParams:
     def test_it_round_trips(self) -> None:
         params = self._params()
 
-        assert gaussian_config_from_params(params).to_params() == params
+        assert convert_config(config_to_builtins(params), GaussianParams) == params
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
@@ -177,4 +220,4 @@ class TestGaussianParams:
         self, overrides: dict[str, Any], message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
-            _ = gaussian_config_from_params(self._params(**overrides))
+            _ = self._params(**overrides)

@@ -25,7 +25,7 @@ NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
 
 | Where | Why |
 | --- | --- |
-| `GaussianConfig`, `data/config.py` | `config.json` has to record the parameters as written |
+| `GaussianParams`, `data/config.py` | `config.json` has to record the parameters as written |
 | Histogram divergences in `evaluation/metrics.py` | Terms nearly cancel when two histograms agree |
 | `_sliced_directions` | Same draw as the float64 reference in `benchmarks/sliced.py`, rounded once |
 | Event counts in `baselines/ibu.py` | A float32 sum stops representing integers past 2²⁴ |

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
-    from deconvolve.coretypes import GaussianConfig
+    from deconvolve.coretypes import GaussianParams
     from numpy.typing import ArrayLike, NDArray
 
 
@@ -105,8 +105,8 @@ class TestParseGaussianConfig:
     These configs are written in the *input* format -- `mu_*` plus the
     `sigma_*` keys in any of the three accepted forms -- which is what a
     params/*.yaml file holds. `parse_gaussian_config` promotes them to the
-    covariance matrices of a `GaussianConfig`; that is its output, not its
-    input, so it never round-trips through `GaussianConfig.to_params()`.
+    covariance matrices of a `GaussianParams`; that is its output, not its
+    input. Saved parameters already contain covariances.
     """
 
     def _write_yaml(self, data: dict[str, Any], tmp_path: Path) -> Path:
@@ -123,7 +123,7 @@ class TestParseGaussianConfig:
             "sigma_detector": [0.5, 0.8],
         }
         path = self._write_yaml(cfg, tmp_path)
-        params: GaussianConfig = parse_gaussian_config(path)
+        params: GaussianParams = parse_gaussian_config(path)
         assert params.dim == 2
         assert params.mu_gen.shape == (2,)
         assert params.cov_gen.shape == (2, 2)
@@ -139,7 +139,7 @@ class TestParseGaussianConfig:
             "sigma_detector": 0.5,
         }
         path = self._write_yaml(cfg, tmp_path)
-        params: GaussianConfig = parse_gaussian_config(path)
+        params: GaussianParams = parse_gaussian_config(path)
         assert params.dim == 1
         np.testing.assert_array_almost_equal(params.cov_gen, [[1.0]])
         np.testing.assert_array_almost_equal(params.cov_detector, [[0.25]])

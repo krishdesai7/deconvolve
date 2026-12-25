@@ -23,7 +23,6 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..coretypes import DatasetName, load_run_config
-from ..data import gaussian_config_from_params
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
 from .train import (
@@ -79,7 +78,7 @@ def _plot_run(run_dir: Path, /) -> None:
         else:
             splits, _, _ = _prepare_gaussian(
                 None,
-                gaussian_config_from_params(config.require_gaussian_params()),
+                config.require_gaussian_params(),
                 config.batch_size,
                 config.n_samples,
                 config.data_seed,

@@ -15,7 +15,6 @@ import numpy as np
 from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE, DatasetName
 from ..data import (
     DeconvolveDataset,
-    gaussian_config_from_params,
     load_jet_dataset,
 )
 
@@ -67,7 +66,7 @@ def load_splits(config: RunConfig) -> DatasetSplits:
         return DeconvolveDataset(
             config.batch_size, config.data_seed
         ).generate_gaussian_dataset(
-            params=gaussian_config_from_params(config.require_gaussian_params()),
+            params=config.require_gaussian_params(),
             n_samples=config.n_samples,
         )
     splits, _, _ = load_jet_dataset(

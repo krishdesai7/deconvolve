@@ -14,14 +14,14 @@ src/deconvolve/                      Python package
 │   └── show.py                 `deconvolve config show` rendering (Rich)
 ├── coretypes/
 │   ├── events.py              Split, Events, ZXY, Populations, DatasetSplits
-│   ├── configs.py             GaussianConfig, REQUIRED_KEYS, and RunConfig: config.json's only reader and writer
+│   ├── configs.py             GaussianParams, REQUIRED_KEYS, and RunConfig: config.json's only reader and writer
 │   ├── results.py             UnfoldingPopulations, VariableOutcome, IBUResult
 │   ├── constants.py           Zenodo record, cache layout, JET_OBS
 │   ├── enums.py                LogLevel, DatasetName (CLI choice enums)
 │   ├── shapes.py               `static_jaxtyping`, or a no-op stand-in when it is not installed
 │   └── types.py                TypedDicts and array aliases (annotation-space only)
 ├── data/
-│   ├── config.py               YAML config parsing, sigma promotion, gaussian_config_from_params
+│   ├── config.py               YAML config parsing, sigma promotion
 │   ├── datasets.py             ArrayDataset (host container), DatasetSplits, DeconvolveDataset, caching
 │   ├── jets.py                 Jet substructure loading, standardization (JET_OBS, load_jet_dataset)
 │   ├── device.py                Device-resident training form (TrainSplit/EvalSplit, batch order)

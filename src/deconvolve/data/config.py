@@ -19,15 +19,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 import yaml
 
-from ..coretypes import EXTENDED_PRECISION, REQUIRED_KEYS, GaussianConfig
+from ..coretypes import EXTENDED_PRECISION, REQUIRED_KEYS, GaussianParams
+from ..coretypes.configs import validate_covariance
 
 if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
     from numpy.typing import ArrayLike, NDArray
-
-    from ..coretypes import GaussianParams
 
 
 def _check_dim(dim: int, /) -> None:
@@ -67,31 +66,6 @@ def _diagonal_covariance(
     return np.diag(v=arr**2).astype(EXTENDED_PRECISION)
 
 
-def _full_covariance(
-    arr: NDArray[EXTENDED_PRECISION], dim: int, /
-) -> NDArray[EXTENDED_PRECISION]:
-    """An already-formed covariance matrix, checked for shape, symmetry and PD.
-
-    The other two branches build their matrix from strictly positive sigmas, so
-    positive definiteness is theirs by construction; a full matrix is the only
-    one that can arrive without it. The factorization is called for its side
-    effect -- `LinAlgError` on a non-PD matrix.
-
-    This is also the `cov_*` reader for `gaussian_config_from_params`, which
-    calls it directly rather than through `sigma_to_covariance`. That matters:
-    what arrives here is an already-squared covariance, so it is passed through
-    untouched, where the same numbers reaching `sigma_to_covariance` would be
-    sigmas and would be squared.
-    """
-    _check_dim(dim)
-    if arr.shape != (dim, dim):
-        raise ValueError(f"sigma matrix has shape {arr.shape}, expected {dim = }")
-    if not np.allclose(a=arr, b=arr.T):
-        raise ValueError("sigma matrix must be symmetric")
-    _ = np.linalg.cholesky(arr)
-    return arr
-
-
 def sigma_to_covariance(
     sigma: ArrayLike,
     dim: int,
@@ -112,35 +86,14 @@ def sigma_to_covariance(
     if arr.ndim == 1:
         return _diagonal_covariance(arr, dim)
     if arr.ndim == 2:
-        return _full_covariance(arr, dim)
+        validate_covariance(arr, dim, "sigma matrix")
+        return arr
     raise ValueError(
         f"sigma must be a single scalar, 1D vector, or 2D matrix, got {arr.ndim = }"
     )
 
 
-def gaussian_config_from_params(params: GaussianParams, /) -> GaussianConfig:
-    """Rebuild the arrays a run's `config.json` recorded in `gaussian_params`."""
-    dim: int = params.dim
-
-    def _mean(name: str, values: list[float], /) -> NDArray[EXTENDED_PRECISION]:
-        if len(values) != dim:
-            raise ValueError(f"{name} has length {len(values)}, expected {dim = }")
-        return np.asarray(a=values, dtype=EXTENDED_PRECISION)
-
-    def _covariance(values: list[list[float]], /) -> NDArray[EXTENDED_PRECISION]:
-        return _full_covariance(np.asarray(a=values, dtype=EXTENDED_PRECISION), dim)
-
-    return GaussianConfig(
-        dim,
-        mu_gen=_mean("mu_gen", params.mu_gen),
-        mu_true=_mean("mu_true", params.mu_true),
-        cov_gen=_covariance(params.cov_gen),
-        cov_true=_covariance(params.cov_true),
-        cov_detector=_covariance(params.cov_detector),
-    )
-
-
-def parse_gaussian_config(config_path: Path) -> GaussianConfig:
+def parse_gaussian_config(config_path: Path) -> GaussianParams:
     """Parse a Gaussian YAML config file, promoting each sigma to a covariance."""
     with config_path.open(encoding="utf-8") as f:
         raw: dict[str, Any] = yaml.safe_load(stream=f)
@@ -166,11 +119,11 @@ def parse_gaussian_config(config_path: Path) -> GaussianConfig:
         raw["sigma_detector"], dim
     )
 
-    return GaussianConfig(
-        dim,
-        mu_gen,
-        mu_true,
-        cov_gen,
-        cov_true,
-        cov_detector,
+    return GaussianParams(
+        dim=dim,
+        mu_gen=mu_gen,
+        mu_true=mu_true,
+        cov_gen=cov_gen,
+        cov_true=cov_true,
+        cov_detector=cov_detector,
     )

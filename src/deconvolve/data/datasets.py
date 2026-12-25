@@ -17,7 +17,7 @@ from ..coretypes import (
     ZXY,
     DatasetSplits,
     Events,
-    GaussianConfig,
+    GaussianParams,
     Populations,
 )
 from ..instrumentation import note
@@ -219,7 +219,7 @@ class DeconvolveDataset:
             return [DeconvolveDataset._round_nested(v, ndigits) for v in obj]
         return float(np.round(a=float(obj), decimals=ndigits))
 
-    def _cache_key(self, parsed: GaussianConfig, n_samples: int) -> str:
+    def _cache_key(self, parsed: GaussianParams, n_samples: int) -> str:
         """Hash the promoted covariance matrices for a canonical cache key."""
         key_data: dict[str, Nested[float] | str] = {
             "mu_gen": self._round_nested(parsed.mu_gen.tolist()),
@@ -239,7 +239,7 @@ class DeconvolveDataset:
             json.dumps(obj=key_data, sort_keys=True).encode(encoding="utf-8")
         ).hexdigest()[:16]
 
-    def _cache_path(self, parsed: GaussianConfig, n_samples: int) -> Path:
+    def _cache_path(self, parsed: GaussianParams, n_samples: int) -> Path:
         cache_key: str = self._cache_key(parsed, n_samples)
         return self.cache_dir / f"gaussian_{cache_key}.npz"
 
@@ -298,7 +298,7 @@ class DeconvolveDataset:
         self,
         config_path: Path | None = None,
         *,
-        params: GaussianConfig | None = None,
+        params: GaussianParams | None = None,
         n_samples: int = 10**6,
     ) -> DatasetSplits:
         """Generate (or load from cache) a Gaussian dataset and split it.
@@ -315,7 +315,7 @@ class DeconvolveDataset:
         if params is not None:
             if config_path is not None:
                 raise ValueError(_ONE_SOURCE_ONLY)
-            parsed: GaussianConfig = params
+            parsed: GaussianParams = params
         elif config_path is None:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:

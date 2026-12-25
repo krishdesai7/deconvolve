@@ -18,7 +18,6 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, override
 
-import msgspec
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
@@ -28,6 +27,7 @@ from deconvolve.coretypes import (
     Events,
     Objective,
     Populations,
+    config_to_builtins,
 )
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
 from deconvolve.training.engine import train
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import DatasetSplits, EventArray, GaussianConfig
+    from deconvolve.coretypes import DatasetSplits, EventArray, GaussianParams
     from deconvolve.evaluation.plotting import BaselineOverlay
     from numpy.typing import NDArray
 
@@ -154,10 +154,8 @@ def test_load_run_reads_a_config_written_by_save_run(
     """The round trip that matters: what _save_run writes, run() must read."""
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, gaussian_params=config_to_builtins(params))
 
     _reload(run_dir)
 
@@ -180,7 +178,7 @@ def test_load_run_forwards_recorded_seed_and_size(
     params = parse_gaussian_config(tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=msgspec.to_builtins(params.to_params()),
+        gaussian_params=config_to_builtins(params),
         data_seed=7,
         n_samples=600,
     )
@@ -198,7 +196,7 @@ def test_load_run_forwards_recorded_seed_and_size(
             self,
             config_path: Path | None = None,
             *,
-            params: GaussianConfig | None = None,
+            params: GaussianParams | None = None,
             n_samples: int = 10**6,
         ) -> DatasetSplits:
             seen["n_samples"] = n_samples
@@ -406,15 +404,15 @@ def test_run_omits_val_mmd_particle_without_truth(
     monkeypatch.chdir(tmp_path)
     splits: DatasetSplits = TestParticleCurve.truthless_splits(n=200)
     _ = (tmp_path / "gaussian.yaml").write_text(data=_GAUSSIAN_CONFIG)
-    params: GaussianConfig = parse_gaussian_config(tmp_path / "gaussian.yaml")
+    params: GaussianParams = parse_gaussian_config(tmp_path / "gaussian.yaml")
 
     def fake_prepare_gaussian(
-        config: GaussianConfig,
-        saved_config: GaussianConfig,
+        config: GaussianParams,
+        saved_config: GaussianParams,
         batch_size: int,
         n_samples: int,
         data_seed: int,
-    ) -> tuple[DatasetSplits, int, GaussianConfig]:
+    ) -> tuple[DatasetSplits, int, GaussianParams]:
         del config, saved_config, batch_size, n_samples, data_seed
         return splits, 1, params
 
@@ -607,10 +605,10 @@ def test_reload_sources_best_epoch_from_recorded_config(
     from `config.json` (`RunConfig.best_epoch`), not from a training result.
     """
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=msgspec.to_builtins(params.to_params()),
+        gaussian_params=config_to_builtins(params),
         best_epoch=7,
     )
 
@@ -714,10 +712,8 @@ def test_timing_writes_a_phase_breakdown_into_the_run_dir(
 
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, gaussian_params=config_to_builtins(params))
 
     timing.enable(True)
     try:
@@ -748,10 +744,8 @@ def test_no_timings_file_when_timing_is_off(
 
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, gaussian_params=config_to_builtins(params))
 
     was_enabled: bool = timing.is_enabled()
     timing.enable(False)

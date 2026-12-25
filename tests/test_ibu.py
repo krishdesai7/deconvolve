@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-import msgspec
 import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
@@ -17,6 +16,7 @@ from deconvolve.coretypes import (
     Populations,
     RunConfig,
     artifacts_dir,
+    convert_config,
 )
 from deconvolve.data import ArrayDataset, DeconvolveDataset
 from deconvolve.evaluation import evaluate
@@ -64,7 +64,7 @@ def _splits() -> DatasetSplits:
 
 
 def _config(**overrides: Any) -> RunConfig:
-    return msgspec.convert(run_config_dict(**overrides), type=RunConfig)
+    return convert_config(run_config_dict(**overrides), target=RunConfig)
 
 
 def test_assign_bins_saturates_underflow_and_overflow() -> None:
