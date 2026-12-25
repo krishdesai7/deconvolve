@@ -42,7 +42,8 @@ def cached_metrics(
     `companion` is the other file that pass writes. Both have to exist: metrics
     without it are a miss, so an interrupted pass is redone rather than trusted.
     """
-    if force or not (metrics_path.exists() and companion.exists()):
+    finished: bool = metrics_path.exists() and companion.exists()
+    if force or not finished:
         return None
     log.info("%s: %s exists, skipping (use --force)", run_dir.name, metrics_path.name)
     existing: dict[str, Any] = json.loads(s=metrics_path.read_text(encoding="utf-8"))
