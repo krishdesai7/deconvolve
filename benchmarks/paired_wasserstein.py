@@ -1,4 +1,4 @@
-"""Compare production and paired sliced W1 on one JAX device.
+"""Compare paired and separate scoring for sliced W1 or all per-axis metrics.
 
 srun -N1 -n1 --gpus-per-task=1 uv run benchmarks/paired_wasserstein.py
 uv run benchmarks/paired_wasserstein.py --allow-cpu --events 1024 --repeats 2
@@ -28,6 +28,8 @@ from deconvolve.coretypes import (
 from deconvolve.evaluation import metrics as m
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from deconvolve.coretypes import JointMetricRecord
 
 
@@ -71,6 +73,19 @@ def _inputs(args: argparse.Namespace) -> dict[str, m.DeviceSamples]:
             for i, name in enumerate(config.variable_names)
         ]
     )
+    if args.per_dim:
+        # IBU fits one weight vector per axis, so it scores columns separately.
+        levels = (
+            ("detector", test.data, test.mc.x),
+            ("particle", test.require_truth(), test.mc.z),
+        )
+        return {
+            f"{level}_{name}": m.DeviceSamples.from_host(
+                ref[:, i], comp[:, i], weights[i]
+            )
+            for level, ref, comp in levels
+            for i, name in enumerate(config.variable_names)
+        }
     joint = ibu.joint_weights(weights)
     return {
         "detector": m.DeviceSamples.from_host(test.data, test.mc.x, joint),
@@ -82,19 +97,70 @@ def _elapsed_ms(start: int) -> float:
     return (perf_counter_ns() - start) / 1_000_000
 
 
-def _compile(samples: m.DeviceSamples) -> dict[str, Any]:
-    """One block per executable. Compilation can include persistent cache hits."""
-    directions = jnp.asarray(
-        m._sliced_directions(samples.ref.shape[1])[:, : m._SLICED_BLOCK]
+N_BINS = 100
+
+
+@jax.jit
+def _paired_metrics_kernel(
+    ref: jax.Array, comp: jax.Array, weights: jax.Array, edges: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """Reuse the pooled sort, reference counts and comparison bin assignments."""
+    both = jnp.stack((jnp.ones_like(weights), weights))
+    distances: jax.Array = jax.vmap(m._cdf_gap_integral, in_axes=(None, None, 0))(
+        ref, comp, both
     )
-    args = (*m._standardize(samples), directions)
+    reference = m._counts(ref, edges, jnp.ones(ref.shape[0], dtype=STANDARD_PRECISION))
+    mean = jnp.mean(weights)
+    residuals = weights - mean
+    n_bins = edges.shape[1] - 1
+
+    def column(values: jax.Array, bins: jax.Array) -> tuple[jax.Array, jax.Array]:
+        # Preserve production's closed final bin and centered float32 scatter.
+        idx = jnp.clip(jnp.searchsorted(bins, values, side="right") - 1, 0, n_bins - 1)
+        empty = jnp.zeros(n_bins, dtype=STANDARD_PRECISION)
+        count = empty.at[idx].add(jnp.ones_like(weights))
+        return count, count * mean + empty.at[idx].add(residuals)
+
+    before, after = jax.vmap(column, in_axes=(1, 0))(comp, edges)
+    return distances, reference, before, after
+
+
+def _paired_metrics(samples: m.DeviceSamples) -> tuple[m.MetricSet, m.MetricSet]:
+    edges = jnp.asarray(m._bin_edges(samples.ref, samples.comp, N_BINS))
+    distances, reference, before, after = _paired_metrics_kernel(*samples, edges)
+    p = m._normalize(reference)
+    wd = np.asarray(distances, dtype=STANDARD_PRECISION)
+
+    def scores(i: int, counts: jax.Array) -> m.MetricSet:
+        q = m._normalize(counts)
+        return m.MetricSet(
+            wd[i], m._js_from_histograms(p, q), m._triangular_from_histograms(p, q)
+        )
+
+    return scores(0, before), scores(1, after)
+
+
+def _existing_metrics(samples: m.DeviceSamples) -> tuple[m.MetricSet, m.MetricSet]:
+    return m.metrics_per_dim(samples.unweighted(), N_BINS), m.metrics_per_dim(
+        samples, N_BINS
+    )
+
+
+def _compile(samples: m.DeviceSamples, *, per_dim: bool) -> dict[str, Any]:
+    """One kernel per executable. Compilation can include persistent cache hits."""
+    if per_dim:
+        args = (*samples, jnp.asarray(m._bin_edges(samples.ref, samples.comp, N_BINS)))
+        kernels = (m._metrics_kernel, _paired_metrics_kernel)
+    else:
+        directions = jnp.asarray(
+            m._sliced_directions(samples.ref.shape[1])[:, : m._SLICED_BLOCK]
+        )
+        args = (*m._standardize(samples), directions)
+        kernels = (m._projected_w1, m._paired_projected_w1)
     for array in args:
         _ = array.block_until_ready()
     report = {}
-    for name, kernel in (
-        ("existing", m._projected_w1),
-        ("paired", m._paired_projected_w1),
-    ):
+    for name, kernel in zip(("existing", "paired"), kernels, strict=True):
         start = perf_counter_ns()
         lowered = kernel.lower(*args)
         lower_ms = _elapsed_ms(start)
@@ -135,27 +201,30 @@ def _check(samples: m.DeviceSamples) -> dict[str, Any]:
     }
 
 
-def benchmark(samples: m.DeviceSamples, repeats: int, warmups: int) -> dict[str, Any]:
-    """One measurement includes all directions, both weights and host reductions."""
-    methods = (_unpaired_entry, m.joint_entry)
+def _measure[T](
+    samples: m.DeviceSamples,
+    repeats: int,
+    warmups: int,
+    existing: Callable[[m.DeviceSamples], T],
+    paired: Callable[[m.DeviceSamples], T],
+) -> tuple[dict[str, Any], list[tuple[T, T]]]:
+    """Time host-returning methods, alternating order and excluding warmups."""
+    methods = (existing, paired)
+    pairs: list[tuple[T, T]] = []
     for array in samples:
         _ = array.block_until_ready()
-    score_mismatches = 0
-    results: dict[int, JointMetricRecord] = {}
+    results: dict[int, T] = {}
     times = np.empty((repeats, 2), dtype=np.double)
     for i in range(-warmups, repeats):
         for j in (0, 1) if i % 2 == 0 else (1, 0):
             start = perf_counter_ns()
             result = methods[j](samples)
-            # Both paths synchronize every block via np.asarray before returning.
+            # All outputs have crossed to NumPy before the clock stops.
             elapsed = _elapsed_ms(start)
             if i >= 0:
                 times[i, j] = elapsed
             results[j] = result
-        for key in ("sliced_wasserstein_before", "sliced_wasserstein_after"):
-            if not np.isclose(results[1][key], results[0][key], rtol=RTOL, atol=ATOL):
-                score_mismatches += 1
-    agreement = _check(samples)
+        pairs.append((results[0], results[1]))
     medians = np.median(times, axis=0)
     return {
         "ref_shape": samples.ref.shape,
@@ -165,11 +234,48 @@ def benchmark(samples: m.DeviceSamples, repeats: int, warmups: int) -> dict[str,
         "existing_median_ms": float(medians[0]),
         "paired_median_ms": float(medians[1]),
         "speedup": float(medians[0] / medians[1]),
-        "existing": results[0],
-        "paired": results[1],
+    }, pairs
+
+
+def benchmark(samples: m.DeviceSamples, repeats: int, warmups: int) -> dict[str, Any]:
+    timing, pairs = _measure(samples, repeats, warmups, _unpaired_entry, m.joint_entry)
+    score_mismatches = 0
+    for expected, actual in pairs:
+        for key in ("sliced_wasserstein_before", "sliced_wasserstein_after"):
+            if not np.isclose(actual[key], expected[key], rtol=RTOL, atol=ATOL):
+                score_mismatches += 1
+    agreement = _check(samples)
+    return {
+        **timing,
+        "existing": pairs[-1][0],
+        "paired": pairs[-1][1],
         "agreement": {**agreement, "score_mismatches": score_mismatches},
         "passed": score_mismatches == 0 and agreement["projection_mismatches"] == 0,
     }
+
+
+def benchmark_per_dim(
+    samples: m.DeviceSamples, repeats: int, warmups: int
+) -> dict[str, Any]:
+    """Compare each metric on every axis, before and after weighting."""
+    timing, pairs = _measure(
+        samples, repeats, warmups, _existing_metrics, _paired_metrics
+    )
+    agreement = {}
+    passed = True
+    for i, stage in enumerate(("before", "after")):
+        for j, metric in enumerate(m.MetricSet._fields):
+            expected = np.stack([base[i][j] for base, _ in pairs])
+            actual = np.stack([candidate[i][j] for _, candidate in pairs])
+            close = np.isclose(actual, expected, rtol=RTOL, atol=ATOL)
+            passed = passed and bool(close.all())
+            agreement[f"{metric}_{stage}"] = {
+                "existing": expected[-1].tolist(),
+                "paired": actual[-1].tolist(),
+                "max_abs_by_axis": np.max(np.abs(actual - expected), axis=0).tolist(),
+                "mismatches": int(np.count_nonzero(~close)),
+            }
+    return {**timing, "agreement": agreement, "passed": passed}
 
 
 def main() -> None:
@@ -187,9 +293,16 @@ def main() -> None:
         "--allow-cpu", action="store_true", help="Allow local correctness checks"
     )
     _ = parser.add_argument(
-        "--output", type=Path, default=Path("paired_wasserstein.json")
+        "--per-dim",
+        action="store_true",
+        help="Compare W1, JS and triangular discrimination per axis",
     )
+    _ = parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.output is None:
+        args.output = Path(
+            "paired-metrics.json" if args.per_dim else "paired_wasserstein.json"
+        )
     if min(args.events, args.dim, args.warmups, args.repeats) < 1:
         parser.error("sizes, warmups and repeats must be positive")
     device = cast("Any", jax.devices()[0])
@@ -214,14 +327,22 @@ def main() -> None:
         "repeats": args.repeats,
         "rtol": RTOL,
         "atol": ATOL,
-        "projections": m.SLICED_PROJECTIONS,
-        "seed": m.SLICED_SEED,
-        "block": m._SLICED_BLOCK,
-        "kernels": _compile(next(iter(inputs.values()))),
+        "kernels": _compile(next(iter(inputs.values())), per_dim=args.per_dim),
     }
+    if args.per_dim:
+        report.update(mode="per_dim", n_bins=N_BINS)
+        run = benchmark_per_dim
+    else:
+        report.update(
+            mode="joint",
+            projections=m.SLICED_PROJECTIONS,
+            seed=m.SLICED_SEED,
+            block=m._SLICED_BLOCK,
+        )
+        run = benchmark
     levels = {}
     for name, samples in inputs.items():
-        row = benchmark(samples, args.repeats, args.warmups)
+        row = run(samples, args.repeats, args.warmups)
         levels[name] = row
         print(
             f"{name}  existing {row['existing_median_ms']:.3f} ms  "

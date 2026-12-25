@@ -861,7 +861,7 @@ default (`--events`, `--dim`). The script requires a GPU unless `--allow-cpu`
 is set for local smoke tests. It respects the job's JAX cache configuration.
 
 Each timed call computes both sliced W1 scores on device-resident inputs.
-The baseline calls production `joint_entry`. The candidate standardizes once
+The baseline runs the original two passes. Production `joint_entry` standardizes once
 and maps over the two weight vectors with common projected coordinates.
 Both use 128 directions, seed 0, blocks of 32, and synchronous host reads.
 Input preparation, compilation probes and numerical checks are outside the
@@ -876,3 +876,34 @@ mismatch writes the measurements and exits unsuccessfully. The percentage
 improvement is reported separately because it is unstable near zero distance.
 Kernel compilation times include possible cache loads. Temporary bytes are
 compiler estimates for one block, not measured peak GPU memory.
+
+## Paired per-dimension metrics on a GPU
+
+Use the same Slurm allocation and benchmark driver with `--per-dim`.
+
+```sh
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --per-dim --output "metrics-synthetic-${SLURM_JOB_ID}.json"
+
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --per-dim --run-dir runs/2026-12-24T191219Z \
+  --output "metrics-gaussian-${SLURM_JOB_ID}.json"
+```
+
+The synthetic case scores all six columns together with one weight vector,
+as Deconvolve and OmniFold do. The saved run follows IBU's separate calls
+for each variable at detector and particle level, using its fitted weights.
+Each row measures a complete before/after pair on device-resident samples,
+including bin edge construction, kernel execution, transfers and host reductions.
+
+The control calls production `metrics_per_dim` twice. The experimental kernel
+shares the pooled sort, 100-bin edges, reference histogram and comparison bin
+assignments. It preserves the centered scatter and host-side extended precision
+for both divergences. Production per-dimension scoring is unchanged.
+
+For Wasserstein-1, Jensen-Shannon divergence and triangular discrimination,
+`levels.*.agreement` records the final scores, mismatch counts and maximum
+absolute errors per axis across warmups and timed pairs. The same tolerances
+and exit status apply as above. Compilation and temporary memory estimates
+cover one invocation of each kernel. The control invokes its kernel twice
+per timed pair.
