@@ -182,6 +182,10 @@
   similarity_threshold = 0.7
 
 
+[tool.pyscn.output]
+  directory = ".cache/pyscn"
+
+
 [tool.pytest.ini_options]
   addopts        = "-xqn8 --dist worksteal --cov deconvolve"
   cache_dir      = ".cache/pytest"
