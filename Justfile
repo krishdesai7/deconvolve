@@ -44,10 +44,13 @@ workflows:
 
 # Reports go to .cache/pyscn/. Findings are for reference, so this is not part
 # of `validate` or `ci`.
+# One run per format: pyscn's -o takes a single format, and CI needs fixed names.
 # Report module structure, coupling and duplicated code.
 structure:
     mkdir -p .cache/pyscn
-    uv run --locked pyscn analyze --html --no-open --json --text src benchmarks scripts
+    uv run --locked pyscn analyze --html --no-open -o .cache/pyscn/report.html src benchmarks scripts
+    uv run --locked pyscn analyze --json --no-open -o .cache/pyscn/report.json src benchmarks scripts > /dev/null
+    uv run --locked pyscn analyze --text --no-open -o .cache/pyscn/report.txt src benchmarks scripts > /dev/null
 
 # Run tests, optionally forwarding arguments to pytest.
 test *args:
