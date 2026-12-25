@@ -8,7 +8,14 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Annotated, get_args, get_origin, get_type_hints
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    ClassVar,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from typer.models import ArgumentInfo
 
@@ -51,13 +58,15 @@ FROZEN_COMMANDS: Final[frozenset[tuple[LiteralString, ...]]] = frozenset(
 _CONTEXT_PARAMS: Final[frozenset[LiteralString]] = frozenset({"ctx", "context"})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CommandSpec:
     """Layerable option names and types at one node of the command tree."""
 
     options: dict[str, Any] = field(default_factory=dict)
     excluded: frozenset[str] = frozenset()
     children: dict[str, CommandSpec] = field(default_factory=dict)
+
+    __hash__: ClassVar[None] = None
 
 
 def _is_argument(annotation: Any, /) -> bool:
