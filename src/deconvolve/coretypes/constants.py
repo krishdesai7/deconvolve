@@ -320,7 +320,7 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
 
 
 DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=STANDARD_PRECISION)
-TRUTH_SENTINEL: Final = float(np.iinfo(int_type=np.short).min)
+TRUTH_SENTINEL: Final = STANDARD_PRECISION(np.iinfo(int_type=np.short).min)
 """Stands in for a particle-level value that does not exist.
 
 That happens in one place: a real measurement, which has data but no answer
@@ -346,6 +346,6 @@ float16's range (65504) that it survives a narrowing cast instead of becoming
 # `Populations.create` writes when there is no truth at all, so `has_truth`
 # would report the poisoned arm as having none and `require_truth()` would
 # refuse the particle-level comparison the check exists to make.
-POISON_SENTINEL: Final = -999.0
+POISON_SENTINEL: Final = STANDARD_PRECISION(-999.0)
 
 LOG2: Final = math.log(2.0)
