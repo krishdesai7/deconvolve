@@ -1,0 +1,143 @@
+{
+  "device": "NVIDIA A100-SXM4-80GB",
+  "backend": "gpu",
+  "python": "3.14.9",
+  "jax": "0.12.1",
+  "jaxlib": "0.12.1",
+  "numpy": "2.5.5",
+  "dtype": "float32",
+  "jax_enable_x64": false,
+  "cache_dir": null,
+  "xla_flags": null,
+  "slurm_job": "63862415",
+  "run_dir": "runs/2026-12-24T191219Z",
+  "warmups": 2,
+  "repeats": 10,
+  "rtol": 1e-05,
+  "atol": 1e-06,
+  "projections": 128,
+  "seed": 0,
+  "block": 32,
+  "kernels": {
+    "existing": {
+      "lower_ms": 18.377739,
+      "compile_or_load_ms": 812.011698,
+      "temporary_bytes": 153600272
+    },
+    "paired": {
+      "lower_ms": 19.429617,
+      "compile_or_load_ms": 369.276581,
+      "temporary_bytes": 109600784
+    }
+  },
+  "levels": {
+    "detector": {
+      "ref_shape": [
+        99964,
+        2
+      ],
+      "comp_shape": [
+        100036,
+        2
+      ],
+      "existing_ms": [
+        189.554628,
+        188.934998,
+        189.195492,
+        189.675282,
+        189.707565,
+        189.771689,
+        189.88584,
+        190.516993,
+        189.9326,
+        189.972007
+      ],
+      "paired_ms": [
+        98.762765,
+        98.583116,
+        99.079729,
+        99.107422,
+        98.354994,
+        98.918606,
+        98.993962,
+        98.695213,
+        98.505446,
+        99.003842
+      ],
+      "existing_median_ms": 189.73962699999998,
+      "paired_median_ms": 98.8406855,
+      "speedup": 1.9196510631242028,
+      "existing": {
+        "sliced_wasserstein_before": 0.1624842882156372,
+        "sliced_wasserstein_after": 0.06177882105112076,
+        "sliced_wasserstein_improvement_pct": 61.97858775789297
+      },
+      "paired": {
+        "sliced_wasserstein_before": 0.1624842882156372,
+        "sliced_wasserstein_after": 0.06177888065576553,
+        "sliced_wasserstein_improvement_pct": 61.978551074564734
+      },
+      "agreement": {
+        "projection_mismatches": 0,
+        "max_abs_before": 2.9802322387695312e-08,
+        "max_abs_after": 3.8743019104003906e-07,
+        "score_mismatches": 0
+      },
+      "passed": true
+    },
+    "particle": {
+      "ref_shape": [
+        99964,
+        2
+      ],
+      "comp_shape": [
+        100036,
+        2
+      ],
+      "existing_ms": [
+        190.176743,
+        189.467139,
+        189.920888,
+        189.225361,
+        189.650194,
+        189.692315,
+        189.714057,
+        188.798173,
+        189.386583,
+        189.94669
+      ],
+      "paired_ms": [
+        98.111693,
+        99.141909,
+        98.205495,
+        98.344454,
+        99.146628,
+        98.448146,
+        98.893728,
+        98.405162,
+        98.711836,
+        97.718561
+      ],
+      "existing_median_ms": 189.6712545,
+      "paired_median_ms": 98.426654,
+      "speedup": 1.927031416713607,
+      "existing": {
+        "sliced_wasserstein_before": 0.19313174486160278,
+        "sliced_wasserstein_after": 0.07613284885883331,
+        "sliced_wasserstein_improvement_pct": 60.57983688109393
+      },
+      "paired": {
+        "sliced_wasserstein_before": 0.19313175976276398,
+        "sliced_wasserstein_after": 0.07613295316696167,
+        "sliced_wasserstein_improvement_pct": 60.57978591378206
+      },
+      "agreement": {
+        "projection_mismatches": 0,
+        "max_abs_before": 2.9802322387695312e-08,
+        "max_abs_after": 3.762543201446533e-07,
+        "score_mismatches": 0
+      },
+      "passed": true
+    }
+  }
+}

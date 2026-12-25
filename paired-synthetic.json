@@ -1,0 +1,89 @@
+{
+  "device": "NVIDIA A100-SXM4-80GB",
+  "backend": "gpu",
+  "python": "3.14.9",
+  "jax": "0.12.1",
+  "jaxlib": "0.12.1",
+  "numpy": "2.5.5",
+  "dtype": "float32",
+  "jax_enable_x64": false,
+  "cache_dir": null,
+  "xla_flags": null,
+  "slurm_job": "63862415",
+  "run_dir": null,
+  "warmups": 2,
+  "repeats": 10,
+  "rtol": 1e-05,
+  "atol": 1e-06,
+  "projections": 128,
+  "seed": 0,
+  "block": 32,
+  "kernels": {
+    "existing": {
+      "lower_ms": 27.301296,
+      "compile_or_load_ms": 828.46535,
+      "temporary_bytes": 153600272
+    },
+    "paired": {
+      "lower_ms": 18.980017,
+      "compile_or_load_ms": 361.797582,
+      "temporary_bytes": 109600272
+    }
+  },
+  "levels": {
+    "synthetic": {
+      "ref_shape": [
+        100000,
+        6
+      ],
+      "comp_shape": [
+        100000,
+        6
+      ],
+      "existing_ms": [
+        183.962125,
+        183.043325,
+        183.14885,
+        182.808881,
+        184.01079,
+        183.165422,
+        183.541521,
+        182.597993,
+        182.984782,
+        183.630323
+      ],
+      "paired_ms": [
+        98.634627,
+        99.387544,
+        98.349143,
+        98.568037,
+        98.679533,
+        99.129245,
+        98.092827,
+        98.724189,
+        99.08059,
+        98.943074
+      ],
+      "existing_median_ms": 183.157136,
+      "paired_median_ms": 98.70186100000001,
+      "speedup": 1.8556604115093636,
+      "existing": {
+        "sliced_wasserstein_before": 0.09955647587776184,
+        "sliced_wasserstein_after": 0.00549938902258873,
+        "sliced_wasserstein_improvement_pct": 94.47611119808919
+      },
+      "paired": {
+        "sliced_wasserstein_before": 0.09955647587776184,
+        "sliced_wasserstein_after": 0.005499389488250017,
+        "sliced_wasserstein_improvement_pct": 94.47611073035338
+      },
+      "agreement": {
+        "projection_mismatches": 0,
+        "max_abs_before": 2.9802322387695312e-08,
+        "max_abs_after": 9.313225746154785e-10,
+        "score_mismatches": 0
+      },
+      "passed": true
+    }
+  }
+}
