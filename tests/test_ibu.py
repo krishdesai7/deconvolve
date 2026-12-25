@@ -192,7 +192,9 @@ def test_unfold_variable_reports_insufficient_bins_as_skip(
     assert result.outcome.skip_reason == "fewer than two purity bins"
     assert result.reweighting is None
     np.testing.assert_array_equal(
-        result.weights_for(np.array([0.4, 0.6], dtype=STANDARD_PRECISION)), [1.0, 1.0]
+        result.weights_for(np.array([0.4, 0.6], dtype=STANDARD_PRECISION)),
+        np.ones(shape=2, dtype=STANDARD_PRECISION),
+        strict=True,
     )
 
 
