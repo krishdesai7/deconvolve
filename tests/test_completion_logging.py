@@ -92,12 +92,11 @@ def test_evaluation_records_metrics_artifact_completion(
         return np.ones(2)
 
     monkeypatch.setattr(evaluate, "get_weights", fake_get_weights)
+    scores = MetricSet(
+        np.array([1.0], dtype=STANDARD_PRECISION), np.array([0.5]), np.array([0.25])
+    )
     monkeypatch.setattr(
-        evaluate,
-        "metrics_per_dim",
-        lambda *_args, **_kwargs: MetricSet(
-            np.array([1.0]), np.array([0.5]), np.array([0.25])
-        ),
+        evaluate, "paired_metrics_per_dim", lambda _samples: (scores, scores)
     )
     monkeypatch.setattr(evaluate, "render_metrics", lambda *_args, **_kwargs: None)
 

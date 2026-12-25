@@ -23,8 +23,8 @@ Three things this is careful about, each of which an earlier version got wrong:
   after. Re-implementing
   that inline is how the earlier version came to measure four passes over five
   times too many rows. Note that `evaluate_run` itself no longer makes those 12
-  passes --- it goes through `metrics_per_dim`, which shares one histogram
-  between the two divergences --- so this is an upper bound on what it spends.
+  passes. It uses `paired_metrics_per_dim` to share sorting and histogram
+  work across weightings, so this is an upper bound on per-axis scoring.
 * Metric cost is fixed per run while training cost scales with epochs, so the
   fraction is meaningless without the epoch count attached to it.
 """

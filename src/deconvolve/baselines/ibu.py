@@ -35,7 +35,7 @@ from ..evaluation import (
     joint_entry,
     render_metrics,
 )
-from ..evaluation.metrics import metric_entry, metrics_per_dim
+from ..evaluation.metrics import metric_entry, paired_metrics_per_dim
 from ..instrumentation import timing
 from ..training import EPS
 from ._shared import cached_metrics, load_populations
@@ -410,12 +410,9 @@ def evaluate_dimension(
     weights: EventArray,
 ) -> MetricRecord:
     """Score one dimension before and after reweighting `comparison`."""
-    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
-    return metric_entry(
-        before=metrics_per_dim(samples=after.unweighted()),
-        after=metrics_per_dim(samples=after),
-        index=0,
-    )
+    samples = DeviceSamples.from_host(reference, comparison, weights)
+    before, after = paired_metrics_per_dim(samples)
+    return metric_entry(before=before, after=after, index=0)
 
 
 def evaluate_joint(

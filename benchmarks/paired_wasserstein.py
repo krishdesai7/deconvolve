@@ -100,44 +100,8 @@ def _elapsed_ms(start: int) -> float:
 N_BINS = 100
 
 
-@jax.jit
-def _paired_metrics_kernel(
-    ref: jax.Array, comp: jax.Array, weights: jax.Array, edges: jax.Array
-) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
-    """Reuse the pooled sort, reference counts and comparison bin assignments."""
-    both = jnp.stack((jnp.ones_like(weights), weights))
-    distances: jax.Array = jax.vmap(m._cdf_gap_integral, in_axes=(None, None, 0))(
-        ref, comp, both
-    )
-    reference = m._counts(ref, edges, jnp.ones(ref.shape[0], dtype=STANDARD_PRECISION))
-    mean = jnp.mean(weights)
-    residuals = weights - mean
-    n_bins = edges.shape[1] - 1
-
-    def column(values: jax.Array, bins: jax.Array) -> tuple[jax.Array, jax.Array]:
-        # Preserve production's closed final bin and centered float32 scatter.
-        idx = jnp.clip(jnp.searchsorted(bins, values, side="right") - 1, 0, n_bins - 1)
-        empty = jnp.zeros(n_bins, dtype=STANDARD_PRECISION)
-        count = empty.at[idx].add(jnp.ones_like(weights))
-        return count, count * mean + empty.at[idx].add(residuals)
-
-    before, after = jax.vmap(column, in_axes=(1, 0))(comp, edges)
-    return distances, reference, before, after
-
-
 def _paired_metrics(samples: m.DeviceSamples) -> tuple[m.MetricSet, m.MetricSet]:
-    edges = jnp.asarray(m._bin_edges(samples.ref, samples.comp, N_BINS))
-    distances, reference, before, after = _paired_metrics_kernel(*samples, edges)
-    p = m._normalize(reference)
-    wd = np.asarray(distances, dtype=STANDARD_PRECISION)
-
-    def scores(i: int, counts: jax.Array) -> m.MetricSet:
-        q = m._normalize(counts)
-        return m.MetricSet(
-            wd[i], m._js_from_histograms(p, q), m._triangular_from_histograms(p, q)
-        )
-
-    return scores(0, before), scores(1, after)
+    return m.paired_metrics_per_dim(samples, N_BINS)
 
 
 def _existing_metrics(samples: m.DeviceSamples) -> tuple[m.MetricSet, m.MetricSet]:
@@ -150,7 +114,7 @@ def _compile(samples: m.DeviceSamples, *, per_dim: bool) -> dict[str, Any]:
     """One kernel per executable. Compilation can include persistent cache hits."""
     if per_dim:
         args = (*samples, jnp.asarray(m._bin_edges(samples.ref, samples.comp, N_BINS)))
-        kernels = (m._metrics_kernel, _paired_metrics_kernel)
+        kernels = (m._metrics_kernel, m._paired_metrics_kernel)
     else:
         directions = jnp.asarray(
             m._sliced_directions(samples.ref.shape[1])[:, : m._SLICED_BLOCK]

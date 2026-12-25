@@ -18,7 +18,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
-from .metrics import DeviceSamples, joint_entry, metric_entry, metrics_per_dim
+from .metrics import DeviceSamples, joint_entry, metric_entry, paired_metrics_per_dim
 from .runs import apply_to_runs, get_weights, load_splits, warn_if_no_joint
 from .tables import render_metrics
 
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
         Populations,
         RunConfig,
     )
-    from .metrics import MetricSet
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -57,8 +56,7 @@ def score_populations(
         ("particle", test.require_truth(), test.mc.z),
     ]:
         samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
-        before: MetricSet = metrics_per_dim(samples.unweighted())
-        after: MetricSet = metrics_per_dim(samples)
+        before, after = paired_metrics_per_dim(samples)
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = metric_entry(before, after, index=i)
         joint[level] = joint_entry(samples)

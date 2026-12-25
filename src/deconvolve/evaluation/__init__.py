@@ -10,6 +10,7 @@ from .metrics import (
     DeviceSamples,
     MetricSet,
     joint_entry,
+    paired_metrics_per_dim,
 )
 from .plotting import (
     ALPHA_DECONVOLVE,
@@ -64,6 +65,7 @@ __all__: Final[Sequence[str]] = (
     "joint_entry",
     "metrics",
     "omnifold_overlay",
+    "paired_metrics_per_dim",
     "plot_levels",
     "plot_losses",
     "plot_selection",

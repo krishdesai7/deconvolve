@@ -121,8 +121,10 @@ def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
     return edges.astype(STANDARD_PRECISION)
 
 
-def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
-    """Weighted bin counts per column, `(dim, n_bins)`.
+def _paired_counts(
+    x: JaxArray, edges: JaxArray, weights: JaxArray
+) -> tuple[JaxArray, JaxArray]:
+    """Unweighted and weighted bin counts per column, each `(dim, n_bins)`.
 
     `searchsorted(..., "right") - 1` reproduces `np.histogram`'s placement
     against explicit edges; the clip is its closed last bin, which is where
@@ -154,7 +156,7 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
     mean_weight: JaxArray = jnp.mean(a=weights)
     residuals: JaxArray = weights - mean_weight
 
-    def one_column(col: JaxArray, col_edges: JaxArray) -> JaxArray:
+    def one_column(col: JaxArray, col_edges: JaxArray) -> tuple[JaxArray, JaxArray]:
         index: JaxArray = jnp.clip(
             jnp.searchsorted(a=col_edges, v=col, side="right") - 1,
             min=0,
@@ -163,11 +165,16 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
         empty: JaxArray = jnp.zeros(shape=(n_bins,), dtype=STANDARD_PRECISION)
         count: JaxArray = empty.at[index].add(values=jnp.ones_like(a=residuals))
         residual: JaxArray = empty.at[index].add(values=residuals)
-        return count * mean_weight + residual
+        return count, count * mean_weight + residual
 
     # arguments must be positional, not keyword, for vmap
-    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    counts: tuple[JaxArray, JaxArray] = jax.vmap(one_column, in_axes=(1, 0))(x, edges)
     return counts
+
+
+def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
+    """Weighted counts use the same centered scatter as the paired path."""
+    return _paired_counts(x, edges, weights)[1]
 
 
 def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxArray:
@@ -206,6 +213,15 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
     return jnp.sum(a=jnp.abs(gap[:-1]) * jnp.diff(a=values, axis=0), axis=0)
 
 
+def _paired_w1(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxArray:
+    """Map over the signed masses while keeping the pooled order shared."""
+    both = jnp.stack((jnp.ones_like(weights), weights))
+    distances: JaxArray = jax.vmap(_cdf_gap_integral, in_axes=(None, None, 0))(
+        ref, comp, both
+    )
+    return distances
+
+
 @jax.jit
 def _histogram_kernel(
     ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
@@ -224,6 +240,16 @@ def _metrics_kernel(
         _counts(ref, edges, weights=ones),
         _counts(comp, edges, weights),
     )
+
+
+@jax.jit
+def _paired_metrics_kernel(
+    ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
+) -> tuple[JaxArray, JaxArray, JaxArray, JaxArray]:
+    """Compute both distances and the three distinct histograms in one pass."""
+    reference = _counts(ref, edges, _unit_weights(ref.shape[0]))
+    before, after = _paired_counts(comp, edges, weights)
+    return _paired_w1(ref, comp, weights), reference, before, after
 
 
 def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
@@ -357,27 +383,50 @@ class MetricSet(NamedTuple):
     triangular: NDArray[EXTENDED_PRECISION]
 
 
+def _metric_set(
+    distance: EventArray,
+    p: NDArray[EXTENDED_PRECISION],
+    q: NDArray[EXTENDED_PRECISION],
+) -> MetricSet:
+    """Both divergences use the same normalized histograms."""
+    return MetricSet(
+        wasserstein=distance,
+        jensenshannon=_js_from_histograms(p, q),
+        triangular=_triangular_from_histograms(p, q),
+    )
+
+
 def metrics_per_dim(
     samples: DeviceSamples,
     n_bins: int = 100,
 ) -> MetricSet:
-    """All three metrics in one device pass.
-
-    The two divergences read the *same* pair of histograms. Called through
-    `js_per_dim` and `triangular_per_dim` they would each build their own,
-    which is two identical scatters over the full sample for two reductions
-    over `dim x n_bins` values -- the reason `evaluate_run` goes through here
-    and the single-metric helpers stay for the callers that want one number.
-    """
+    """All three metrics for a single weighting in one device pass."""
     ref, comp, weights = samples
     edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
     distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
-    p: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_ref)
-    q: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_comp)
-    return MetricSet(
-        wasserstein=np.asarray(a=distance, dtype=STANDARD_PRECISION),
-        jensenshannon=_js_from_histograms(p, q),
-        triangular=_triangular_from_histograms(p, q),
+    return _metric_set(
+        np.asarray(distance, dtype=STANDARD_PRECISION),
+        _normalize(h_ref),
+        _normalize(h_comp),
+    )
+
+
+def paired_metrics_per_dim(
+    samples: DeviceSamples,
+    n_bins: int = 100,
+) -> tuple[MetricSet, MetricSet]:
+    """Return per-axis metrics before and after weighting the comparison sample.
+
+    Only the masses change. Both results share the pooled sort, histogram
+    boundaries, bin assignments and normalized reference distribution.
+    """
+    edges = jnp.asarray(_bin_edges(samples.ref, samples.comp, n_bins))
+    distances, reference, before, after = _paired_metrics_kernel(*samples, edges)
+    p = _normalize(reference)
+    wd = np.asarray(distances, dtype=STANDARD_PRECISION)
+    return (
+        _metric_set(wd[0], p, _normalize(before)),
+        _metric_set(wd[1], p, _normalize(after)),
     )
 
 
@@ -441,11 +490,7 @@ def _paired_projected_w1(
     ref: JaxArray, comp: JaxArray, weights: JaxArray, directions: JaxArray
 ) -> JaxArray:
     """Before and after distances, sharing the projection and pooled sort."""
-    both = jnp.stack((jnp.ones_like(weights), weights))
-    distances: JaxArray = jax.vmap(_cdf_gap_integral, in_axes=(None, None, 0))(
-        _project(ref, directions), _project(comp, directions), both
-    )
-    return distances
+    return _paired_w1(_project(ref, directions), _project(comp, directions), weights)
 
 
 def _standardize(samples: DeviceSamples) -> DeviceSamples:

@@ -896,10 +896,10 @@ for each variable at detector and particle level, using its fitted weights.
 Each row measures a complete before/after pair on device-resident samples,
 including bin edge construction, kernel execution, transfers and host reductions.
 
-The control calls production `metrics_per_dim` twice. The experimental kernel
+The control calls production `metrics_per_dim` twice. Production `paired_metrics_per_dim`
 shares the pooled sort, 100-bin edges, reference histogram and comparison bin
 assignments. It preserves the centered scatter and host-side extended precision
-for both divergences. Production per-dimension scoring is unchanged.
+for both divergences.
 
 For Wasserstein-1, Jensen-Shannon divergence and triangular discrimination,
 `levels.*.agreement` records the final scores, mismatch counts and maximum
