@@ -46,9 +46,9 @@ if TYPE_CHECKING:
         RunConfig,
         UnfoldingPopulations,
     )
+    from ..coretypes.constants import OMNIFOLD_TIMING_DTYPE
 
-    # The worker writes float32 timings even when event precision changes.
-    type WorkerTimings = Mapping[str, NDArray[np.single]]
+    type WorkerTimings = Mapping[str, NDArray[OMNIFOLD_TIMING_DTYPE]]
 
 logger: Logger = logging.getLogger(name=__name__)
 

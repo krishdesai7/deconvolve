@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 # float64 within 3.5 sigma of each other on unfolding improvement -- see
 # `benchmarks/precision.py`. Everything
 # downstream -- the containers, the models, `JAX_ENABLE_X64` -- follows from
-# this line, and nothing else names a float32 type.
+# this line. External file formats can have their own fixed precision.
 #
 # Deliberately without `Final`: a bare assignment is a type alias as well as a
 # value, so `dtype=STANDARD_PRECISION` and `NDArray[STANDARD_PRECISION]` both
@@ -41,6 +41,9 @@ STANDARD_PRECISION = np.single
 # It never reaches a network, and `JAX_ENABLE_X64` does not follow it. A bare
 # assignment for the same reason as `STANDARD_PRECISION`.
 EXTENDED_PRECISION = np.double
+
+# Fixed by the isolated OmniFold worker's NPZ format, independent of event dtype.
+OMNIFOLD_TIMING_DTYPE = np.single
 
 DEFAULT_LAMBDA_DISPERSION: Final = {
     Objective.bce: 0.015,
