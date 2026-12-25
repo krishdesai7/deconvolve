@@ -113,13 +113,15 @@ def discover(cwd: Path, environ: Mapping[str, str]) -> tuple[Layer, ...]:
     return tuple(found)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Resolved:
     """Merged values, where each came from, and the files consulted."""
 
     values: dict[tuple[str, ...], dict[str, Any]]
     origins: dict[tuple[str, ...], dict[str, str]]
     layers: tuple[Layer, ...]
+
+    __hash__: ClassVar[None] = None
 
 
 def _normalize(key: str, /) -> str:
