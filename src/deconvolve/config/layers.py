@@ -83,7 +83,7 @@ def _project_layer_in(directory: Path, /) -> Layer | None:
     table: dict[str, Any] | None = _table(_parse(pyproject), _PYPROJECT_TABLE)
     if table is None:
         # A pyproject with no `[tool.deconvolve]` is not a config file, so it does not
-        # stop the walk an outer directory may still hold the real one.
+        # stop the walk; an outer directory may still hold the real one.
         return None
     return Layer(origin=f"pyproject.toml:{pyproject}", data=table)
 

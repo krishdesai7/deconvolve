@@ -108,7 +108,7 @@ def _invoke(worker: Path, in_path: Path, out_path: Path) -> None:
         )
     except FileNotFoundError as error:
         raise RuntimeError(
-            "`uv` not found on PATH. The OmniFold baseline runs its worker through"
+            "`uv` not found on PATH. The OmniFold baseline runs its worker through "
             "`uv run`, which provisions the TensorFlow environment. Please install uv."
         ) from error
 
