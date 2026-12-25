@@ -189,11 +189,9 @@ class TestInvocation:
         """Otherwise uv rewrites a stale lock and changes the baseline silently."""
         commands: list[list[str]] = []
 
-        def fake_run(
-            command: list[str], **_: object
-        ) -> subprocess.CompletedProcess[str]:
-            commands.append(command)
-            return subprocess.CompletedProcess(command, 0, "", "")
+        def fake_run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
 
         monkeypatch.setattr(omnifold_host.subprocess, "run", fake_run)
         omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
@@ -270,10 +268,10 @@ class TestUnfold:
         seen: list[dict[str, str]] = []
 
         def _record(
-            command: list[str], *, env: dict[str, str], **_kwargs: object
+            args: list[str], *, env: dict[str, str], **_kwargs: object
         ) -> subprocess.CompletedProcess[str]:
             seen.append(env)
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
         monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/local/cuda-13.2/lib64")
         monkeypatch.setenv("DECONVOLVE_TEST_SENTINEL", "kept")
@@ -314,7 +312,7 @@ class TestUnfold:
             raise FileNotFoundError(2, "No such file or directory: 'uv'")
 
         monkeypatch.setattr(subprocess, "run", _no_uv)
-        with pytest.raises(RuntimeError, match="uv` was not found on PATH"):
+        with pytest.raises(RuntimeError, match="uv` not found on PATH"):
             _ = omnifold_host.unfold(
                 x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
                 x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
@@ -368,7 +366,7 @@ class TestEvaluateSingle:
             json.dumps(run_config_dict(dim=dim, n_samples=n, batch_size=8))
         )
 
-        monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+        monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
 
         def _stub_unfold(**kwargs: object) -> EventArray:
             target = kwargs["z_target"]

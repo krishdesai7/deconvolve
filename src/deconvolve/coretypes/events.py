@@ -1,16 +1,13 @@
-"""The event data model, in its two representations.
+"""The event data model, in two representations.
 
-`Populations` is the view that represents the physical sources of events, and
-`ZXY` that represents the events as they exist in a ML pipeline. Conversion
-between the two is not strictly lossless. Converting from `ZXY` to populations
-discards ordering information. Converting from `Populations` to `ZXY` is,
-however, lossless. Weight vectors are indexed against a `Populations`, never
-against a `ZXY`, so nothing should round-trip.
+`Populations` represents the physical sources of events, and `ZXY` that represents the
+events as they exist in a ML pipeline. Interconversion is not lossless. Converting `ZXY`
+to populations discards ordering information. Converting `Populations` to `ZXY` is
+lossless. Weight vectors are indexed to `Populations` so nothing should round-trip.
 
-The various event dataclasses take `eq=False` because they hold arrays: a
-generated `__eq__` compares fields with `==` and a generated `__hash__` hashes
-them. Both operations raise when called on arrays. They can only be compared
-for identity.
+The various event dataclasses take `eq=False` because they hold arrays: a generated
+`__eq__` compares fields with `==` and a generated `__hash__` hashes them. Both
+operations raise when called on arrays. They can only be compared for identity.
 """
 
 from __future__ import annotations
@@ -47,8 +44,7 @@ class Split(Flag):
 class Events:
     """A corresponding pair of particle-level `z` and detector-level `x` events.
 
-    The arrays are row-aligned: row `i` of each is the same event seen at the
-    two levels.
+    The arrays are row-aligned: row `i` of each is the same event at the two levels.
     """
 
     z: EventArray
@@ -57,8 +53,8 @@ class Events:
     def __post_init__(self) -> None:
         if self.z.shape[0] != self.x.shape[0]:
             raise ValueError(
-                f"z has {self.z.shape[0]} rows and x has {self.x.shape[0]}; "
-                "particle and detector level arrays must be row-aligned"
+                f"z has {self.z.shape[0]} rows, x has {self.x.shape[0]}; particle and "
+                "detector level arrays must be row-aligned"
             )
 
     @property
@@ -79,16 +75,17 @@ class Events:
 
 
 def _check_event_array(name: str, array: EventArray, /) -> None:
-    """One array is at the pinned dtype, 2-D `(events, features)`, and finite."""
+    """The array is at the pinned dtype, 2-D `(events, features)`, and finite."""
     if array.dtype != STANDARD_PRECISION:
         raise ValueError(
-            f"{name} is {array.dtype}; events must be "
-            f"{np.dtype(STANDARD_PRECISION)}, narrowed where the source builds them"
+            f"{name} is {array.dtype}; events must be {
+                np.dtype(dtype=STANDARD_PRECISION)
+            }, narrowed where the source builds them"
         )
     if array.ndim != 2:
         raise ValueError(
-            f"{name} has shape {array.shape}; events must be 2-D, "
-            "(events, features), even with a single feature"
+            f"{name} has shape {array.shape}; events must be 2-D, (events, features), "
+            "even with a single feature"
         )
     if not np.all(a=np.isfinite(array)):
         raise ValueError(f"{name} has NaN or infinite values; events must be finite")
@@ -98,20 +95,16 @@ def _check_event_array(name: str, array: EventArray, /) -> None:
 class Populations:
     """The physics view of a labelled sample.
 
-    Use the constructor when there is a `truth`, and `create` when there is
-    none, as with a real measurement: it fills `truth` with
-    `deconvolve.coretypes.constants.TRUTH_SENTINEL`, so the field itself is
-    always present.
+    Use the constructor when there is a `truth`, and `create` when there is none, e.g.
+    real measurement fills `truth` with `deconvolve.coretypes.constants.TRUTH_SENTINEL`,
+    so the field itself is always present.
 
     Attributes:
-        mc: The simulation, its particle level generation (`mc.z`) paired per
-            event with the corresponding detector level simulation (`mc.x`);
-            that pairing is used to build a response matrix.
-        data: The natural measurement.
-        truth: The particle-level answer key. It exists only because every
-            dataset here is a closure test. A real measurement has no such
-            array, and no network may ever see it. Keeping it out of `mc`
-            means a function handed the MC cannot reach it.
+        mc: Particle-level Generation (`mc.z`) paired per event with the corresponding
+            detector-level Simulation (`mc.x`). The pairing encodes the response matrix.
+        data: Natural measurement.
+        truth: Particle-level answer key. Only for closure tests. A real measurement has
+            no such array. No network ever sees it.
     """
 
     mc: Events
@@ -119,17 +112,13 @@ class Populations:
     truth: EventArray
 
     def __post_init__(self) -> None:
-        # `EventArray` pins the dtype for the type checkers only, so a source
-        # that forgot to narrow would otherwise travel as far as the first
-        # jitted function, which fails far from the cause or silently casts.
-        # Every source builds one of these, which makes it the one boundary
-        # worth checking at run time.
         arrays: dict[str, EventArray] = {
             "mc.z": self.mc.z,
             "mc.x": self.mc.x,
             "data": self.data,
             "truth": self.truth,
         }
+        # Early runtime check for invalid arrays.
         for name, array in arrays.items():
             _check_event_array(name, array)
         self._check_alignment(arrays)
@@ -142,19 +131,18 @@ class Populations:
         ):
             if array.shape[1] != arrays[reference].shape[1]:
                 raise ValueError(
-                    f"{name} has {array.shape[1]} features and {reference} has "
-                    f"{arrays[reference].shape[1]}; they describe the same "
-                    "observables"
+                    f"{name} has {array.shape[1]} features; {reference} has "
+                    f"{arrays[reference].shape[1]} features for the same observables"
                 )
         if self.data.shape[0] != self.truth.shape[0]:
             raise ValueError(
-                f"data has {self.data.shape[0]} rows and truth has "
-                f"{self.truth.shape[0]}; both describe the same nature events"
+                f"data has {self.data.shape[0]} rows; truth has {self.truth.shape[0]}; "
+                "both describe the same nature events"
             )
         if len(self.mc) == 0 or self.data.shape[0] == 0:
             raise ValueError(
-                f"populations must be nonempty, got {self.data.shape[0]} nature "
-                f"and {len(self.mc)} MC events"
+                f"populations must be nonempty, got {self.data.shape[0]} nature and "
+                f"{len(self.mc)} MC events"
             )
 
     @classmethod
@@ -166,33 +154,32 @@ class Populations:
     ) -> Self:
         """Build a sample, filling `truth` with `TRUTH_SENTINEL` if there is none.
 
-        A real measurement has no answer key. Filling the field rather than
-        dropping it keeps one type for both cases, and keeps the sample
-        trainable: the nature rows of `z` are `truth`, so they reach the
-        generator, and only a finite value there lets `normalize_weights`
-        annihilate them as intended. See
-        `deconvolve.coretypes.constants.TRUTH_SENTINEL` for why not NaN.
+        A real measurement has no truth. Filling the field rather than dropping it keeps
+        one type for both cases, and keeps the sample trainable: the nature rows of `z`
+        are `truth`, so they reach the generator, and `normalize_weights` can annihilate
+        them. See `deconvolve.coretypes.constants.TRUTH_SENTINEL` for why not NaN.
 
-        `truth` is particle level, so it takes its columns from `mc.z` and its
-        rows from `data`.
+        `truth` takes its columns from `mc.z` and its rows from `data`.
         """
-        resolved_truth: EventArray = (
-            truth
+        return cls(
+            mc=mc,
+            data=data,
+            truth=truth
             if truth is not None
             else np.full(
-                (data.shape[0], *mc.z.shape[1:]), TRUTH_SENTINEL, dtype=mc.z.dtype
-            )
+                shape=(data.shape[0], *mc.z.shape[1:]),
+                fill_value=TRUTH_SENTINEL,
+                dtype=mc.z.dtype,
+            ),
         )
-        return cls(mc=mc, data=data, truth=resolved_truth)
 
     @property
     def has_truth(self) -> bool:
         """Whether the sample has a particle-level answer key.
 
-        `False` if `truth` is populated with `TRUTH_SENTINEL`. Any metric
-        computed against a sentinel `truth` is meaningless but finite, so
-        unfolding code that scores against the particle level has to ask
-        rather than wait to be told.
+        `False` if `truth` is populated with `TRUTH_SENTINEL`. Any metric computed
+        against a sentinel `truth` is meaningless but finite, so unfolding code that
+        scores against the particle level has to ask rather than wait to be told.
         """
         return not np.all(a=self.truth == TRUTH_SENTINEL)
 

@@ -90,7 +90,7 @@ def test_saturating_counts_conserve_observed_population() -> None:
 def test_load_populations_names_response_and_test_populations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
     fit, test = shared.load_populations(_config(dim=1))
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
@@ -113,7 +113,7 @@ def test_the_fit_population_contains_no_test_event(
     ever comes back.
     """
     splits = _splits()
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: splits)
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: splits)
     fit, test = shared.load_populations(_config(dim=1))
 
     def z_values(pops: Populations) -> set[float]:
@@ -289,7 +289,7 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
 
 @pytest.mark.parametrize(
     ("corrupt_call", "population"),
-    [(1, "prior"), (2, "observed")],
+    [(1, "MC"), (2, "Data")],
 )
 def test_unfold_variable_reports_population_count_mismatch(
     monkeypatch: pytest.MonkeyPatch, corrupt_call: int, population: str
@@ -350,7 +350,7 @@ def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
 def test_run_and_evaluate_returns_named_aligned_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
