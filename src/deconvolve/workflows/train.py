@@ -9,10 +9,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..coretypes import (
-    EVENT_DTYPE,
     JET_OBS,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
+    STANDARD_PRECISION,
     DatasetName,
     Objective,
     RunConfig,
@@ -47,8 +47,8 @@ from ..training import (
     subsample_indices,
     train,
 )
-from ..training.engine import _weights_per_epoch
 from ..training.models import load_model
+from ..training.selection import weights_per_epoch
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -112,7 +112,7 @@ def _prepare_jets(
     data_seed: int,
 ) -> tuple[DatasetSplits, int, list[VarInfo]]:
     """Build jet splits plus the per-variable metadata the plots need."""
-    std_params: dict[str, tuple[EVENT_DTYPE, EVENT_DTYPE]]
+    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
     splits, dim, std_params = load_jet_dataset(
         n_samples=n_samples,
         batch_size=batch_size,
@@ -354,16 +354,16 @@ def _particle_curve(
     against. Selection has already happened by the time this runs, so nothing
     the generator saw depends on it.
 
-    Unlike `engine.py`'s detector-level selection, calling `.partition()` here
+    Unlike `selection.py`'s detector-level selection, calling `.partition()` here
     is correct: this runs outside the trace, after selection, and needs the
-    answer key `engine.py` must never see.
+    answer key `selection.py` must never see.
     """
     pops: Populations = splits.val.as_arrays().partition()
     if not pops.has_truth:
         return None
     z_true: EventArray = pops.require_truth()
     z_gen: EventArray = pops.mc.z
-    # Seeded off `splits.train.seed` (`data_seed`), the way `engine.py`'s own
+    # Seeded off `splits.train.seed` (`data_seed`), the way `selection.py`'s own
     # detector-level draws are: `s`/`s+1` val-detector and `s+2`/`s+3`
     # test-detector are already spoken for, so this uses `s+4`/`s+5`.
     seed: int = splits.train.seed
@@ -373,9 +373,9 @@ def _particle_curve(
     ref: Array = jnp.asarray(z_true[i_t])
     comp: Array = jnp.asarray(z_gen_sub)
     sigmas: tuple[float, ...] = bandwidths(ref)
-    curve: NDArray[np.double] = mmd_curve(
+    curve: EventArray = mmd_curve(
         build_cache(ref, comp, sigmas=sigmas),
-        _weights_per_epoch(result.g, result.params, z_gen_sub),
+        weights_per_epoch(result.g, result.params, z_gen_sub),
     )[0]
     return curve.tolist(), sigmas
 

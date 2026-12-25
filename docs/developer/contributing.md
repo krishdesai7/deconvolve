@@ -18,7 +18,7 @@ just
 Before submitting changes, run the validation suite:
 
 ```shell
-# Run all local validation (formatting, linting, type-checking, complexity, tests)
+# Run all local validation (formatting, linting, TOML, type-checking, complexity, tests)
 just validate
 
 # Run full CI suite (validation + dependency security audit)
@@ -29,6 +29,7 @@ Individual checks:
 
 - **Format check**: `just format` (`uv run --locked ruff format --check`)
 - **Lint check**: `just lint` (`uv run --locked ruff check`)
+- **TOML check**: `just toml` (`uv run --locked tombi format --check` and `uv run --locked tombi lint`)
 - **Type check**: `just typecheck` (`uv run --locked pyrefly check` and `uv run --locked ty check`)
 - **Complexity check**: `just complexity` (`uv run --locked complexipy --suggest-refactors`)
 - **Unit tests**: `just test` or `just test-fast`

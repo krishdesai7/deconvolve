@@ -1,28 +1,52 @@
 # Precision
 
 **Deconvolve is float32 end to end, and the pin lives in one place:**
-`EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`. It is a bare
+`STANDARD_PRECISION` in `src/deconvolve/coretypes/constants.py`. It is a bare
 assignment rather than a `Final`, which makes it a type alias as well as a
-value: `dtype=EVENT_DTYPE`, `NDArray[EVENT_DTYPE]`, `EventArray` in
+value: `dtype=STANDARD_PRECISION`, `NDArray[STANDARD_PRECISION]`, `EventArray` in
 `coretypes/types.py` and the layer dtypes in
 `src/deconvolve/training/models.py` all resolve to that one line. Write
-`EVENT_DTYPE` or `EventArray`, never `np.single` or `np.float32`.
+`STANDARD_PRECISION` or `EventArray`, never `np.single` or `np.float32`.
 The package `__init__` turns on JAX's and Keras's 64-bit modes when the pin is
 wider than float32; an explicit `JAX_ENABLE_X64` still wins. So changing the
 precision means editing that one line, and
-`tests/test_source_hygiene.py` rejects a narrow float literal anywhere else in
-the package. Wider types (`np.double`) are fine wherever a calculation needs
-them. float16 is not a usable pin: the losses, MMD and metrics lose too much. There is no dtype parameter
-anywhere in the pipeline and no `astype` on the containers; there used to be
+`tests/test_source_hygiene.py` rejects a float-width literal, narrow or wide,
+anywhere else in the package. float16 is not a usable pin: the losses, MMD and
+metrics lose too much. There is no dtype parameter anywhere in the pipeline and no `astype` on the containers; there used to be
 generics (`Events[T]`, `Populations[T]`, …) whose only purpose was letting IBU
 carry float32 through a float64 pipeline, and with one dtype they were
 ceremony.
+
+**The wider type is a constant too:** `EXTENDED_PRECISION`, `np.double` as
+shipped, defined next to `STANDARD_PRECISION`. `STANDARD_PRECISION` is the
+default, and a use of the wider type needs a reason, stated where it is made.
+NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
+`np.full`, `np.zeros` and `np.linspace`. The uses in the package:
+
+| Where | Why |
+| --- | --- |
+| `GaussianConfig`, `data/config.py` | `config.json` has to record the parameters as written |
+| Histogram divergences in `evaluation/metrics.py` | Terms nearly cancel when two histograms agree |
+| `_sliced_directions` | Same draw as the float64 reference in `benchmarks/sliced.py`, rounded once |
+| Event counts in `baselines/ibu.py` | A float32 sum stops representing integers past 2²⁴ |
+| `joint_weights` in `baselines/ibu.py` | A product over many variables can leave float32's range |
+| `uncertainty/` | Small differences between large sums; see below |
+
+Setting it to `np.single` runs, but gives those up. A literal `np.double`
+remains only in `benchmarks/precision.py` and `benchmarks/sliced.py`, whose job
+is to be a fixed float64 reference, and in `benchmarks/compare_precision.py`,
+which never imports the package.
 
 The evidence, because this is the kind of decision that gets re-litigated:
 
 - Every jet observable is float32-clean. `mass` and `mult` are bit-exact
   through a float32 round trip; `w`, `tau21`, `zg` and `sdm` lose exactly half
   a ULP, the minimum a cast can cost. There is no structure below float32.
+- Computing the observables in float32 rather than rounding afterwards costs
+  nothing either: on 200k synthetic jets every one stayed within 2e-6 standard
+  deviations of its float64 value. The squared mass ratio inside `ln rho` would
+  underflow below about -87, and the smallest real value is -37.9. Jet caches
+  downloaded before this changed hold float64 and are narrowed at load.
 - Weight normalization is stable in float32 out to a 10²⁴ weight dynamic range
   (error ~1e-8), and the batched scan reduction lands within 5e-4 of
   `min_delta`, because summing 8192-element batches then 61 partials is
@@ -35,41 +59,36 @@ The evidence, because this is the kind of decision that gets re-litigated:
     different random numbers at each dtype. The comparison is unbiased, but
     pairing cancels less seed-to-seed variation than it could.
   - Between 2026-08-23 and 2026-12-22, `data/device.py` cast events to
-    `EVENT_DTYPE` even in the float64 arm. A float64 run from that window that
+    `STANDARD_PRECISION` even in the float64 arm. A float64 run from that window that
     completed had float64 weights but float32 events. When the 320 seeds ran
     is not recorded here, so check before citing them as float64 end to end.
 
 The pin is enforced twice. The type checkers enforce `EventArray` at author
 time, and `Populations.__post_init__` checks at run time that all four arrays
-are `EVENT_DTYPE` and 2-D, with `truth` matching `mc.z` and `data` matching
+are `STANDARD_PRECISION` and 2-D, with `truth` matching `mc.z` and `data` matching
 `mc.x` in feature count. That check is the one runtime boundary: every source
 builds a `Populations`, and each of the three (`_draw_gaussian`,
 `load_jet_dataset`, and the sample construction in `workflows/leakage.py`)
 narrows explicitly before doing so. It validates rather than coerces, so a
 source that forgot to narrow fails where it built its events instead of deep
 inside a jitted function. Test doubles are held to the same contract: a
-float64 fixture fails there too. `EventArray` stays `NDArray[EVENT_DTYPE]`
+float64 fixture fails there too. `EventArray` stays `NDArray[STANDARD_PRECISION]`
 rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.
 
-Two things the pin does **not** cover:
+One thing the pin does **not** cover:
 
-- **`deconvolve.data.download` stays float64 on purpose.** `_get_var` upcasts before
-  computing observables, because the ε it uses to protect degenerate jets is
-  below the smallest float32 denormal — narrowing there would hand back `NaN`
-  for exactly the jets the ε exists to protect. The narrowing happens after, in
-  `load_jet_dataset`.
-- **`deconvolve.uncertainty.variance` is float64 on purpose.** It measures small
+- **`deconvolve.uncertainty.variance` is `EXTENDED_PRECISION` on purpose.** It measures small
   run-to-run differences between large sums, and `np.histogram` accumulates
   weights at their own precision: in float32 that error is as large as the
   spread being measured. The module docstring has the numbers.
 
 Five gotchas worth knowing:
 
-- **Scores are not pinned.** Wasserstein, JS and the triangular discriminator
-  are float64 and stay there. What is pinned is the data, not the measurement
-  taken of it. The reductions over the full sample in `deconvolve.evaluation.evaluate` — the
+- **The divergences are not pinned.** JS and the triangular discriminator are
+  `EXTENDED_PRECISION`; the Wasserstein distances are the device's float32
+  reductions and are not widened. The reductions over the full sample in `deconvolve.evaluation.metrics` — the
   sort-and-scan behind Wasserstein, the histogram scatter behind the other
   two — are necessarily float32, so each is arranged so its error is relative
   to the answer rather than to the largest intermediate: the Wasserstein scan
@@ -118,11 +137,11 @@ Five gotchas worth knowing:
 - **`np.float32` is not JSON-serializable.** `np.float64` subclasses Python
   `float`, so `json` accepts it silently; `np.float32` raises. Anything
   writing numbers to JSON has to coerce first — see
-  `deconvolve.evaluation.evaluate._metric_entry`, which puts every value through
+  `deconvolve.evaluation.metrics.metric_entry`, which puts every value through
   `float()` on the way into `metrics.json` for exactly this reason.
 - **`keras.ops.mean` is not float64-safe.** For float64 input it selects a
   float32 compute dtype internally and returns a float64 result carrying ~1e-8
-  relative error. `src/deconvolve/training/engine.py` uses plain `jnp` and never touches it,
+  relative error. `src/deconvolve/training/objectives.py` uses plain `jnp` and never touches it,
   reducing with `jnp.sum(...) / n` instead, which `tests/test_train.py`
   guards. Anything that reaches for `keras.ops` again needs to know. `ops.sum`
   is unaffected.

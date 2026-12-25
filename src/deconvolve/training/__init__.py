@@ -2,27 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import engine, mmd, models
-from .engine import (
-    EPS,
-    MMD_SUBSAMPLE,
-    PARAMS_FILE,
-    EpochParams,
-    RunCarry,
-    TrainResult,
-    TrainState,
-    bce_from_sums,
-    bce_sums,
-    critic_gap_from_sums,
-    critic_sums,
-    gradient_penalty,
-    load_params,
-    normalize_weights,
-    save_params,
-    train,
-    weight_dispersion,
-    weighted_bce,
-)
+from . import engine, mmd, models, objectives, selection, state, steps
+from .engine import train
 from .mmd import (
     MMDCache,
     bandwidths,
@@ -34,6 +15,27 @@ from .mmd import (
     weighted_mmd,
 )
 from .models import build_discriminator, build_generator
+from .objectives import (
+    EPS,
+    bce_from_sums,
+    bce_sums,
+    critic_gap_from_sums,
+    critic_sums,
+    gradient_penalty,
+    normalize_weights,
+    weight_dispersion,
+    weighted_bce,
+)
+from .selection import MMD_SUBSAMPLE
+from .state import (
+    PARAMS_FILE,
+    EpochParams,
+    RunCarry,
+    TrainResult,
+    TrainState,
+    load_params,
+    save_params,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -64,8 +66,12 @@ __all__: Final[Sequence[str]] = (
     "mmd_curve",
     "models",
     "normalize_weights",
+    "objectives",
     "save_params",
+    "selection",
     "squared_distances",
+    "state",
+    "steps",
     "subsample_indices",
     "train",
     "weight_dispersion",

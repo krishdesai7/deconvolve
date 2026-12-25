@@ -441,7 +441,7 @@ between the generators and no reweighting of `z_gen` can fix both.
 **C, whether the residual is real or `d` gave up.** A and B bound what is
 achievable; C audits what a finished run did. Freeze a saved generator,
 reweight `x_sim` by its own weights, and converge a _fresh_ discriminator
-against `x_data`. Scored through `deconvolve.training.engine.weighted_bce`, so the number is
+against `x_data`. Scored through `deconvolve.training.objectives.weighted_bce`, so the number is
 `val_d` as `history.npz` defines it rather than something close to it. `--epoch`
 audits any epoch, not just the selected one, which is what `params.npz` exists
 for.
@@ -680,7 +680,18 @@ uv run benchmarks/boundary.py
 
 The primary metric is the ratio of host numpy time to training loop time. Training scales with the accelerator; host numpy and the npz cache write do not. On CPU numpy looks cheap. On an A100 the same numpy may be most of the run.
 
-`_wd_per_dim`, `_js_per_dim` and `_triangular_per_dim` are `jnp` and run on device, and the benchmark imports those same helpers, so what is left on the host is the npz write and the `dim x n_bins` divergence reductions.
+`wd_per_dim`, `js_per_dim` and `triangular_per_dim` are `jnp` and run on device, and the benchmark imports those same helpers, so what is left on the host is the npz write and the `dim x n_bins` divergence reductions.
+
+## `fusion_agreement.py`
+
+Does the debugging path, `train(fused=False)`, reproduce the fused program?
+
+Trains each objective twice per mode on synthetic events and compares parameters, history and the selected generator. Read the fused/eager difference against the two same-mode repeats, which show what the hardware does on its own. On a CPU the parameters are identical and only the Wasserstein `val_d` can move, by about 1e-8; `TestFusion` allows for that. On a Perlmutter A100 (defaults, jax 0.12.1) nothing differs at all, for either objective, with or without the flag. The flag itself does change the result slightly (BCE test MMD^2 4.609e-4 without, 4.592e-4 with), so compare runs only under the same setting. The repeats share one process and possibly one cached executable, so they do not test whether separate compilations agree.
+
+```zsh
+uv run benchmarks/fusion_agreement.py
+XLA_FLAGS=--xla_gpu_deterministic_ops=true uv run benchmarks/fusion_agreement.py
+```
 
 ## `precision.py`
 

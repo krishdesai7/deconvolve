@@ -12,7 +12,8 @@ import numpy as np
 
 from ..coretypes import (
     CACHE_DIR,
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
+    STANDARD_PRECISION,
     ZXY,
     DatasetSplits,
     Events,
@@ -47,7 +48,9 @@ _ONE_SOURCE_ONLY: Final[LiteralString] = (
 _RNG_VERSION: Final[LiteralString] = "jax-v2"
 
 
-def _savez_atomic(path: Path, /, **arrays: NDArray[EVENT_DTYPE | np.ubyte]) -> None:
+def _savez_atomic(
+    path: Path, /, **arrays: NDArray[STANDARD_PRECISION | np.ubyte]
+) -> None:
     """Write an `.npz` that a concurrent reader either misses or sees whole.
 
     `np.savez` streams into the destination it is handed, so a reader that
@@ -80,11 +83,11 @@ def _draw_gaussian(
     seed: int,
     /,
     *,
-    mu_true: NDArray[np.double],
-    mu_gen: NDArray[np.double],
-    cov_true: NDArray[np.double],
-    cov_gen: NDArray[np.double],
-    cov_detector: NDArray[np.double],
+    mu_true: NDArray[EXTENDED_PRECISION],
+    mu_gen: NDArray[EXTENDED_PRECISION],
+    cov_true: NDArray[EXTENDED_PRECISION],
+    cov_gen: NDArray[EXTENDED_PRECISION],
+    cov_detector: NDArray[EXTENDED_PRECISION],
     n_samples: int,
 ) -> tuple[
     Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"]
@@ -162,7 +165,7 @@ class ArrayDataset:
         return len(self.data)
 
     @property
-    def dtype(self) -> np.dtype[EVENT_DTYPE]:
+    def dtype(self) -> np.dtype[STANDARD_PRECISION]:
         return self.data.dtype
 
     def __len__(self) -> int:
@@ -193,7 +196,7 @@ class DeconvolveDataset:
         self.batch_size: int = batch_size
         self.seed: int = seed
         self.cache_dir: Path = cache_dir
-        self.dtype: np.dtype[EVENT_DTYPE] = np.dtype(EVENT_DTYPE)
+        self.dtype: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
 
         if test_fraction < 0 or test_fraction > 1:
             raise ValueError("test_fraction must be between 0 and 1")
@@ -318,8 +321,8 @@ class DeconvolveDataset:
         else:
             parsed = parse_gaussian_config(config_path)
 
-        # `_draw_gaussian` runs at the float64 the config was parsed in; the
-        # sample narrows to EVENT_DTYPE once, on the way out, so the Cholesky
+        # `_draw_gaussian` runs at the EXTENDED_PRECISION the config was parsed in; the
+        # sample narrows to STANDARD_PRECISION once, on the way out, so the Cholesky
         # smear inside the draw never loses precision to an earlier cast.
         cache_path: Path = self._cache_path(parsed, n_samples)
         self.cache_dir.mkdir(parents=True, exist_ok=True)

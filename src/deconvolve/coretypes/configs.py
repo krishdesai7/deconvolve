@@ -19,8 +19,9 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Final, LiteralString
 
-    import numpy as np
     from numpy.typing import NDArray
+
+    from .constants import EXTENDED_PRECISION
 
 REQUIRED_KEYS: Final[frozenset[LiteralString]] = frozenset(
     (
@@ -53,12 +54,18 @@ class GaussianParams(
 
 
 class GaussianConfig(NamedTuple):
+    """A Gaussian parameter set as arrays.
+
+    `EXTENDED_PRECISION`, because `to_params` writes these to `config.json`:
+    narrowed, a mean of 0.2 would be recorded as 0.20000000298.
+    """
+
     dim: int
-    mu_gen: NDArray[np.double]
-    mu_true: NDArray[np.double]
-    cov_gen: NDArray[np.double]
-    cov_true: NDArray[np.double]
-    cov_detector: NDArray[np.double]
+    mu_gen: NDArray[EXTENDED_PRECISION]
+    mu_true: NDArray[EXTENDED_PRECISION]
+    cov_gen: NDArray[EXTENDED_PRECISION]
+    cov_true: NDArray[EXTENDED_PRECISION]
+    cov_detector: NDArray[EXTENDED_PRECISION]
 
     def to_params(self) -> GaussianParams:
         """The JSON form; `data.gaussian_config_from_params` is the inverse."""

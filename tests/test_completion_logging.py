@@ -5,7 +5,7 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from deconvolve.coretypes import DEFAULT_PURITY_THRESHOLD, EVENT_DTYPE
+from deconvolve.coretypes import DEFAULT_PURITY_THRESHOLD, STANDARD_PRECISION
 
 from tests._run_config import run_config_dict
 
@@ -67,20 +67,20 @@ def test_evaluation_records_metrics_artifact_completion(
     import numpy as np
     from deconvolve.coretypes import ZXY, Events
     from deconvolve.data import ArrayDataset
-    from deconvolve.evaluation import evaluate
+    from deconvolve.evaluation import MetricSet, evaluate
 
     run_dir: Path = tmp_path / "sample-run"
     run_dir.mkdir()
     _ = (run_dir / "config.json").write_text(json.dumps(run_config_dict(dim=1)))
     (run_dir / "artifacts").mkdir()
     (run_dir / "artifacts" / "generator.keras").touch()
-    z = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=EVENT_DTYPE)
+    z = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=STANDARD_PRECISION)
     test_data = ZXY(Events(z, z.copy()), np.array([1, 1, 0, 0], dtype=np.ubyte))
 
     monkeypatch.setattr(keras.saving, "load_model", lambda _path: object())
     monkeypatch.setattr(
         evaluate,
-        "_load_splits",
+        "load_splits",
         lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
@@ -91,11 +91,11 @@ def test_evaluation_records_metrics_artifact_completion(
         del model, z_gen
         return np.ones(2)
 
-    monkeypatch.setattr(evaluate, "_get_weights", fake_get_weights)
+    monkeypatch.setattr(evaluate, "get_weights", fake_get_weights)
     monkeypatch.setattr(
         evaluate,
-        "_metrics_per_dim",
-        lambda *_args, **_kwargs: evaluate.MetricSet(
+        "metrics_per_dim",
+        lambda *_args, **_kwargs: MetricSet(
             np.array([1.0]), np.array([0.5]), np.array([0.25])
         ),
     )
@@ -141,13 +141,13 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     }
 
     def fake_run_and_evaluate(
-        config: RunConfig, purity_threshold: EVENT_DTYPE, n_iterations: int
+        config: RunConfig, purity_threshold: STANDARD_PRECISION, n_iterations: int
     ) -> ibu.IBUResult:
         del config, purity_threshold, n_iterations
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
-            weights=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=EVENT_DTYPE),
+            weights=np.array([[1.0, 2.0], [3.0, 4.0]], dtype=STANDARD_PRECISION),
             outcomes=(
                 ibu.VariableOutcome(
                     variable_name="mass",

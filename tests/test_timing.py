@@ -15,7 +15,7 @@ from io import StringIO
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import STANDARD_PRECISION
 from deconvolve.instrumentation import timing
 from rich.console import Console
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from deconvolve.coretypes import DatasetSplits
-    from deconvolve.training.engine import TrainResult
+    from deconvolve.training.state import TrainResult
 
 
 def _rendered() -> str:
@@ -432,8 +432,8 @@ class TestTrainIntegration:
 
         rng = np.random.default_rng(21)
         n = 512
-        z = rng.normal(size=(2 * n, 1)).astype(EVENT_DTYPE)
-        x = z + rng.normal(0, 0.3, size=(2 * n, 1)).astype(EVENT_DTYPE)
+        z = rng.normal(size=(2 * n, 1)).astype(STANDARD_PRECISION)
+        x = z + rng.normal(0, 0.3, size=(2 * n, 1)).astype(STANDARD_PRECISION)
         y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
         return DeconvolveDataset(batch_size=32, seed=5).splits_from_data(
             ZXY(Events(z, x), y)

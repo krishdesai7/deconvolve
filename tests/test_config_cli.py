@@ -11,10 +11,12 @@ from deconvolve.cli import app
 from deconvolve.config import Layer, Resolved, origins_for
 from deconvolve.config.show import render
 from rich.console import Console
+from typer.main import get_command
 from typer.testing import CliRunner
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Any
 
     import typer
     from deconvolve.uncertainty import DesignSpec
@@ -539,6 +541,24 @@ def test_freeze_and_run_take_the_same_options() -> None:
     assert freeze_params == run_params
 
 
+def test_design_options_are_spelled_and_bounded_alike() -> None:
+    """The same names are not enough: the flags and limits have to match too."""
+    commands = cast("Any", get_command(app)).commands["uncertainty"].commands
+
+    def declared(command: str) -> dict[str, tuple[list[str], object]]:
+        return {
+            param.name: (param.opts, param.min)
+            for param in commands[command].params
+            if param.param_type_name == "option"
+        }
+
+    freeze, run, collect = map(declared, ("freeze", "run", "collect"))
+    del freeze["force"], collect["n_bins"]
+
+    assert run == freeze
+    assert collect.items() <= freeze.items()
+
+
 def test_freeze_writes_exactly_the_spec_declares(project: Path) -> None:
     """`freeze`'s literal `values` dict must name the same keys the spec does.
 
@@ -547,7 +567,6 @@ def test_freeze_writes_exactly_the_spec_declares(project: Path) -> None:
     raising anything.
     """
     import json
-    from typing import Any
 
     from deconvolve.config.spec import build_spec
 

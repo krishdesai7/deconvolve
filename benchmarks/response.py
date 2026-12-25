@@ -56,7 +56,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
+from deconvolve.coretypes import (
+    EXTENDED_PRECISION,
+    STANDARD_PRECISION,
+    SUBSTRUCTURE_VARIABLES,
+    Split,
+)
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
 from deconvolve.training.models import set_random_seed
@@ -120,7 +125,7 @@ class ResponseStatistic:
 class PseudoDomainRule:
     """A fixed z-dependent propensity used to construct exact-null domains."""
 
-    projection: NDArray[np.floating]
+    projection: EventArray
     center: float
     scale: float
     strength: float
@@ -134,13 +139,14 @@ class PseudoDomainRule:
             raise ValueError("z must contain at least two row-wise events")
         if strength <= 0:
             raise ValueError("strength must be positive")
-        projection: NDArray[np.floating] = np.random.default_rng(seed).normal(
+        direction: NDArray[np.double] = np.random.default_rng(seed).normal(
             size=z.shape[1]
         )
+        projection: EventArray = direction.astype(STANDARD_PRECISION)
         pivot = int(np.argmax(np.abs(projection)))
         if projection[pivot] < 0:
             projection = -projection
-        score: NDArray[np.double] = np.asarray(a=z @ projection, dtype=np.double)
+        score: EventArray = np.asarray(a=z @ projection, dtype=STANDARD_PRECISION)
         scale = float(score.std())
         if not np.isfinite(scale) or scale == 0:
             raise ValueError("pseudo-domain projection has zero variance")
@@ -153,10 +159,8 @@ class PseudoDomainRule:
 
     def partition(self, pairs: Pairs, /, *, seed: int) -> Domains:
         """Sample pseudo-labels from P(S=1|z) without looking at x."""
-        score: NDArray[np.double] = (
-            pairs.z @ self.projection - self.center
-        ) / self.scale
-        probability: NDArray[np.double] = expit(self.strength * score)
+        score: EventArray = (pairs.z @ self.projection - self.center) / self.scale
+        probability: EventArray = expit(self.strength * score)
         positive: NDArray[np.bool_] = (
             np.random.default_rng(seed).random(len(pairs.z)) < probability
         )
@@ -174,9 +178,11 @@ def response_statistic(
     p_zx: NDArray[np.floating],
 ) -> ResponseStatistic:
     """Calculate the paired held-out BCE gain from adding detector information."""
-    labels = np.asarray(labels, dtype=np.double).ravel()
-    p_z = np.asarray(p_z, dtype=np.double).ravel()
-    p_zx = np.asarray(p_zx, dtype=np.double).ravel()
+    # Widened because the gain is a small difference of two losses, and because
+    # float32 cannot represent the upper clip, `1 - _P_CLIP`.
+    labels = np.asarray(labels, dtype=EXTENDED_PRECISION).ravel()
+    p_z = np.asarray(p_z, dtype=EXTENDED_PRECISION).ravel()
+    p_zx = np.asarray(p_zx, dtype=EXTENDED_PRECISION).ravel()
     if not (len(labels) == len(p_z) == len(p_zx)) or len(labels) < 2:
         raise ValueError("labels and predictions must have the same length >= 2")
     if not np.isin(labels, (0.0, 1.0)).all():
@@ -274,9 +280,9 @@ def _fit(
     ).model
 
 
-def _probability(model: KerasModel, inputs: EventArray) -> NDArray[np.double]:
+def _probability(model: KerasModel, inputs: EventArray) -> EventArray:
     predicted = model.predict(inputs, batch_size=8192, verbose=0)
-    return np.asarray(predicted).ravel().astype(np.double)
+    return np.asarray(predicted).ravel().astype(STANDARD_PRECISION)
 
 
 def _measure(
@@ -551,7 +557,7 @@ def main() -> None:
             " classifier-bias diagnostic, not as a significance calibration."
         )
         for name, values in null_by_source.items():
-            null = np.asarray(values, dtype=np.double)
+            null = np.asarray(values, dtype=STANDARD_PRECISION)
             null_sd = float(null.std(ddof=1)) if len(null) > 1 else float("nan")
             logger.info(
                 "  %-7s mean %+.6f  SD %.6f nats/event  (%d statistics, %d fits)",

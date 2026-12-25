@@ -1,30 +1,39 @@
 name: CI
-
-# `push` is scoped to master so a pull request gets one run, not two. With both
-# triggers unscoped every PR commit was checked twice -- identical job, twice the
-# minutes -- while pushes to master still need their own run because the release
-# workflow commits there directly.
 on:
     pull_request:
     push:
         branches: [master]
 
-# A branch only needs its newest commit checked. Without this, pushing three
-# times in a minute queues three full runs and the first two are already stale.
+# A branch only needs its newest commit checked.
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+permissions:
+    contents: read
+
 jobs:
-    ci:
-        runs-on: ubuntu-latest
+    check:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            security-events: write
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Install uv
-              uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
                   enable-cache: true
+                  prune-cache: true
+                  python-version: "3.14"
+                  version: "0.14.0"
+                  require-checksums: true
+                  # v10.4.2 bundles checksums through uv 0.13.12; pin the 0.14.0 linux/x86_64 digest.
+                  checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
 
             - name: Install dependencies
               run: uv sync --locked
@@ -33,21 +42,134 @@ jobs:
               run: uv lock --check --script src/deconvolve/baselines/_omnifold_worker.py
 
             - name: Lint
-              run: uv run --locked ruff check
+              run: uv run --locked ruff check --output-format=github
 
             - name: Format check
-              run: uv run --locked ruff format --check --diff
+              run: uv run --locked ruff format --check --diff --output-format=github
+
+            - name: TOML check
+              run: |
+                  uv run --locked tombi format --check --diff --diagnostics-format=github pyproject.toml zensical.toml
+                  uv run --locked tombi lint --diagnostics-format=github pyproject.toml zensical.toml
 
             - name: Type check
               run: |
-                  uv run --locked pyrefly check --min-severity info
-                  uv run --locked ty check
+                  uv run --locked pyrefly check --min-severity info --remove-unused-ignores=all --output-format=github
+                  uv run --locked ty check --output-format=github
 
             - name: Complexity check
-              run: uv run --locked complexipy --suggest-refactors
+              run: uv run --locked complexipy --suggest-refactors --output-format sarif --output complexipy-results.sarif
+
+            - name: Upload complexipy results
+              if: always() && hashFiles('complexipy-results.sarif') != ''
+              uses: github/codeql-action/upload-sarif@2c6d525faa37685eb8a677b041e49725dd8d44cb # v4.39.7
+              with:
+                  sarif_file: complexipy-results.sarif
+                  category: complexipy
+
+            - name: Workflow security check
+              run: uv run --locked zizmor --offline --format=github .github/workflows
+
+            - name: Audit
+              run: uv audit --locked
+
+            # Non gating, informational only
+            - name: Structure report
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              run: |
+                  uv run --locked pyscn analyze --html --json --text --no-open src benchmarks scripts
+                  latest=$(ls -1t .cache/pyscn/analyze_*.txt | head -n1)
+                  stem=${latest%.txt}
+                  cp "$stem.html" .cache/pyscn/report.html
+                  cp "$stem.json" .cache/pyscn/report.json
+                  cp "$stem.txt" .cache/pyscn/report.txt
+                  {
+                    echo '## pyscn structure report'
+                    echo 'Informational. The HTML version is in the `pyscn-report` artifact.'
+                    echo '```text'
+                    cat .cache/pyscn/report.txt
+                    echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload structure report
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: pyscn-report
+                  path: .cache/pyscn/
+                  include-hidden-files: true
+
+    test:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            matrix:
+                python-version: ["3.12", "3.13", "3.14"]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              with:
+                  enable-cache: true
+                  prune-cache: true
+                  cache-python: true
+                  python-version: ${{ matrix.python-version }}
+                  version: "0.14.0"
+                  require-checksums: true
+                  checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+
+            - name: Install dependencies
+              run: uv sync --locked
 
             - name: Test
               run: uv run --locked pytest -q
 
-            - name: Audit
-              run: uv audit --locked
+    docs:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              with:
+                  enable-cache: true
+                  prune-cache: true
+                  python-version: "3.14"
+                  version: "0.14.0"
+                  require-checksums: true
+                  checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+
+            - name: Install dependencies
+              run: uv sync --locked --group docs
+
+            - name: Build documentation
+              run: |
+                  uv run --no-project python scripts/gen_api_docs.py
+                  uv run --locked --group docs zensical build --strict
+
+    # Keep the required check name `ci` so the master ruleset does not need a rename.
+    ci:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        needs: [check, test, docs]
+        if: always()
+        steps:
+            - name: Require check, test, and docs
+              env:
+                  CHECK_RESULT: ${{ needs.check.result }}
+                  TEST_RESULT: ${{ needs.test.result }}
+                  DOCS_RESULT: ${{ needs.docs.result }}
+              run: |
+                  echo "check=$CHECK_RESULT test=$TEST_RESULT docs=$DOCS_RESULT"
+                  test "$CHECK_RESULT" = success
+                  test "$TEST_RESULT" = success
+                  test "$DOCS_RESULT" = success

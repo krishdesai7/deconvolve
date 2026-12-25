@@ -64,17 +64,21 @@ from __future__ import annotations
 
 import argparse
 import logging
-from itertools import combinations_with_replacement, starmap
+from itertools import combinations_with_replacement
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import numpy as np
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, Split
+from deconvolve.coretypes import EXTENDED_PRECISION, SUBSTRUCTURE_VARIABLES, Split
 from deconvolve.data import DeconvolveDataset, load_jet_dataset
-from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
 from scipy.optimize import root
+
+try:
+    from benchmarks._report import report_level
+except ModuleNotFoundError:  # Direct execution puts benchmarks/ on sys.path.
+    from _report import report_level  # pyrefly: ignore[missing-import]
 
 if TYPE_CHECKING:
     from deconvolve.coretypes import DatasetSplits, EventArray, Populations
@@ -84,19 +88,19 @@ if TYPE_CHECKING:
 
 logger: logging.Logger = logging.getLogger(name="deconvolve.tilt")
 
-# The solve runs in float64 regardless of EVENT_DTYPE. Second moments of
-# standardized data are O(1) but their *differences* are the residual, and
-# float32 leaves only ~7 digits to find a root inside.
-_SOLVE_DTYPE = np.double
-
 
 class Tilt(NamedTuple):
-    """A fitted tilt and everything needed to reproduce its weights."""
+    """A fitted tilt and everything needed to reproduce its weights.
 
-    beta: NDArray[np.double]
+    The solve runs in `EXTENDED_PRECISION`. Second moments of standardized data
+    are O(1) but their *differences* are the residual, and float32 leaves only
+    ~7 digits to find a root inside.
+    """
+
+    beta: NDArray[EXTENDED_PRECISION]
     degree: int
-    center: NDArray[np.double]
-    scale: NDArray[np.double]
+    center: NDArray[EXTENDED_PRECISION]
+    scale: NDArray[EXTENDED_PRECISION]
     residual: float
     converged: bool
     message: str
@@ -106,7 +110,9 @@ class Tilt(NamedTuple):
         return self.beta.size
 
 
-def _design(a: NDArray[np.double], degree: int, /) -> NDArray[np.double]:
+def _design(
+    a: NDArray[EXTENDED_PRECISION], degree: int, /
+) -> NDArray[EXTENDED_PRECISION]:
     """Sufficient statistics `T(a)`: every monomial in `a` up to `degree`.
 
     Each multiset of column indices appears once --
@@ -129,8 +135,8 @@ def _design(a: NDArray[np.double], degree: int, /) -> NDArray[np.double]:
 
 
 def _standardize(
-    a: NDArray[np.double], /
-) -> tuple[NDArray[np.double], NDArray[np.double]]:
+    a: NDArray[EXTENDED_PRECISION], /
+) -> tuple[NDArray[EXTENDED_PRECISION], NDArray[EXTENDED_PRECISION]]:
     """Center and scale, for conditioning only.
 
     A linear reparametrization of `T` is absorbed exactly by `b`, so this
@@ -145,8 +151,8 @@ def _standardize(
 
 
 def _weights(
-    t_z: NDArray[np.double], beta: NDArray[np.double], /
-) -> NDArray[np.double]:
+    t_z: NDArray[EXTENDED_PRECISION], beta: NDArray[EXTENDED_PRECISION], /
+) -> NDArray[EXTENDED_PRECISION]:
     """`exp(-b . T(z))`, normalized to preserve the event count.
 
     Shifted by its own maximum before exponentiating. The shift cancels in the
@@ -156,28 +162,28 @@ def _weights(
     log_w = -(t_z @ beta)
     log_w -= log_w.max()
     w = np.exp(log_w)
-    return cast("NDArray[np.double]", w * (len(w) / w.sum()))
+    return cast("NDArray[EXTENDED_PRECISION]", w * (len(w) / w.sum()))
 
 
 def _moment_residual(
-    beta: NDArray[np.double],
-    t_z: NDArray[np.double],
-    s_x: NDArray[np.double],
-    target: NDArray[np.double],
+    beta: NDArray[EXTENDED_PRECISION],
+    t_z: NDArray[EXTENDED_PRECISION],
+    s_x: NDArray[EXTENDED_PRECISION],
+    target: NDArray[EXTENDED_PRECISION],
     /,
-) -> NDArray[np.double]:
+) -> NDArray[EXTENDED_PRECISION]:
     """`E_w[S(x_sim)] - E[S(x_data)]`: zero is a matched set of moments."""
     w = _weights(t_z, beta)
     return (w @ s_x) / w.sum() - target
 
 
 def _moment_jacobian(
-    beta: NDArray[np.double],
-    t_z: NDArray[np.double],
-    s_x: NDArray[np.double],
-    _target: NDArray[np.double],
+    beta: NDArray[EXTENDED_PRECISION],
+    t_z: NDArray[EXTENDED_PRECISION],
+    s_x: NDArray[EXTENDED_PRECISION],
+    _target: NDArray[EXTENDED_PRECISION],
     /,
-) -> NDArray[np.double]:
+) -> NDArray[EXTENDED_PRECISION]:
     """`-Cov_w(S(x), T(z))`, the exact derivative of `_moment_residual`.
 
     Differentiating a self-normalized expectation gives a covariance under the
@@ -201,17 +207,21 @@ def fit_tilt(
     same functional form, so there are exactly as many moment equations as
     parameters.
     """
-    z: NDArray[np.double] = np.asarray(a=z_gen, dtype=_SOLVE_DTYPE)
-    xs: NDArray[np.double] = np.asarray(a=x_sim, dtype=_SOLVE_DTYPE)
-    xd: NDArray[np.double] = np.asarray(a=x_data, dtype=_SOLVE_DTYPE)
+    z: NDArray[EXTENDED_PRECISION] = np.asarray(a=z_gen, dtype=EXTENDED_PRECISION)
+    xs: NDArray[EXTENDED_PRECISION] = np.asarray(a=x_sim, dtype=EXTENDED_PRECISION)
+    xd: NDArray[EXTENDED_PRECISION] = np.asarray(a=x_data, dtype=EXTENDED_PRECISION)
 
     center, scale = _standardize(z)
     x_center, x_scale = _standardize(xs)
-    t_z: NDArray[np.double] = _design((z - center) / scale, degree)
-    s_x: NDArray[np.double] = _design((xs - x_center) / x_scale, degree)
-    target: NDArray[np.double] = _design((xd - x_center) / x_scale, degree).mean(axis=0)
+    t_z: NDArray[EXTENDED_PRECISION] = _design((z - center) / scale, degree)
+    s_x: NDArray[EXTENDED_PRECISION] = _design((xs - x_center) / x_scale, degree)
+    target: NDArray[EXTENDED_PRECISION] = _design(
+        (xd - x_center) / x_scale, degree
+    ).mean(axis=0)
 
-    beta0: NDArray[np.double] = np.zeros(t_z.shape[1], dtype=_SOLVE_DTYPE)
+    beta0: NDArray[EXTENDED_PRECISION] = np.zeros(
+        t_z.shape[1], dtype=EXTENDED_PRECISION
+    )
     logger.info(
         "   degree %d: %d parameters, %d moment equations, %d MC events",
         degree,
@@ -219,7 +229,7 @@ def fit_tilt(
         target.size,
         len(z),
     )
-    sol: OptimizeResult[np.double, tuple[int]] = root(
+    sol: OptimizeResult[EXTENDED_PRECISION, tuple[int]] = root(
         fun=_moment_residual,
         x0=beta0,
         args=(t_z, s_x, target),
@@ -229,7 +239,7 @@ def fit_tilt(
     )
     residual = float(np.abs(np.asarray(a=sol.fun)).max())
     return Tilt(
-        beta=np.asarray(a=sol.x, dtype=_SOLVE_DTYPE),
+        beta=np.asarray(a=sol.x, dtype=EXTENDED_PRECISION),
         degree=degree,
         center=center,
         scale=scale,
@@ -241,8 +251,8 @@ def fit_tilt(
 
 def tilt_weights(tilt: Tilt, z: EventArray, /) -> EventArray:
     """Apply a fitted tilt to any sample of nominal-level events."""
-    scaled: NDArray[np.double] = (
-        np.asarray(a=z, dtype=_SOLVE_DTYPE) - tilt.center
+    scaled: NDArray[EXTENDED_PRECISION] = (
+        np.asarray(a=z, dtype=EXTENDED_PRECISION) - tilt.center
     ) / tilt.scale
     return cast("EventArray", _weights(_design(scaled, tilt.degree), tilt.beta))
 
@@ -294,31 +304,6 @@ def _report_first_moments(
         np.abs(after).max(),
         100.0 * (1.0 - np.abs(after).max() / np.abs(before).max()),
     )
-
-
-def _report_level(
-    name: str,
-    reference: EventArray,
-    comparison: EventArray,
-    w: EventArray,
-    variables: tuple[str, ...],
-    /,
-) -> float:
-    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=w)
-    before = _wd_per_dim(samples.unweighted())
-    after = _wd_per_dim(samples)
-    logger.info("  %s level", name)
-    for i, var in enumerate(variables):
-        logger.info(
-            "    %-6s W %.5f -> %.5f  (%+.1f%%)",
-            var,
-            before[i],
-            after[i],
-            _improvement(before[i], after[i]),
-        )
-    mean = float(np.mean(list(starmap(_improvement, zip(before, after, strict=True)))))
-    logger.info("    %-6s %+.1f%%", "mean", mean)
-    return mean
 
 
 def _load(args: argparse.Namespace) -> tuple[DatasetSplits, tuple[str, ...]]:
@@ -399,10 +384,12 @@ def main() -> None:
         100.0 * ess / len(w),
     )
     _report_first_moments(test_pop.require_truth(), test_pop.mc.z, w, variables)
-    particle = _report_level(
-        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables
+    particle = report_level(
+        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables, log=logger
     )
-    detector = _report_level("detector", test_pop.data, test_pop.mc.x, w, variables)
+    detector = report_level(
+        "detector", test_pop.data, test_pop.mc.x, w, variables, log=logger
+    )
 
     logger.info("")
     logger.info("SUMMARY  degree %d, %d parameters", args.degree, tilt.n_params)

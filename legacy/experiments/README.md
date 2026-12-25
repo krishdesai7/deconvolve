@@ -40,7 +40,7 @@ deconvolve sweep collect --sweep-dir ...
 
 Draw fixed particle-level samples: $z_truth \sim \mathcal{N}(0,1), z_gen \sim \mathcal{N}(-1,1)$.
 
-`Generator.normal` produces float64 whatever the caller would prefer, so this is one of the three places where data enters the pipeline and has to narrow to `EVENT_DTYPE`. The others are `_draw_gaussian` and `load_jet_dataset`.
+`Generator.normal` produces float64 whatever the caller would prefer, so this is one of the three places where data enters the pipeline and has to narrow to `STANDARD_PRECISION`. The others are `_draw_gaussian` and `load_jet_dataset`.
 
 #### Arguments
 

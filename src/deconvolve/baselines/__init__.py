@@ -12,7 +12,7 @@ whole argument, including TensorFlow's silent CPU fallback and how the worker's
 environment avoids it.
 
 Both rebuild the run's populations through `_shared` and are scored by the metrics
-in `deconvolve.evaluation.evaluate`, as Deconvolve is, so a comparison is a
+in `deconvolve.evaluation.metrics`, as Deconvolve is, so a comparison is a
 comparison of unfolding methods and nothing else.
 """
 

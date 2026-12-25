@@ -7,7 +7,7 @@
 
 ## Single precision
 
-The event dtype is defined once, as `EVENT_DTYPE = np.single` in `deconvolve.coretypes.constants`, and the array type `EventArray` in `deconvolve.coretypes.types` and the dtypes of the network layers are both defined in terms of it. JAX's 64-bit mode follows it too: at float32 it is off, so values are not silently promoted to float64 during training. There is no command-line option for the dtype. To run at float64, change that one line to `np.double`.
+The standard dtype is defined once, as `STANDARD_PRECISION = np.single` in `deconvolve.coretypes.constants`, and the array type `EventArray` in `deconvolve.coretypes.types` and the dtypes of the network layers are both defined in terms of it. JAX's 64-bit mode follows it too: at float32 it is off, so values are not silently promoted to float64 during training. There is no command-line option for the dtype. To run at float64, change that one line to `np.double`.
 
 Single precision is sufficient for this problem. The jet observables lose at most half a unit in the last place when stored as float32. In a comparison over 320 paired seeds, float32 and float64 training gave indistinguishable unfolding performance: the difference between them was smaller than the variation between seeds within either precision (`benchmarks/precision.py`, `benchmarks/compare_precision.py`).
 
@@ -17,7 +17,7 @@ Each of the three data sources (the Gaussian generator, the jet loader and `leak
 
 ## Backend configuration
 
-Keras and JAX read their configuration from environment variables once, when they are first imported. Importing `deconvolve` therefore selects the JAX backend (`KERAS_BACKEND=jax`) and matches the 64-bit modes of JAX and Keras to `EVENT_DTYPE` before Keras is loaded.
+Keras and JAX read their configuration from environment variables once, when they are first imported. Importing `deconvolve` therefore selects the JAX backend (`KERAS_BACKEND=jax`) and matches the 64-bit modes of JAX and Keras to `STANDARD_PRECISION` before Keras is loaded.
 
 These are defaults: a value already present in the environment takes precedence. If Keras has already been imported with a different backend, importing `deconvolve.training.engine` raises a `RuntimeError` that explains the problem, rather than failing later inside a compiled function.
 
@@ -44,11 +44,11 @@ Where bitwise reproducibility is required, setting `XLA_FLAGS=--xla_gpu_determin
 
 ## Double precision
 
-Double precision is used in the following places, none of which is part of training:
+The wider dtype is also a single constant, `EXTENDED_PRECISION = np.double`, defined next to `STANDARD_PRECISION`. It can be changed in the same way, but narrowing it makes the results below less accurate. It is used in the following places, none of which is part of training:
 
-- **Computing the jet observables.** When the jet dataset is first downloaded, the observables are computed from the Zenodo release in float64 and cached as float64. Some of these computations guard degenerate jets with a small constant that lies below the float32 range. The data are converted to float32 once, when they are loaded for a run.
-- **Dataset configuration.** The means and covariances of a Gaussian configuration are parsed, and validated by Cholesky decomposition, in float64.
-- **Evaluation metrics.** The distance metrics are reported in float64. The expensive reductions over the full sample run in float32 on the device, and are arranged so that their rounding error is relative to the result rather than to the largest intermediate value. The Wasserstein distance accumulates the signed difference of the two samples' weights rather than two separate CDFs. The histograms accumulate each weight's deviation from the mean, with the mean added back through the integer bin count, which float32 represents exactly up to \(2^{24} \approx 1.7 \times 10^7\) events per bin. The divergences are then computed from the histograms on the host in float64.
-- **Uncertainty decomposition.** The variance components of an [uncertainty design](uncertainty.md) are computed in float64 on the host.
+- **Dataset configuration.** The means and covariances of a Gaussian configuration are kept in float64, so that `config.json` records them as they were written.
+- **Evaluation metrics.** The expensive reductions over the full sample run in float32 on the device, and are arranged so that their rounding error is relative to the result rather than to the largest intermediate value. The Wasserstein distance accumulates the signed difference of the two samples' weights rather than two separate CDFs. The histograms accumulate each weight's deviation from the mean, with the mean added back through the integer bin count, which float32 represents exactly up to \(2^{24} \approx 1.7 \times 10^7\) events per bin. The Jensen–Shannon and Vincze–Le Cam divergences are then computed from the histograms on the host in float64, because their terms nearly cancel when two histograms agree. The Wasserstein distances stay in float32.
+- **IBU baseline.** Event counts are checked in float64, since float32 cannot represent every integer beyond \(2^{24}\). The product of per-variable weights is also taken in float64, since it can leave the float32 range.
+- **Uncertainty decomposition.** The variance components of an [uncertainty design](uncertainty.md) are computed in float64 on the host, because they are small differences between large sums.
 
 The histogram bin edges are the one deliberate exception in the other direction. They are computed on the host but kept in float32, because the device converts float64 inputs to float32. Edges computed in float64 would be rounded differently from the values being binned, and an event lying on a bin boundary could be assigned to the neighbouring bin.

@@ -1,7 +1,7 @@
 """Records, constants and aliases shared across the package.
 
 Types owned by exactly one module stay with that module. E.g., `TrainResult`
-and `TrainState` are in `deconvolve.training.engine`.
+and `TrainState` are in `deconvolve.training.state`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from .constants import (
     COMPILE_CACHE_DIR,
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
     GENERATORS,
     JET_DISPLAY_ORDER,
     JET_OBS,
@@ -41,6 +41,7 @@ from .constants import (
     PANEL_WIDTH_INCHES,
     PANELS_PER_PAGE,
     POISON_SENTINEL,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     TRUTH_SENTINEL,
     ZENODO_RECORD,
@@ -81,7 +82,7 @@ __all__: Final[Sequence[str]] = (
     "COMPILE_CACHE_DIR",
     "DEFAULT_LAMBDA_DISPERSION",
     "DEFAULT_PURITY_THRESHOLD",
-    "EVENT_DTYPE",
+    "EXTENDED_PRECISION",
     "GENERATORS",
     "JET_DISPLAY_ORDER",
     "JET_OBS",
@@ -98,6 +99,7 @@ __all__: Final[Sequence[str]] = (
     "POISON_SENTINEL",
     "REQUIRED_KEYS",
     "RUN_CONFIG_FILE",
+    "STANDARD_PRECISION",
     "SUBSTRUCTURE_VARIABLES",
     "TRUTH_SENTINEL",
     "ZENODO_RECORD",

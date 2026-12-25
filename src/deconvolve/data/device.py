@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax
 import jax.numpy as jnp
 
-from ..coretypes import EVENT_DTYPE
+from ..coretypes import STANDARD_PRECISION
 from ..coretypes.shapes import static_jaxtyping
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ contract, so it uses a wider batch than training to keep the scan short.
 
 # This module is the one host->device seam of a run, which makes it the one
 # place where the dtype pin is worth enforcing rather than merely annotating.
-# `EVENT_DTYPE` is otherwise an author-time contract that the data sources
+# `STANDARD_PRECISION` is otherwise an author-time contract that the data sources
 # honour by narrowing; a further caller building `Populations` out of raw
 # float64 is not something the checkers would catch, and JAX truncates the
 # arrays here regardless -- loudly for the ones that name a dtype, silently for
@@ -68,9 +68,9 @@ class TrainSplit:
     @classmethod
     def from_zxy(cls, data: ZXY, /) -> Self:
         return cls(
-            z=jnp.asarray(data.z, dtype=EVENT_DTYPE),
-            x=jnp.asarray(data.x, dtype=EVENT_DTYPE),
-            y=jnp.asarray(data.y, dtype=EVENT_DTYPE),
+            z=jnp.asarray(data.z, dtype=STANDARD_PRECISION),
+            x=jnp.asarray(data.x, dtype=STANDARD_PRECISION),
+            y=jnp.asarray(data.y, dtype=STANDARD_PRECISION),
         )
 
 
@@ -106,21 +106,21 @@ class EvalSplit:
             # Edge padding repeats a real row; `mask` keeps it out of every
             # sum, so the value only has to be finite.
             flat: Float[Array, "padded d"] = jnp.pad(
-                array=jnp.asarray(a=arr, dtype=EVENT_DTYPE),
+                array=jnp.asarray(a=arr, dtype=STANDARD_PRECISION),
                 pad_width=((0, pad), (0, 0)),
                 mode="edge",
             )
             return flat.reshape(n_batches, size, dim)
 
         y: Float[Array, " padded"] = jnp.pad(
-            array=jnp.asarray(a=data.y, dtype=EVENT_DTYPE),
+            array=jnp.asarray(a=data.y, dtype=STANDARD_PRECISION),
             pad_width=(0, pad),
             mode="edge",
         )
         mask: Float[Array, " padded"] = jnp.concatenate(
             arrays=[
-                jnp.ones(shape=n, dtype=EVENT_DTYPE),
-                jnp.zeros(shape=pad, dtype=EVENT_DTYPE),
+                jnp.ones(shape=n, dtype=STANDARD_PRECISION),
+                jnp.zeros(shape=pad, dtype=STANDARD_PRECISION),
             ]
         )
         return cls(
@@ -145,15 +145,13 @@ class DeviceSplits(NamedTuple):
         splits: DatasetSplits,
         /,
         *,
-        batch_size: int | None = None,
         eval_batch_size: int = DEFAULT_EVAL_BATCH_SIZE,
     ) -> Self:
         """Move a host `DatasetSplits` to device. The one H2D transfer.
 
-        `batch_size` is accepted for symmetry but unused: the train split stays
-        flat, and its batching is decided per epoch by `train_indices`.
+        The train split stays flat: its batching is decided per epoch by
+        `train_indices`.
         """
-        del batch_size
         return cls(
             train=TrainSplit.from_zxy(splits.train.as_arrays()),
             val=EvalSplit.from_zxy(splits.val.as_arrays(), batch_size=eval_batch_size),

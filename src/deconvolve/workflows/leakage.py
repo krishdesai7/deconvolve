@@ -15,19 +15,19 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..coretypes import (
-    EVENT_DTYPE,
     METRIC_DISPLAY_SCALE,
     POISON_SENTINEL,
+    STANDARD_PRECISION,
     TRUTH_SENTINEL,
     Events,
     Populations,
 )
 from ..data import DeconvolveDataset
-from ..evaluation.evaluate import (
+from ..evaluation.metrics import (
     DeviceSamples,
-    _improvement,
-    _triangular_per_dim,
-    _wd_per_dim,
+    improvement,
+    triangular_per_dim,
+    wd_per_dim,
 )
 from ..training.engine import train
 
@@ -66,13 +66,17 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
 
     # `Generator.normal` is float64 whatever the caller wants, so the check's
     # own sample narrows here, at the one boundary where it enters the pipeline.
-    z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(EVENT_DTYPE)
-    z_gen: EventArray = rng.normal(loc=-0.5, scale=1.0, size=(n, 1)).astype(EVENT_DTYPE)
+    z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(
+        STANDARD_PRECISION
+    )
+    z_gen: EventArray = rng.normal(loc=-0.5, scale=1.0, size=(n, 1)).astype(
+        STANDARD_PRECISION
+    )
     x_data: EventArray = (z_true + rng.normal(loc=0, scale=0.25, size=(n, 1))).astype(
-        EVENT_DTYPE
+        STANDARD_PRECISION
     )
     x_sim: EventArray = (z_gen + rng.normal(loc=0, scale=0.25, size=(n, 1))).astype(
-        EVENT_DTYPE
+        STANDARD_PRECISION
     )
 
     if poison:
@@ -103,18 +107,18 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
     ]:
         after = DeviceSamples.from_host(ref, comp, weights=w)
         before: DeviceSamples = after.unweighted()
-        wd_b: float = _wd_per_dim(before)[0]
-        wd_a: float = _wd_per_dim(after)[0]
-        td_b: float = _triangular_per_dim(before)[0]
-        td_a: float = _triangular_per_dim(after)[0]
+        wd_b: float = float(wd_per_dim(before)[0])
+        wd_a: float = float(wd_per_dim(after)[0])
+        td_b: float = float(triangular_per_dim(before)[0])
+        td_a: float = float(triangular_per_dim(after)[0])
         logger.info(
             "%10s (x%g)  Wasserstein: %.2f → %.2f (%+.1f%%)  Δ: %.2f → %.2f (%+.1f%%)",
             level,
             METRIC_DISPLAY_SCALE,
             wd_b * METRIC_DISPLAY_SCALE,
             wd_a * METRIC_DISPLAY_SCALE,
-            _improvement(before=wd_b, after=wd_a),
+            improvement(before=wd_b, after=wd_a),
             td_b * METRIC_DISPLAY_SCALE,
             td_a * METRIC_DISPLAY_SCALE,
-            _improvement(before=td_b, after=td_a),
+            improvement(before=td_b, after=td_a),
         )

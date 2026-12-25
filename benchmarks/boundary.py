@@ -1,7 +1,7 @@
 """Where a run's wall clock actually goes, and how much of it jnp could claim.
 
 This existed to answer one question: is it worth porting the scipy metrics in
-`deconvolve.evaluation.evaluate` to jnp now that nothing forces the host/device
+`deconvolve.evaluation.metrics` to jnp now that nothing forces the host/device
 split any more?
 The answer was yes and the port has happened, so what this measures now is the
 residue -- the npz write, and the per-dimension divergence reductions that stay
@@ -17,13 +17,13 @@ Three things this is careful about, each of which an earlier version got wrong:
   call pays a full XLA compile. Timing one call and calling it "a run" charges
   compile to the training term and flatters it. Two calls at different epoch
   counts separate the two by subtraction.
-* The metrics are timed by calling `deconvolve.evaluation.evaluate`'s own
+* The metrics are timed by calling `deconvolve.evaluation.metrics`'s own
   helpers, on the split `evaluate` actually scores (test, ~20% of the sample)
   and over the same 12 passes it makes: three metrics, two levels, before and
   after. Re-implementing
   that inline is how the earlier version came to measure four passes over five
   times too many rows. Note that `evaluate_run` itself no longer makes those 12
-  passes --- it goes through `_metrics_per_dim`, which shares one histogram
+  passes --- it goes through `metrics_per_dim`, which shares one histogram
   between the two divergences --- so this is an upper bound on what it spends.
 * Metric cost is fixed per run while training cost scales with epochs, so the
   fraction is meaningless without the epoch count attached to it.
@@ -39,17 +39,21 @@ from typing import TYPE_CHECKING
 import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND/x64 before keras or jax load
 import jax
 import numpy as np
-from deconvolve.coretypes import EVENT_DTYPE, Events, Populations
+from deconvolve.coretypes import (
+    STANDARD_PRECISION,
+    Events,
+    Populations,
+)
 from deconvolve.data import DeconvolveDataset
 from deconvolve.data.device import TrainSplit
 
 # Private on purpose: the point is to time what `evaluate` runs, not a
 # re-implementation of it that can drift.
-from deconvolve.evaluation.evaluate import (
+from deconvolve.evaluation.metrics import (
     DeviceSamples,
-    _js_per_dim,
-    _triangular_per_dim,
-    _wd_per_dim,
+    js_per_dim,
+    triangular_per_dim,
+    wd_per_dim,
 )
 from deconvolve.training.engine import train
 
@@ -80,11 +84,13 @@ def phase(name: str, /) -> Generator[None]:
 
 def _sample(rng: np.random.Generator) -> Populations:
     """A fourth data source, narrowing at construction like the other three."""
-    z_true: EventArray = rng.normal(size=(N_SAMPLES, DIM)).astype(EVENT_DTYPE)
-    z_gen: EventArray = rng.normal(loc=0.5, size=(N_SAMPLES, DIM)).astype(EVENT_DTYPE)
+    z_true: EventArray = rng.normal(size=(N_SAMPLES, DIM)).astype(STANDARD_PRECISION)
+    z_gen: EventArray = rng.normal(loc=0.5, size=(N_SAMPLES, DIM)).astype(
+        STANDARD_PRECISION
+    )
 
     def smear(a: EventArray, /) -> EventArray:
-        return (a + 0.5 * rng.normal(size=a.shape)).astype(EVENT_DTYPE)
+        return (a + 0.5 * rng.normal(size=a.shape)).astype(STANDARD_PRECISION)
 
     return Populations(
         mc=Events(z=z_gen, x=smear(z_gen)), data=smear(z_true), truth=z_true
@@ -92,7 +98,7 @@ def _sample(rng: np.random.Generator) -> Populations:
 
 
 def _time_metrics(test: Populations, weights: EventArray) -> None:
-    """The 12 passes `evaluate._evaluate_one` makes, timed by metric."""
+    """Three metrics, two levels, before and after: 12 passes, timed by metric."""
     with phase("  evaluate: host -> device transfer (2 levels)"):
         levels: list[DeviceSamples] = [
             DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights),
@@ -102,14 +108,14 @@ def _time_metrics(test: Populations, weights: EventArray) -> None:
         ]
         _ = jax.block_until_ready(x=levels)
     for label, fn in (
-        ("wasserstein", _wd_per_dim),
-        ("jensenshannon", _js_per_dim),
-        ("triangular", _triangular_per_dim),
+        ("wasserstein", wd_per_dim),
+        ("jensenshannon", js_per_dim),
+        ("triangular", triangular_per_dim),
     ):
         with phase(f"  evaluate: {label} (2 levels x before+after)"):
             for samples in levels:
-                _: NDArray[np.double] = fn(samples.unweighted())
-                _: NDArray[np.double] = fn(samples)
+                _: NDArray[np.floating] = fn(samples.unweighted())
+                _: NDArray[np.floating] = fn(samples)
 
 
 def main() -> None:
@@ -123,7 +129,7 @@ def main() -> None:
     # `evaluate` scores the test split, not the whole sample.
     test: Populations = splits.test.as_arrays().partition()
     weights: EventArray = np.abs(rng.normal(loc=1.0, size=len(test.mc))).astype(
-        EVENT_DTYPE
+        STANDARD_PRECISION
     )
 
     # --- device side: scales with the accelerator ---

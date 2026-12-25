@@ -37,14 +37,14 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from deconvolve.coretypes import EVENT_DTYPE
+from deconvolve.coretypes import EXTENDED_PRECISION, STANDARD_PRECISION
 
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
 import keras
 import numpy as np
 from deconvolve.coretypes import load_run_config
-from deconvolve.evaluation.evaluate import _get_weights, _load_splits
+from deconvolve.evaluation.runs import get_weights, load_splits
 from deconvolve.training.models import load_model, set_random_seed
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ def _fit(
 
 def _predict(model: KerasModel, x: np.ndarray, batch_size: int) -> np.ndarray:
     return np.asarray(
-        model.predict(x, batch_size=batch_size, verbose=0), dtype=np.float64
+        model.predict(x, batch_size=batch_size, verbose=0), dtype=EXTENDED_PRECISION
     ).ravel()
 
 
@@ -109,7 +109,7 @@ class Standardizer:
         self.sd = ref.std(axis=0) + 1e-8
 
     def __call__(self, a: np.ndarray) -> np.ndarray:
-        return ((a - self.mu) / self.sd).astype(EVENT_DTYPE)
+        return ((a - self.mu) / self.sd).astype(STANDARD_PRECISION)
 
 
 def _ratio(
@@ -120,7 +120,7 @@ def _ratio(
     std = Standardizer(den_train)
     x = np.concatenate([std(num_train), std(den_train)])
     y = np.concatenate([np.ones(len(num_train)), np.zeros(len(den_train))]).astype(
-        EVENT_DTYPE
+        STANDARD_PRECISION
     )
     # Balance the classes so the odds are the density ratio up to a constant.
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
@@ -129,7 +129,7 @@ def _ratio(
     _ = model.fit(
         x,
         y,
-        sample_weight=sw.astype(EVENT_DTYPE),
+        sample_weight=sw.astype(STANDARD_PRECISION),
         batch_size=args.batch_size,
         epochs=args.epochs,
         validation_split=0.2,
@@ -164,7 +164,7 @@ def _split(
     h_model = _fit(
         _mlp(x_train.shape[1], "softplus", args.width, args.depth),
         std(x_train),
-        w_train.astype(EVENT_DTYPE),
+        w_train.astype(STANDARD_PRECISION),
         "mse",
         args,
     )
@@ -187,7 +187,7 @@ def _split(
 
 
 def _populations(config: RunConfig) -> tuple[Populations, Populations]:
-    splits = _load_splits(config)
+    splits = load_splits(config)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
 
@@ -251,8 +251,10 @@ def _run_row(
     lam = config.lambda_dispersion
     print(f"{run.name}: λ={lam} ...", flush=True)
     g = load_model(run / "artifacts" / "generator.keras")
-    w_tr = _get_weights(g, z_gen=train.mc.z).astype(np.float64)
-    w_te = _get_weights(g, z_gen=test.mc.z).astype(np.float64)
+    # Widened, like `_predict`, because `closure` is a difference of variances
+    # that should cancel to ~0.
+    w_tr = get_weights(g, z_gen=train.mc.z).astype(EXTENDED_PRECISION)
+    w_te = get_weights(g, z_gen=test.mc.z).astype(EXTENDED_PRECISION)
     row = _split(w_tr, w_te, train.mc.x, test.mc.x, omega_test, args)
     return f"{run.name} (λ={lam})", row
 

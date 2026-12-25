@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE, Events, Populations, Resample, Split
+from deconvolve.coretypes import (
+    STANDARD_PRECISION,
+    Events,
+    Populations,
+    Resample,
+    Split,
+)
 from deconvolve.uncertainty import (
     DesignSpec,
     binned_spectra,
@@ -353,11 +359,11 @@ def test_weighted_means_are_the_unfolded_mean_per_run() -> None:
 
 def _populations(n: int = 400, seed: int = 0) -> Populations:
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: EventArray = rng.normal(size=(n, 2)).astype(dtype=EVENT_DTYPE)
-    z_true: EventArray = rng.normal(size=(n, 2)).astype(dtype=EVENT_DTYPE)
+    z_gen: EventArray = rng.normal(size=(n, 2)).astype(dtype=STANDARD_PRECISION)
+    z_true: EventArray = rng.normal(size=(n, 2)).astype(dtype=STANDARD_PRECISION)
     return Populations(
-        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=EVENT_DTYPE)),
-        data=(z_true + 0.1).astype(dtype=EVENT_DTYPE),
+        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=STANDARD_PRECISION)),
+        data=(z_true + 0.1).astype(dtype=STANDARD_PRECISION),
         truth=z_true,
     )
 
@@ -745,7 +751,7 @@ class TestRunCell:
 
     @staticmethod
     def _stub(monkeypatch: pytest.MonkeyPatch, seen: list[dict[str, Any]]) -> None:
-        import deconvolve.evaluation.evaluate
+        import deconvolve.evaluation.runs
         import deconvolve.training.engine
         import deconvolve.uncertainty.design as design_module
         from deconvolve.training import TrainResult
@@ -786,11 +792,11 @@ class TestRunCell:
         )
 
         def unit_weights(_g: object, z_gen: EventArray, **_kw: object) -> EventArray:
-            return np.ones(shape=len(z_gen), dtype=EVENT_DTYPE)
+            return np.ones(shape=len(z_gen), dtype=STANDARD_PRECISION)
 
         monkeypatch.setattr(
-            target=deconvolve.evaluation.evaluate,
-            name="_get_weights",
+            target=deconvolve.evaluation.runs,
+            name="get_weights",
             value=unit_weights,
         )
 
@@ -944,7 +950,7 @@ class TestCollect:
             # the bootstrap axis.
             weights: EventArray = np.exp(
                 (alpha[b] + beta[s]) * tilt + 0.01 * rng.normal(size=n_eval),
-                dtype=EVENT_DTYPE,
+                dtype=STANDARD_PRECISION,
             )
             _write_cell(tmp_path, spec, index, weights)
 

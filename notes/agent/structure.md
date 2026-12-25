@@ -4,7 +4,7 @@ The package lives under `src/` and is importable as `deconvolve`.
 
 ```text
 src/deconvolve/                      Python package
-├── __init__.py               Pins KERAS_BACKEND=jax, x64 mode from EVENT_DTYPE (see tech-stack.md)
+├── __init__.py               Pins KERAS_BACKEND=jax, x64 mode from STANDARD_PRECISION (see tech-stack.md)
 ├── __main__.py                Fallback entry point (python -m deconvolve)
 ├── cli.py                    Unified Typer command tree; `deconvolve` script targets cli:app
 ├── py.typed                  PEP 561 marker
@@ -27,7 +27,7 @@ src/deconvolve/                      Python package
 │   ├── device.py                Device-resident training form (TrainSplit/EvalSplit, batch order)
 │   └── download.py              One-time Zenodo download
 ├── baselines/
-│   ├── _shared.py              The populations every baseline is fitted and scored on
+│   ├── _shared.py              The baselines' shared populations and skip-if-done check
 │   ├── ibu.py                   IBU (Iterative Bayesian Unfolding) baseline
 │   ├── omnifold_host.py         OmniFold baseline, host half (see omnifold.md)
 │   └── _omnifold_worker.py     PEP 723 script; TensorFlow, never imported (own `.lock` beside it)
@@ -37,10 +37,17 @@ src/deconvolve/                      Python package
 │   └── report.py                Decomposition table, variance.npz, correlation.pdf
 ├── training/
 │   ├── models.py               Generator and discriminator architectures
-│   ├── engine.py               Fused JAX training program (owns TrainResult/TrainState/RunCarry)
+│   ├── state.py                TrainState, RunCarry, EpochParams, TrainResult, params.npz
+│   ├── objectives.py           Losses, penalties and weight normalization
+│   ├── steps.py                Gradients and the disc/gen/eval steps
+│   ├── selection.py            Checkpoint selection by detector-level MMD
+│   ├── engine.py               Fused JAX training program: the epoch loop and `train()`
 │   └── mmd.py                  Weighted MMD, the checkpoint-selection signal
 ├── evaluation/
-│   ├── evaluate.py             Post-hoc distance metrics (Wasserstein, JS, triangular discriminator)
+│   ├── metrics.py              Distance metrics on device (Wasserstein, JS, triangular, sliced)
+│   ├── runs.py                 Reading completed runs back: dataset, weights, `apply_to_runs`
+│   ├── tables.py               Rich tables of a metrics file
+│   ├── evaluate.py             Scores a run's test set and writes metrics.json
 │   └── plotting.py             Detector-level, particle-level, and loss curve plots
 ├── workflows/
 │   ├── train.py                Training and reload workflow behind `deconvolve train`
@@ -71,7 +78,7 @@ scripts/
 
 tests/                         pytest tests (601 cases; `just test`, or `just test-fast`)
 Justfile                       Dev recipes: just validate / lint-fix / test / type-check / ci
-.github/workflows/ci.yml       Same suite on push
+.github/workflows/ci.yml       Check, test matrix (3.12-3.14), and docs build
 runs/<timestamp>Z/             One run. Two files at the top, the rest below:
 ├── config.json                Every knob that produced the run
 ├── report.pdf                  `deconvolve report` output; the thing a human reads

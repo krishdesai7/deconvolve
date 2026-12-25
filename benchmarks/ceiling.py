@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from itertools import starmap
 from pathlib import (
     Path,  # ruff: ignore[typing-only-standard-library-import] -- needed by typer
 )
@@ -13,22 +12,16 @@ import keras
 import numpy as np
 import typer
 from deconvolve.coretypes import (
-    EVENT_DTYPE,
+    EXTENDED_PRECISION,
+    LOG2,
+    STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     Split,
     artifacts_dir,
     load_run_config,
 )
 from deconvolve.data import load_jet_dataset
-from deconvolve.evaluation.evaluate import DeviceSamples, _improvement, _wd_per_dim
 from deconvolve.instrumentation.logging_config import configure_logging
-from deconvolve.training.engine import (
-    MMD_SUBSAMPLE,
-    PARAMS_FILE,
-    load_params,
-    normalize_weights,
-    weighted_bce,
-)
 from deconvolve.training.mmd import (
     bandwidths,
     build_cache,
@@ -41,7 +34,15 @@ from deconvolve.training.models import (
     load_model,
     set_random_seed,
 )
+from deconvolve.training.objectives import normalize_weights, weighted_bce
+from deconvolve.training.selection import MMD_SUBSAMPLE
+from deconvolve.training.state import PARAMS_FILE, load_params
 from jax import Array
+
+try:
+    from benchmarks._report import report_level
+except ModuleNotFoundError:  # Direct execution puts benchmarks/ on sys.path.
+    from _report import report_level  # pyrefly: ignore[missing-import]
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -72,8 +73,6 @@ if TYPE_CHECKING:
         patience: int
 
 
-LOG2: Final[np.double] = np.log(2.0)
-
 # Resolution limit of a float32 sigmoid.
 _P_CLIP: Final[float] = 1e-7
 
@@ -94,7 +93,7 @@ def _labelled(
         np.concatenate([positive, negative], axis=0),
         np.concatenate(
             [np.ones(shape=len(positive)), np.zeros(shape=len(negative))],
-            dtype=EVENT_DTYPE,
+            dtype=STANDARD_PRECISION,
         ),
     )
 
@@ -128,7 +127,7 @@ def _fit_classifier(
     x_val, y_val = _labelled(val_pos, val_neg)
     # Keras reduces a weighted loss with `sum_over_batch_size` -- it divides by
     # the row count, not by the weight sum -- which is exactly what
-    # `deconvolve.training.engine.weighted_bce` does. The two are the same
+    # `deconvolve.training.objectives.weighted_bce` does. The two are the same
     # quantity, so a sample-weighted fit here early-stops on the same number C
     # then scores.
     val_data: tuple[EventArray, ...] = (
@@ -174,16 +173,19 @@ def _fit_classifier(
     return fit
 
 
-def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]:
+def _likelihood_ratio(
+    model: KerasModel, z: EventArray, /
+) -> NDArray[EXTENDED_PRECISION]:
     """`p / (1 - p)` from a calibrated classifier, normalized to preserve count.
 
     The normalization matches `train.normalize_weights` so the weights entering
     the metrics below are on the same footing as the ones Deconvolve produces.
     """
-    p: NDArray[np.double] = (
+    # Widened because float32 cannot represent the upper clip, `1 - _P_CLIP`.
+    p: NDArray[EXTENDED_PRECISION] = (
         np.asarray(a=model.predict(z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(np.double)
+        .astype(EXTENDED_PRECISION)
     )
     # A float32 sigmoid saturates to exactly 1.0 above a logit of ~17, and the
     # ratio there is a division by zero. Clip at float32 resolution rather than
@@ -200,41 +202,14 @@ def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[np.double]
             100.0 * saturated / len(p),
             _P_CLIP,
         )
-    raw: NDArray[np.double] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
+    raw: NDArray[EXTENDED_PRECISION] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
     raw = raw / (1.0 - raw)
     return raw * (len(raw) / raw.sum())
 
 
-def _report_level(
-    name: str,
-    reference: EventArray,
-    comparison: EventArray,
-    weights: EventArray,
-    variables: tuple[str, ...],
-    /,
-) -> None:
-    samples = DeviceSamples.from_host(ref=reference, comp=comparison, weights=weights)
-    before: NDArray[np.double] = _wd_per_dim(samples.unweighted())
-    after: NDArray[np.double] = _wd_per_dim(samples)
-    logger.info("  %s level", name)
-    for i, var in enumerate(iterable=variables):
-        logger.info(
-            "    %-6s W %.5f -> %.5f  (%+.1f%%)",
-            var,
-            before[i],
-            after[i],
-            _improvement(before[i], after[i]),
-        )
-    logger.info(
-        "    %-6s %+.1f%%",
-        "mean",
-        float(np.mean(a=list(starmap(_improvement, zip(before, after, strict=True))))),
-    )
-
-
 def _weight_stats(w: EventArray, /) -> None:
     """Effective sample size is what a degenerate reweighting destroys first."""
-    ess: np.double = w.sum() ** 2 / np.square(w).sum()
+    ess: STANDARD_PRECISION = w.sum() ** 2 / np.square(w).sum()
     logger.info(
         "  weights: min %.3g  max %.3g  ESS %.0f / %d (%.1f%%)",
         w.min(),
@@ -294,14 +269,16 @@ def diagnostic_b(
         **kwargs,
     )
     w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(
-        dtype=EVENT_DTYPE
+        dtype=STANDARD_PRECISION
     )
     _weight_stats(w)
     # Particle level is the level w* was fitted to separate, so a large
     # improvement here is a check that the fit worked, not a result.
-    _report_level("particle", test_pop.require_truth(), test_pop.mc.z, w, variables)
+    _ = report_level(
+        "particle", test_pop.require_truth(), test_pop.mc.z, w, variables, log=logger
+    )
     # Detector level is the result: the same per-event weights, unmodified.
-    _report_level("detector", test_pop.data, test_pop.mc.x, w, variables)
+    _ = report_level("detector", test_pop.data, test_pop.mc.x, w, variables, log=logger)
     return w
 
 
@@ -348,22 +325,23 @@ def _run_weights(
     """`(x, y, w)` for one split, weighted by a saved run's generator.
 
     Rows are `[x_data ; x_sim]`, so `y` is 1 on nature and 0 on MC and the
-    weights come back through `deconvolve.training.engine.normalize_weights` -- the same
-    normalization the training loop applies, rather than a re-derivation of it.
+    weights come back through `deconvolve.training.objectives.normalize_weights`
+    -- the same normalization the training loop applies, rather than a
+    re-derivation of it.
     """
     g: KerasModel = cast(typ="KerasModel", val=_generator_at(run_dir, config, epoch))
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(EVENT_DTYPE)
+        .astype(STANDARD_PRECISION)
     )
     x, y = _labelled(pop.data, pop.mc.x)
     raw: EventArray = np.concatenate(
-        [np.ones(shape=len(pop.data), dtype=EVENT_DTYPE), raw_mc]
+        [np.ones(shape=len(pop.data), dtype=STANDARD_PRECISION), raw_mc]
     )
     w: EventArray = np.asarray(
         a=normalize_weights(jnp.asarray(raw), jnp.asarray(y), jnp.ones_like(a=y)),
-        dtype=EVENT_DTYPE,
+        dtype=STANDARD_PRECISION,
     )
     return x, y, w
 
@@ -438,7 +416,7 @@ def diagnostic_c(
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
         .ravel()
-        .astype(EVENT_DTYPE)
+        .astype(STANDARD_PRECISION)
     )
     # Scored with the training loop's own function, so this is `val_d` as
     # `history.npz` defines it and not merely something close to it.
@@ -454,9 +432,9 @@ def diagnostic_c(
     # weights this fresh `d` never saw. Comparing against the minimum reports a
     # difference between two generators as if it were a difference between two
     # discriminators, and can come out negative.
-    curve: NDArray[np.double] = np.asarray(
+    curve: EventArray = np.asarray(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
-        dtype=np.double,
+        dtype=STANDARD_PRECISION,
     )
     best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])
@@ -511,7 +489,7 @@ def _mmd2(
     Two index arrays, not one. The nature and MC sides of a `Populations` are
     independent samples and are *not* the same length -- a 1M-event jet run
     splits 199945 / 200055 on test -- so a single draw sized to one side runs
-    off the end of the other. `train._detector_arrays` draws them separately
+    off the end of the other. `selection._detector_arrays` draws them separately
     for the same reason; this mirrors it.
     """
     ref: Array = jnp.asarray(a=reference[i_nature])
@@ -553,7 +531,7 @@ def diagnostic_d(
     # indices compares the same physical events at both levels.
     i_nature: NDArray[np.intp] = subsample_indices(seed, n_nature, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
-    ones: EventArray = np.ones(shape=n_mc, dtype=EVENT_DTYPE)
+    ones: EventArray = np.ones(shape=n_mc, dtype=STANDARD_PRECISION)
 
     rows: list[tuple[str, EventArray]] = [
         ("unweighted", ones),
@@ -563,7 +541,10 @@ def diagnostic_d(
         config: RunConfig = load_run_config(run_dir)
         _, y, w = _run_weights(run_dir, test_pop, config=config)
         rows.append(
-            (f"deconvolve {run_dir.name}", np.asarray(a=w[y == 0], dtype=EVENT_DTYPE))
+            (
+                f"deconvolve {run_dir.name}",
+                np.asarray(a=w[y == 0], dtype=STANDARD_PRECISION),
+            )
         )
 
     logger.info(

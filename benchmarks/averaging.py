@@ -55,15 +55,15 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins JAX_ENABLE_X64
 import jax.numpy as jnp
 import numpy as np
 import typer
-from deconvolve.coretypes import EVENT_DTYPE, Split, artifacts_dir, load_run_config
-from deconvolve.evaluation.evaluate import (
-    DeviceSamples,
-    _improvement,
-    _load_splits,
-    _wd_per_dim,
+from deconvolve.coretypes import (
+    STANDARD_PRECISION,
+    Split,
+    artifacts_dir,
+    load_run_config,
 )
+from deconvolve.evaluation.metrics import DeviceSamples, improvement, wd_per_dim
+from deconvolve.evaluation.runs import load_splits
 from deconvolve.instrumentation.logging_config import configure_logging
-from deconvolve.training.engine import MMD_SUBSAMPLE, _weights_per_epoch, load_params
 from deconvolve.training.mmd import (
     bandwidths,
     build_cache,
@@ -71,6 +71,8 @@ from deconvolve.training.mmd import (
     weighted_mmd,
 )
 from deconvolve.training.models import build_generator
+from deconvolve.training.selection import MMD_SUBSAMPLE, weights_per_epoch
+from deconvolve.training.state import load_params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -102,7 +104,7 @@ class Strategy(NamedTuple):
     note: str
 
 
-def _normalized(raw: NDArray[np.double], /) -> NDArray[np.double]:
+def _normalized(raw: NDArray[STANDARD_PRECISION], /) -> NDArray[STANDARD_PRECISION]:
     """Scale each epoch's weights to mean 1, so no epoch dominates the mixture.
 
     A mixture of reweighted distributions is the mean of their *normalized*
@@ -114,15 +116,15 @@ def _normalized(raw: NDArray[np.double], /) -> NDArray[np.double]:
 
 
 def _strategies(
-    per_epoch: NDArray[np.double],
-    val_mmd: NDArray[np.double],
-    val_mmd_particle: NDArray[np.double] | None,
+    per_epoch: NDArray[STANDARD_PRECISION],
+    val_mmd: NDArray[STANDARD_PRECISION],
+    val_mmd_particle: NDArray[STANDARD_PRECISION] | None,
     best_epoch: int,
     floor: float,
     /,
 ) -> list[Strategy]:
     """The single-epoch pick, the two averages, and the truth-fitted ceiling."""
-    normalized: NDArray[np.double] = _normalized(per_epoch)
+    normalized: NDArray[STANDARD_PRECISION] = _normalized(per_epoch)
     tied: NDArray[np.intp] = np.flatnonzero(a=val_mmd <= val_mmd.min() + floor)
     out: list[Strategy] = [
         Strategy(
@@ -133,13 +135,13 @@ def _strategies(
         ),
         Strategy(
             name="tied-mean",
-            weights=normalized[tied].mean(axis=0, dtype=EVENT_DTYPE),
+            weights=normalized[tied].mean(axis=0, dtype=STANDARD_PRECISION),
             n_epochs=len(tied),
             note=f"epochs within {floor:.0e} of the detector minimum",
         ),
         Strategy(
             name="all-mean",
-            weights=normalized.mean(axis=0, dtype=EVENT_DTYPE),
+            weights=normalized.mean(axis=0, dtype=STANDARD_PRECISION),
             n_epochs=len(normalized),
             note="every epoch",
         ),
@@ -208,10 +210,10 @@ def _report(
         ("detector", test_pop.data, test_pop.mc.x),
     ):
         samples = DeviceSamples.from_host(ref=ref, comp=comp, weights=w)
-        before: NDArray[np.double] = _wd_per_dim(samples.unweighted())
-        after: NDArray[np.double] = _wd_per_dim(samples)
+        before: NDArray[STANDARD_PRECISION] = wd_per_dim(samples.unweighted())
+        after: NDArray[STANDARD_PRECISION] = wd_per_dim(samples)
         per_var: list[float] = list(
-            starmap(_improvement, zip(before, after, strict=True))
+            starmap(improvement, zip(before, after, strict=True))
         )
         means.append(float(np.mean(a=per_var)))
         detail: str = "  ".join(
@@ -232,7 +234,7 @@ def main(
 
     config: RunConfig = load_run_config(path)
     history: np.lib.npyio.NpzFile = np.load(file=artifacts_dir(path) / "history.npz")
-    splits: DatasetSplits = _load_splits(config)
+    splits: DatasetSplits = load_splits(config)
     variables: tuple[str, ...] = config.variable_names
     test_pop: Populations = splits.select(Split.TEST).partition()
 
@@ -242,9 +244,9 @@ def main(
         hidden_units=config.hidden_units,
         n_layers=config.n_layers,
     )
-    per_epoch: NDArray[np.double] = np.asarray(
-        a=_weights_per_epoch(generator, load_params(path), test_pop.mc.z),
-        dtype=np.double,
+    per_epoch: NDArray[STANDARD_PRECISION] = np.asarray(
+        a=weights_per_epoch(generator, load_params(path), test_pop.mc.z),
+        dtype=STANDARD_PRECISION,
     )
     logger.info(
         "%s: %d epochs x %d test events, %d variables",
@@ -253,9 +255,11 @@ def main(
         len(variables),
     )
 
-    val_mmd: NDArray[np.double] = np.asarray(history["val_mmd"], dtype=np.double)
-    particle: NDArray[np.double] | None = (
-        np.asarray(a=history["val_mmd_particle"], dtype=np.double)
+    val_mmd: NDArray[STANDARD_PRECISION] = np.asarray(
+        history["val_mmd"], dtype=STANDARD_PRECISION
+    )
+    particle: NDArray[STANDARD_PRECISION] | None = (
+        np.asarray(a=history["val_mmd_particle"], dtype=STANDARD_PRECISION)
         if "val_mmd_particle" in history
         else None
     )

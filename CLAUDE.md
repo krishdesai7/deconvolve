@@ -49,11 +49,11 @@ Source files carry no pointers into `notes/`; this is the map. Line numbers drif
 
 | Source                                                                           | Notes                                                                    |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `coretypes/constants.py:30` `EVENT_DTYPE`                                        | [precision.md](notes/agent/precision.md)                                 |
+| `coretypes/constants.py:36` `STANDARD_PRECISION`, `:43` `EXTENDED_PRECISION`     | [precision.md](notes/agent/precision.md)                                 |
 | `coretypes/constants.py:32` `CACHE_ENV_VAR`, `CACHE_DIR`                         | [caching.md](notes/agent/caching.md)                                     |
 | `coretypes/constants.py:98` `SUBSTRUCTURE_VARIABLES`, `:214` `JET_DISPLAY_ORDER` | [data-model.md](notes/agent/data-model.md)                               |
-| `evaluation/evaluate.py:130` recorded `variables`                                | [data-model.md](notes/agent/data-model.md)                               |
-| `evaluation/evaluate.py:245` `_counts` (scatter-add)                             | [precision.md](notes/agent/precision.md)                                 |
+| `evaluation/runs.py:77` recorded `variables`                                     | [data-model.md](notes/agent/data-model.md)                               |
+| `evaluation/metrics.py:122` `_counts` (scatter-add)                              | [precision.md](notes/agent/precision.md)                                 |
 | `instrumentation/timing.py:12` `compile_cache_warm`                              | [timing.md](notes/agent/timing.md), [caching.md](notes/agent/caching.md) |
 | `instrumentation/timing.py:356` `write`, `:252` `_ordered`                       | [timing.md](notes/agent/timing.md)                                       |
 | `baselines/omnifold_host.py:1` module docstring                                  | [omnifold.md](notes/agent/omnifold.md)                                   |

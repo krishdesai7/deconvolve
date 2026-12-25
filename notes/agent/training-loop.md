@@ -1,5 +1,15 @@
 # Training Loop
 
+`training/` is one module per concern, and nothing else in it imports `engine.py`:
+
+| Module          | Owns                                                                      |
+| --------------- | ------------------------------------------------------------------------- |
+| `state.py`      | `TrainState`, `RunCarry`, `EpochParams`, `TrainResult`, `params.npz`      |
+| `objectives.py` | Weight normalization, both losses, the dispersion and gradient penalties  |
+| `steps.py`      | `make_steps`: the gradients and the disc/gen/eval steps                   |
+| `selection.py`  | `select_by_mmd`, and the only code that indexes `z` by class              |
+| `engine.py`     | The scans over batches and epochs, the compilation cache, `train()`       |
+
 `src/deconvolve/training/engine.py` is hand-rolled, since the two-optimizer min-max game does not
 fit `Model.fit` — but it is not a Python loop over batches. **A whole run
 compiles to one XLA program.** Model state lives in JAX pytrees (`TrainState`)
@@ -63,7 +73,7 @@ as ~1/m; below it the ranking inverts, because the empirical MMD is minimized
 by weights matching the sample rather than the distribution. `benchmarks/`
 measures it. `MMD_SUBSAMPLE` is 16384.
 
-Loss math is plain `jnp` — `keras.ops` bought backend-agnosticism this module no
+Loss math is plain `jnp` — `keras.ops` bought backend-agnosticism this package no
 longer has, since `lax.scan` and `jax.random` are both native.
 `stateless_call`/`stateless_apply` are the only Keras calls inside the trace.
 

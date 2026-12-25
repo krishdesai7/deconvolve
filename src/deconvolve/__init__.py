@@ -3,14 +3,15 @@
 A library for training and evaluating reweighting adversarial networks.
 
 Importing anything under `deconvolve` first pins the Keras 3 backend to JAX
-and matches the 64-bit modes of both to `EVENT_DTYPE`. Keras reads its settings
+and matches the 64-bit modes of both to `STANDARD_PRECISION`. Keras reads its settings
 once, when it is first imported, so they must be in place before any submodule
 imports it. A value already in the environment always wins.
 
 The package runs at one precision end to end, float32 as shipped. The pin is
-`EVENT_DTYPE` in `deconvolve.coretypes.constants`; `EventArray`, the layer
+`STANDARD_PRECISION` in `deconvolve.coretypes.constants`; `EventArray`, the layer
 dtypes in `deconvolve.training.models` and the 64-bit modes set here all follow
-from it.
+from it. Host arithmetic that needs more, such as scores and the variance
+decomposition, uses `EXTENDED_PRECISION` from the same module.
 
 Import the submodule needed (`from deconvolve.workflows import run`); the CLI
 re-exports below are the sole exception.
@@ -41,12 +42,12 @@ if TYPE_CHECKING:
 
 os.environ.setdefault(key="KERAS_BACKEND", value="jax")  # pyrefly: ignore[unused-call-result]
 
-from .coretypes import EVENT_DTYPE
+from .coretypes import STANDARD_PRECISION
 
 # Left off, a 64-bit pin would not fail: JAX and Keras would each truncate the
 # run to float32 without raising. `jax.config` rather than the environment,
 # because `coretypes` has already imported jax by the time the pin is known.
-_WIDE: Final[bool] = np.finfo(EVENT_DTYPE).bits > 32
+_WIDE: Final[bool] = np.finfo(STANDARD_PRECISION).bits > 32
 if "JAX_ENABLE_X64" not in os.environ:
     jax.config.update("jax_enable_x64", _WIDE)
 if _WIDE:

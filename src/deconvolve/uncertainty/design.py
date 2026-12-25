@@ -60,6 +60,7 @@ import msgspec
 import numpy as np
 
 from ..coretypes import (
+    EXTENDED_PRECISION,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     Events,
@@ -278,7 +279,7 @@ def run_cell(
     """Train one `(dataset, seed)` cell and record its weights on the common set."""
     # Deferred so that `deconvolve uncertainty collect`, which only reads npz and
     # reports, does not pay for importing keras and jax.
-    from ..evaluation.evaluate import _get_weights
+    from ..evaluation.runs import get_weights
     from ..training.engine import train
 
     b, s = spec.cell_of_index(index)
@@ -327,7 +328,7 @@ def run_cell(
         lr_d=lr_d,
         lambda_dispersion=lambda_dispersion,
     )
-    weights: EventArray = _get_weights(result.g, z_gen=evaluation.z)
+    weights: EventArray = get_weights(result.g, z_gen=evaluation.z)
 
     design_dir.mkdir(parents=True, exist_ok=True)
     out: Path = cell_path(design_dir, index)
@@ -384,9 +385,12 @@ class Design(NamedTuple):
     construction identical across the grid, and `collect` uses it to
     regenerate the common evaluation set without storing a copy of it in
     every cell.
+
+    The weights are widened as they load, which `deconvolve.uncertainty.variance`
+    needs; it would otherwise widen the whole grid again on every call.
     """
 
-    weights: NDArray[np.double]
+    weights: NDArray[EXTENDED_PRECISION]
     spec: DesignSpec
     meta: dict[str, Any]
 
@@ -429,11 +433,11 @@ def _check_settings_agree(metas: Sequence[Mapping[str, Any]], /) -> None:
             )
 
 
-def _read_cell(path: Path, /) -> tuple[NDArray[np.double], dict[str, Any]]:
+def _read_cell(path: Path, /) -> tuple[NDArray[EXTENDED_PRECISION], dict[str, Any]]:
     with np.load(file=path) as cell:
         weights: EventArray = cell["weights"]
         meta: NDArray[np.str_] = cell["meta"]
-        return weights.astype(np.double), json.loads(s=meta.item())
+        return weights.astype(EXTENDED_PRECISION), json.loads(s=meta.item())
 
 
 def _missing_cells(design_dir: Path, spec: DesignSpec, /) -> list[int]:
@@ -460,14 +464,14 @@ def load_cells(design_dir: Path, spec: DesignSpec, /) -> Design:
         )
 
     first, meta = _read_cell(cell_path(design_dir, 0))
-    grid: NDArray[np.double] = np.empty(
-        shape=(spec.n_datasets, spec.n_seeds, first.size)
+    grid: NDArray[EXTENDED_PRECISION] = np.empty(
+        shape=(spec.n_datasets, spec.n_seeds, first.size), dtype=EXTENDED_PRECISION
     )
     metas: list[dict[str, Any]] = [meta]
     b0, s0 = spec.cell_of_index(0)
     grid[b0, s0] = first
     for index in range(1, spec.n_cells):
-        weights: NDArray[np.double]
+        weights: NDArray[EXTENDED_PRECISION]
         cell_meta: dict[str, Any]
         weights, cell_meta = _read_cell(cell_path(design_dir, index))
         if weights.size != first.size:

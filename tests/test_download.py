@@ -5,7 +5,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import EVENT_DTYPE, LOG_RHO_FLOOR, SUBSTRUCTURE_VARIABLES
+from deconvolve.coretypes import (
+    LOG_RHO_FLOOR,
+    STANDARD_PRECISION,
+    SUBSTRUCTURE_VARIABLES,
+)
 from deconvolve.data import download
 from deconvolve.data.download import _constituents, _get_var
 
@@ -15,6 +19,9 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 MAX_CONSTITUENTS = 12
+
+# A few roundings of the type the observables are computed in.
+_RTOL = 4 * float(np.finfo(STANDARD_PRECISION).eps)
 
 
 def _raw(
@@ -59,9 +66,9 @@ def _raw(
 
 
 @pytest.mark.parametrize(argnames="var", argvalues=SUBSTRUCTURE_VARIABLES)
-def test_every_variable_is_finite_float64(var: str) -> None:
-    got: NDArray[np.double] = _get_var(_raw(), var, "gen")
-    assert got.dtype == np.double
+def test_every_variable_is_finite_and_standard(var: str) -> None:
+    got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), var, "gen")
+    assert got.dtype == STANDARD_PRECISION
     assert np.isfinite(got).all()
 
 
@@ -69,24 +76,24 @@ class TestDegenerateJets:
     """The two observables that are undefined for some jets."""
 
     def test_one_constituent_jets_take_the_tau21_convention(self) -> None:
-        got: NDArray[np.double] = _get_var(_raw(), "tau21", "gen")
+        got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), "tau21", "gen")
         np.testing.assert_array_equal(actual=got[:3], desired=0.0)
 
     def test_tau21_is_the_plain_ratio_where_the_jet_has_width(self) -> None:
         raw: dict[str, NDArray[np.floating]] = _raw()
-        got: NDArray[np.double] = _get_var(raw, "tau21", "gen")
+        got: NDArray[STANDARD_PRECISION] = _get_var(raw, "tau21", "gen")
         expected: NDArray[np.double] = raw["gen_tau2s"][3:] / raw["gen_widths"][3:]
-        np.testing.assert_array_equal(actual=got[3:], desired=expected)
+        np.testing.assert_allclose(actual=got[3:], desired=expected, rtol=_RTOL)
 
     def test_massless_groomed_jets_take_the_log_floor(self) -> None:
-        got: NDArray[np.double] = _get_var(_raw(), "sdm", "gen")
+        got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), "sdm", "gen")
         np.testing.assert_array_equal(actual=got[3:6], desired=LOG_RHO_FLOOR)
 
     def test_sdm_is_the_plain_log_where_the_jet_has_groomed_mass(self) -> None:
         raw: dict[str, NDArray[np.floating]] = _raw()
-        got: NDArray[np.double] = _get_var(raw, "sdm", "gen")
+        got: NDArray[STANDARD_PRECISION] = _get_var(raw, "sdm", "gen")
         rho_sq: NDArray[np.double] = (raw["gen_sdms"][6:] / raw["gen_jets"][6:, 0]) ** 2
-        np.testing.assert_allclose(actual=got[6:], desired=np.log(rho_sq), rtol=1e-15)
+        np.testing.assert_allclose(actual=got[6:], desired=np.log(rho_sq), rtol=_RTOL)
 
     def test_float32_inputs_behave_identically(self) -> None:
         """An epsilon in the denominator would not survive this.
@@ -96,7 +103,9 @@ class TestDegenerateJets:
         convention. Guarding the operation rather than the operand does not
         care what the raw arrays were stored as.
         """
-        narrow: NDArray[np.double] = _get_var(_raw(dtype=EVENT_DTYPE), "tau21", "gen")
+        narrow: NDArray[STANDARD_PRECISION] = _get_var(
+            _raw(dtype=STANDARD_PRECISION), "tau21", "gen"
+        )
         assert np.isfinite(narrow).all()
         np.testing.assert_array_equal(narrow[:3], 0.0)
 
@@ -165,7 +174,7 @@ class TestConstituentObservables:
     def test_an_empty_jet_yields_zero_rather_than_nan(self) -> None:
         empty: dict[str, NDArray[np.double]] = {"gen_particles": np.zeros((1, 5, 4))}
         for var in ("q", "f_ch", "ptd", "n_ch"):
-            got: NDArray[np.double] = _get_var(empty, var, "gen")
+            got: NDArray[STANDARD_PRECISION] = _get_var(empty, var, "gen")
             assert np.isfinite(got).all(), var
             np.testing.assert_array_equal(actual=got, desired=[0.0])
 

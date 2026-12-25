@@ -236,15 +236,15 @@ bit-identical between the clean and poisoned arms.
 
 This build relies on the JAX backend.
 
-`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `EVENT_DTYPE` (off as shipped). If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
+`src/deconvolve/__init__.py` sets `KERAS_BACKEND=jax` and matches JAX's 64-bit mode to `STANDARD_PRECISION` (off as shipped). If using deconvolve as a library module rather than a command-line tool, ensure that **any `deconvolve.*` import must come before `import keras`**. `src/deconvolve/training/engine.py` raises a clear error if the backend has been initialized to something else.
 
 ### Precision
 
-The project runs in single precision end to end. The pin is a single constant, `EVENT_DTYPE` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it, and JAX's 64-bit mode follows it.
+The project runs in single precision end to end. The pin is a single constant, `STANDARD_PRECISION` in `src/deconvolve/coretypes/constants.py`, and the `EventArray` alias and the network layers' dtypes are both defined in terms of it, and JAX's 64-bit mode follows it.
 
 Every jet observable is float32-clean. In particular, `mass` and `mult` survive a float32 round trip bit-exactly, and the others lose exactly half a ULP, the least a cast can cost. Across 320 paired seeds, single and double precision are indistinguishable on unfolding improvement to within 3.5 sigma, while the seed-to-seed spread within either precision is larger than the gap between them. `benchmarks/precision.py` reproduces the comparison and `benchmarks/compare_precision.py` runs the statistics.
 
-`deconvolve.data.download` computes jet observables in double precision, because the ε protecting degenerate jets is below the smallest single precision denormal.
+Host arithmetic that needs more uses `EXTENDED_PRECISION` (double precision), defined beside `STANDARD_PRECISION`. Each use has its reason in `notes/agent/precision.md`.
 
 `src/deconvolve/training/engine.py` is a hand-rolled loop, since the two-optimizer min-max game does not fit a standard `keras.Model.fit`. It does, however, follow the standard Keras 3 + JAX pattern:
 
@@ -293,7 +293,7 @@ Deconvolve/
 │   │   ├── device.py             Device-resident training form (TrainSplit/EvalSplit)
 │   │   └── download.py           One-time Zenodo data download
 │   ├── baselines/
-│   │   ├── _shared.py            The populations every baseline is fitted and scored on
+│   │   ├── _shared.py            The baselines' shared populations and skip-if-done check
 │   │   ├── ibu.py                IBU (Iterative Bayesian Unfolding) baseline
 │   │   ├── omnifold_host.py      OmniFold baseline, host half
 │   │   └── _omnifold_worker.py   PEP 723 subprocess script (TensorFlow)
@@ -303,10 +303,17 @@ Deconvolve/
 │   │   └── report.py             Decomposition table, variance.npz, correlation.pdf
 │   ├── training/
 │   │   ├── models.py             Generator and discriminator architectures
+│   │   ├── state.py              Training state, results and saved parameters
+│   │   ├── objectives.py         Losses, penalties and weight normalization
+│   │   ├── steps.py              Gradients and the per-batch update steps
+│   │   ├── selection.py          Checkpoint selection by detector-level MMD
 │   │   ├── engine.py             Fused JAX training program
 │   │   └── mmd.py                Weighted MMD for checkpoint selection
 │   ├── evaluation/
-│   │   ├── evaluate.py           Post-hoc distance metrics (Wasserstein, JS, triangular)
+│   │   ├── metrics.py            Distance metrics (Wasserstein, JS, triangular, sliced)
+│   │   ├── runs.py               Reading completed runs back: dataset and weights
+│   │   ├── tables.py             Tables of a metrics file
+│   │   ├── evaluate.py           Scores a run's test set and writes metrics.json
 │   │   └── plotting.py           Detector-level, particle-level, and loss curve plots
 │   ├── workflows/
 │   │   ├── train.py              Training and reload workflow behind `deconvolve train`
@@ -417,7 +424,7 @@ Dev work on this repo requires a `uv sync`'ed checkout: `just`, `ruff`,
 `pyrefly` and the rest are managed dependencies, not global installs.
 
 ```shell
-uv run just validate    # all local, read-only validation (format, lint, typecheck, complexity, tests)
+uv run just validate    # all local, read-only validation (format, lint, toml, typecheck, complexity, workflow security, tests)
 uv run just ci          # validate, then audit locked dependencies for known vulnerabilities
 uv run just test        # pytest, forwards extra args
 uv run just test-fast   # pytest, minus tests marked slow
@@ -426,12 +433,15 @@ uv run just lint-fix    # apply safe lint fixes, then format
 uv run just             # list every recipe
 ```
 
-GitHub Actions runs the same suite on push.
+GitHub Actions runs the same suite on push, tests it on Python 3.12, 3.13 and 3.14, and builds the documentation.
 
 - [`uv`](https://docs.astral.sh/uv/) is used to manage dependencies and run the recipes.
 - [`ruff`](https://docs.astral.sh/ruff/) is used for linting and formatting.
 - [`pyrefly`](https://pyrefly.org/) at `--min-severity info` plus `uv run --locked ty check` for type checking.
 - [`complexipy`](https://github.com/rohaquinlop/complexipy) enforces a maximum cognitive complexity of 10.
+- [`tombi`](https://tombi-toml.github.io/tombi/) checks TOML formatting and lint (`just toml`).
+- [`zizmor`](https://docs.zizmor.sh/) checks the GitHub Actions workflows for security problems.
+- [`pyscn`](https://github.com/ludo-technologies/pyscn) reports on structure and duplication (`just structure`), for reference only.
 
 ## Dependencies
 
