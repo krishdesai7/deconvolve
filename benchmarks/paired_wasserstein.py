@@ -35,42 +35,14 @@ RTOL = 1e-5
 ATOL = 1e-6
 
 
-@jax.jit
-def _paired(
-    ref: jax.Array, comp: jax.Array, weights: jax.Array, directions: jax.Array
-) -> jax.Array:
-    """Only the signed masses vary. Both rows share coordinates and sort order."""
-    a = jnp.matmul(ref, directions, precision=jax.lax.Precision.HIGHEST)
-    b = jnp.matmul(comp, directions, precision=jax.lax.Precision.HIGHEST)
-    both = jnp.stack((jnp.ones_like(weights), weights))
-    result: jax.Array = jax.vmap(m._cdf_gap_integral, in_axes=(None, None, 0))(
-        a, b, both
-    )
-    return result
-
-
-def _standardize(samples: m.DeviceSamples) -> m.DeviceSamples:
-    ref, comp, weights = samples
-    centre = jnp.mean(ref, axis=0)
-    spread = jnp.std(ref, axis=0)
-    scale = jnp.where(spread > 0, spread, 1.0)
-    return m.DeviceSamples((ref - centre) / scale, (comp - centre) / scale, weights)
-
-
-def paired_entry(samples: m.DeviceSamples) -> JointMetricRecord:
-    """Mirror joint_entry, including the host reduction and transfer per block."""
-    scaled = _standardize(samples)
-    directions = m._sliced_directions(samples.ref.shape[1])
-    block = m._SLICED_BLOCK
-    parts = [
-        np.asarray(_paired(*scaled, jnp.asarray(directions[:, i : i + block])))
-        for i in range(0, m.SLICED_PROJECTIONS, block)
-    ]
-    before, after = map(float, np.mean(np.concatenate(parts, axis=1), axis=1))
+def _unpaired_entry(samples: m.DeviceSamples) -> JointMetricRecord:
+    """The original two-pass implementation, retained as a control."""
+    was: float = m._sliced_wasserstein(samples.unweighted())
+    now: float = m._sliced_wasserstein(samples)
     return {
-        "sliced_wasserstein_before": before,
-        "sliced_wasserstein_after": after,
-        "sliced_wasserstein_improvement_pct": m.improvement(before, after),
+        "sliced_wasserstein_before": was,
+        "sliced_wasserstein_after": now,
+        "sliced_wasserstein_improvement_pct": m.improvement(before=was, after=now),
     }
 
 
@@ -115,11 +87,14 @@ def _compile(samples: m.DeviceSamples) -> dict[str, Any]:
     directions = jnp.asarray(
         m._sliced_directions(samples.ref.shape[1])[:, : m._SLICED_BLOCK]
     )
-    args = (*_standardize(samples), directions)
+    args = (*m._standardize(samples), directions)
     for array in args:
         _ = array.block_until_ready()
     report = {}
-    for name, kernel in (("existing", m._projected_w1), ("paired", _paired)):
+    for name, kernel in (
+        ("existing", m._projected_w1),
+        ("paired", m._paired_projected_w1),
+    ):
         start = perf_counter_ns()
         lowered = kernel.lower(*args)
         lower_ms = _elapsed_ms(start)
@@ -137,7 +112,7 @@ def _compile(samples: m.DeviceSamples) -> dict[str, Any]:
 
 def _check(samples: m.DeviceSamples) -> dict[str, Any]:
     """Check every projected distance before averaging can conceal differences."""
-    scaled = _standardize(samples)
+    scaled = m._standardize(samples)
     unit = scaled.unweighted()
     directions = m._sliced_directions(samples.ref.shape[1])
     block = m._SLICED_BLOCK
@@ -148,7 +123,7 @@ def _check(samples: m.DeviceSamples) -> dict[str, Any]:
         expected = np.stack(
             [np.asarray(m._projected_w1(*s, d)) for s in (unit, scaled)]
         )
-        actual = np.asarray(_paired(*scaled, d))
+        actual = np.asarray(m._paired_projected_w1(*scaled, d))
         mismatches += np.count_nonzero(
             ~np.isclose(actual, expected, rtol=RTOL, atol=ATOL)
         )
@@ -162,7 +137,7 @@ def _check(samples: m.DeviceSamples) -> dict[str, Any]:
 
 def benchmark(samples: m.DeviceSamples, repeats: int, warmups: int) -> dict[str, Any]:
     """One measurement includes all directions, both weights and host reductions."""
-    methods = (m.joint_entry, paired_entry)
+    methods = (_unpaired_entry, m.joint_entry)
     for array in samples:
         _ = array.block_until_ready()
     score_mismatches = 0

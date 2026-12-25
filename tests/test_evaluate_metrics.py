@@ -569,6 +569,12 @@ class TestSlicedWasserstein:
         assert entry["sliced_wasserstein_after"] == pytest.approx(
             _sliced_wasserstein(_on_device(ref, comp, w))
         )
+        assert entry["sliced_wasserstein_before"] == pytest.approx(
+            _reference_sliced(ref, comp, seed=0), rel=1e-5
+        )
+        assert entry["sliced_wasserstein_after"] == pytest.approx(
+            _reference_sliced(ref, comp, seed=0, comp_weights=w), rel=1e-5
+        )
         assert entry["sliced_wasserstein_improvement_pct"] == pytest.approx(
             (1 - entry["sliced_wasserstein_after"] / entry["sliced_wasserstein_before"])
             * 100

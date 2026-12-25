@@ -420,21 +420,57 @@ def _sliced_directions(
     return unit.T.astype(STANDARD_PRECISION)
 
 
+def _project(values: JaxArray, directions: JaxArray) -> JaxArray:
+    # Avoid TF32 on A100. Its 10-bit input mantissa rounds the coordinates
+    # before sorting and can change the order of nearby projections.
+    return jnp.matmul(values, directions, precision=jax.lax.Precision.HIGHEST)
+
+
 @jax.jit
 def _projected_w1(
     ref: JaxArray, comp: JaxArray, weights: JaxArray, directions: JaxArray
 ) -> JaxArray:
-    """1D Wasserstein distance along each column of `directions`.
-
-    `HIGHEST`, because XLA's default float32 matmul on an A100 is TF32 -- a
-    10-bit input mantissa -- which would put a ~1e-3 relative error into every
-    projected coordinate before the distance is even taken.
-    """
+    """One weighted Wasserstein distance per projection."""
     return _cdf_gap_integral(
-        jnp.matmul(ref, directions, precision=jax.lax.Precision.HIGHEST),
-        jnp.matmul(comp, directions, precision=jax.lax.Precision.HIGHEST),
-        weights,
+        _project(ref, directions), _project(comp, directions), weights
     )
+
+
+@jax.jit
+def _paired_projected_w1(
+    ref: JaxArray, comp: JaxArray, weights: JaxArray, directions: JaxArray
+) -> JaxArray:
+    """Before and after distances, sharing the projection and pooled sort."""
+    both = jnp.stack((jnp.ones_like(weights), weights))
+    distances: JaxArray = jax.vmap(_cdf_gap_integral, in_axes=(None, None, 0))(
+        _project(ref, directions), _project(comp, directions), both
+    )
+    return distances
+
+
+def _standardize(samples: DeviceSamples) -> DeviceSamples:
+    ref, comp, weights = samples
+    centre: JaxArray = jnp.mean(a=ref, axis=0)
+    spread: JaxArray = jnp.std(a=ref, axis=0)
+    scale: JaxArray = jnp.where(spread > 0, spread, 1.0)
+    return DeviceSamples((ref - centre) / scale, (comp - centre) / scale, weights)
+
+
+def _sliced_distances(
+    samples: DeviceSamples, n_projections: int, seed: int, *, paired: bool
+) -> EventArray:
+    """Return projections on the last axis, in blocks to bound sort scratch."""
+    scaled = _standardize(samples)
+    directions = _sliced_directions(samples.ref.shape[1], n_projections, seed)
+    kernel = _paired_projected_w1 if paired else _projected_w1
+    parts = [
+        np.asarray(
+            kernel(*scaled, jnp.asarray(directions[:, i : i + _SLICED_BLOCK])),
+            dtype=STANDARD_PRECISION,
+        )
+        for i in range(0, n_projections, _SLICED_BLOCK)
+    ]
+    return np.concatenate(parts, axis=-1)
 
 
 def _sliced_wasserstein(
@@ -458,37 +494,14 @@ def _sliced_wasserstein(
     `weights` reweights `comp` only, as everywhere else in this module. The
     per-direction distances are averaged on the host.
     """
-    ref, comp, weights = samples
-    centre: JaxArray = jnp.mean(a=ref, axis=0)
-    spread: JaxArray = jnp.std(a=ref, axis=0)
-    scale: JaxArray = jnp.where(spread > 0, spread, 1.0)
-    ref_std: JaxArray = (ref - centre) / scale
-    comp_std: JaxArray = (comp - centre) / scale
-
-    directions: EventArray = _sliced_directions(ref.shape[1], n_projections, seed)
-    distances: list[EventArray] = [
-        np.asarray(
-            a=_projected_w1(
-                ref_std,
-                comp_std,
-                weights,
-                jnp.asarray(directions[:, start : start + _SLICED_BLOCK]),
-            ),
-            dtype=STANDARD_PRECISION,
-        )
-        for start in range(0, n_projections, _SLICED_BLOCK)
-    ]
-    return float(np.mean(a=np.concatenate(distances)))
+    distances = _sliced_distances(samples, n_projections, seed, paired=False)
+    return float(np.mean(distances))
 
 
 def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
-    """One level's record under `metrics.json`'s `JOINT_METRICS_KEY`.
-
-    Shared with the baselines, so every method is scored over the same
-    directions.
-    """
-    was: float = _sliced_wasserstein(samples.unweighted())
-    now: float = _sliced_wasserstein(samples)
+    """Score both weightings on the same standardized projections."""
+    distances = _sliced_distances(samples, SLICED_PROJECTIONS, SLICED_SEED, paired=True)
+    was, now = map(float, np.mean(distances, axis=1))
     return {
         "sliced_wasserstein_before": was,
         "sliced_wasserstein_after": now,
