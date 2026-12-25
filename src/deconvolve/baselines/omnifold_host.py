@@ -20,7 +20,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -46,6 +46,9 @@ if TYPE_CHECKING:
         RunConfig,
         UnfoldingPopulations,
     )
+
+    # The worker writes float32 timings even when event precision changes.
+    type WorkerTimings = Mapping[str, NDArray[np.single]]
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -186,10 +189,10 @@ def unfold(
                 device: str = (
                     str(object=handle["device"]) if "device" in handle else "unknown"
                 )
-                # Only the timing entries are read through this view.
-                _record_worker_timings(
-                    cast(typ="Mapping[str, NDArray[np.floating]]", val=handle)
-                )
+                timings: WorkerTimings = {
+                    key: handle[key] for key in handle.files if key.endswith("_seconds")
+                }
+                _record_worker_timings(timings)
 
     _warn_if_on_cpu(device)
     return weights
@@ -203,7 +206,7 @@ _WORKER_PHASES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
+def _record_worker_timings(result: WorkerTimings, /) -> None:
     """Fold the worker's breakdown into this run's timing tree.
 
     These were measured in another interpreter, so `timing.record` enters
@@ -226,7 +229,7 @@ def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> Non
         logger.info("OmniFold worker timings: %s", ", ".join(logged))
 
 
-def _record_iteration_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
+def _record_iteration_timings(result: WorkerTimings, /) -> None:
     """One row per MultiFold iteration per step, siblings of `unfold`.
 
     `timing`'s tree is one level deep in practice,

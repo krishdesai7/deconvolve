@@ -86,9 +86,9 @@ with np.load(sys.argv[1], allow_pickle=False) as payload:
         sys.argv[2],
         weights=weights,
         device=np.array("{device}"),
-        init_seconds=np.array(1.5),
-        unfold_seconds=np.array(30.25),
-        reweight_seconds=np.array(0.5),
+        init_seconds=np.array(1.5, dtype=np.single),
+        unfold_seconds=np.array(30.25, dtype=np.single),
+        reweight_seconds=np.array(0.5, dtype=np.single),
     )
 """
 
@@ -455,11 +455,11 @@ class TestWorkerTimings:
         "        sys.argv[2],\n"
         "        weights=np.ones(len(p['z_target']), dtype=np.single),\n"
         "        device=np.array('/physical_device:GPU:0'),\n"
-        "        init_seconds=np.array(12.5),\n"
-        "        unfold_seconds=np.array(2400.0),\n"
-        "        reweight_seconds=np.array(3.25),\n"
-        "        step1_seconds=np.array([400.0, 402.0]),\n"
-        "        step2_seconds=np.array([395.0, 401.0]),\n"
+        "        init_seconds=np.array(12.5, dtype=np.single),\n"
+        "        unfold_seconds=np.array(2400.0, dtype=np.single),\n"
+        "        reweight_seconds=np.array(3.25, dtype=np.single),\n"
+        "        step1_seconds=np.array([400.0, 402.0], dtype=np.single),\n"
+        "        step2_seconds=np.array([395.0, 401.0], dtype=np.single),\n"
         "    )\n"
     )
 
@@ -543,9 +543,10 @@ class TestWorkerTimings:
         assert "init" in names  # the stub does report the three totals
 
 
-def test_worker_times_nested_steps_in_an_isolated_process() -> None:
+def test_worker_times_nested_steps_in_an_isolated_process(tmp_path: Path) -> None:
     """Exercise the real worker's wrappers without loading either ML backend."""
     probe = """
+from pathlib import Path
 import runpy
 import sys
 from types import SimpleNamespace
@@ -569,11 +570,32 @@ with patch("time.perf_counter_ns", side_effect=ticks):
         else:
             raise AssertionError("step exception swallowed")
 
-assert phase.shape == () and phase.dtype == np.double and phase == 2
+assert phase.shape == () and phase.dtype == np.single and phase == 2
 np.testing.assert_array_equal(steps, np.array([0.5, 0.25, np.nan], dtype=np.single),
                               strict=True)
+
+# Exercise the actual archive boundary with double-precision event data.
+out = Path(sys.argv[2])
+events = np.ones((3, 1), dtype=np.double)
+model = worker["MultiFold"].return_value
+model.Unfold.side_effect = lambda: (model.RunStep1(0), model.RunStep2(0))
+model.reweight.return_value = events
+worker["tf"].__version__ = "stub"
+worker["tf"].config.list_physical_devices.return_value = []
+worker["run"](dict(x_data=events, x_sim=events, z_gen=events, z_target=events,
+                   out_dir=str(out.parent), niter=1, epochs=1, batch_size=1), out)
 """
     with omnifold_host.worker_script() as script:
         _ = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
-            [sys.executable, "-c", probe, str(script)], check=True
+            [sys.executable, "-c", probe, str(script), str(tmp_path / "result.npz")],
+            check=True,
         )
+    with np.load(tmp_path / "result.npz", allow_pickle=False) as result:
+        assert result["weights"].dtype == np.double
+        for key in ("init_seconds", "unfold_seconds", "reweight_seconds"):
+            assert result[key].dtype == np.single
+            assert result[key].shape == ()
+        for key in ("step1_seconds", "step2_seconds"):
+            assert result[key].dtype == np.single
+            assert result[key].shape == (1,)
+            assert np.isfinite(result[key]).all()
