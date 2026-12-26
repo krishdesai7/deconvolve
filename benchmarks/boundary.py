@@ -40,7 +40,7 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND/x64 befo
 import jax
 import numpy as np
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     Events,
     Populations,
 )
@@ -84,13 +84,11 @@ def phase(name: str, /) -> Generator[None]:
 
 def _sample(rng: np.random.Generator) -> Populations:
     """A fourth data source, narrowing at construction like the other three."""
-    z_true: EventArray = rng.normal(size=(N_SAMPLES, DIM)).astype(STANDARD_PRECISION)
-    z_gen: EventArray = rng.normal(loc=0.5, size=(N_SAMPLES, DIM)).astype(
-        STANDARD_PRECISION
-    )
+    z_true: EventArray = rng.normal(size=(N_SAMPLES, DIM)).astype(STD_PREC)
+    z_gen: EventArray = rng.normal(loc=0.5, size=(N_SAMPLES, DIM)).astype(STD_PREC)
 
     def smear(a: EventArray, /) -> EventArray:
-        return (a + 0.5 * rng.normal(size=a.shape)).astype(STANDARD_PRECISION)
+        return (a + 0.5 * rng.normal(size=a.shape)).astype(STD_PREC)
 
     return Populations(
         mc=Events(z=z_gen, x=smear(z_gen)), data=smear(z_true), truth=z_true
@@ -129,7 +127,7 @@ def main() -> None:
     # `evaluate` scores the test split, not the whole sample.
     test: Populations = splits.test.as_arrays().partition()
     weights: EventArray = np.abs(rng.normal(loc=1.0, size=len(test.mc))).astype(
-        STANDARD_PRECISION
+        STD_PREC
     )
 
     # --- device side: scales with the accelerator ---

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from .constants import STANDARD_PRECISION, TRUTH_SENTINEL
+from .constants import STD_PREC, TRUTH_SENTINEL
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,7 +57,7 @@ class Events:
             )
 
     @property
-    def dtype(self) -> np.dtype[STANDARD_PRECISION]:
+    def dtype(self) -> np.dtype[STD_PREC]:
         return self.z.dtype
 
     def __len__(self) -> int:
@@ -75,10 +75,10 @@ class Events:
 
 def _check_event_array(name: str, array: EventArray, /) -> None:
     """The array is at the pinned dtype, 2-D `(events, features)`, and finite."""
-    if array.dtype != STANDARD_PRECISION:
+    if array.dtype != STD_PREC:
         raise ValueError(
             f"{name} is {array.dtype}; events must be {
-                np.dtype(dtype=STANDARD_PRECISION)
+                np.dtype(dtype=STD_PREC)
             }, narrowed where the source builds them"
         )
     if array.ndim != 2:
@@ -238,7 +238,7 @@ class ZXY:
         return self.events.x
 
     @property
-    def dtype(self) -> np.dtype[STANDARD_PRECISION]:
+    def dtype(self) -> np.dtype[STD_PREC]:
         return self.events.dtype
 
     @classmethod

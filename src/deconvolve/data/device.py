@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax
 import jax.numpy as jnp
 
-from ..coretypes import STANDARD_PRECISION
+from ..coretypes import STD_PREC
 from ..coretypes.shapes import static_jaxtyping
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ uses a wider batch than training to keep the scan short.
 DEFAULT_EVAL_BATCH_SIZE: Final = 8192
 
 # This module is the one host->device seam of a run, so the dtype pin is worth enforcing
-# rather than just annotating. `STANDARD_PRECISION` is otherwise an author-time contract
+# rather than just annotating. `STD_PREC` is otherwise an author-time contract
 # that data sources honour by narrowing.
 
 
@@ -60,9 +60,9 @@ class TrainSplit:
     @classmethod
     def from_zxy(cls, data: ZXY, /) -> Self:
         return cls(
-            z=jnp.asarray(a=data.z, dtype=STANDARD_PRECISION),
-            x=jnp.asarray(a=data.x, dtype=STANDARD_PRECISION),
-            y=jnp.asarray(a=data.y, dtype=STANDARD_PRECISION),
+            z=jnp.asarray(a=data.z, dtype=STD_PREC),
+            x=jnp.asarray(a=data.x, dtype=STD_PREC),
+            y=jnp.asarray(a=data.y, dtype=STD_PREC),
         )
 
 
@@ -98,21 +98,21 @@ class EvalSplit:
             # Edge padding repeats a real row; `mask` keeps it out of every sum, so the
             # value only has to be finite.
             flat: Float[Array, "padded d"] = jnp.pad(
-                array=jnp.asarray(a=arr, dtype=STANDARD_PRECISION),
+                array=jnp.asarray(a=arr, dtype=STD_PREC),
                 pad_width=((0, pad), (0, 0)),
                 mode="edge",
             )
             return flat.reshape(n_batches, size, dim)
 
         y: Float[Array, " padded"] = jnp.pad(
-            array=jnp.asarray(a=data.y, dtype=STANDARD_PRECISION),
+            array=jnp.asarray(a=data.y, dtype=STD_PREC),
             pad_width=(0, pad),
             mode="edge",
         )
         mask: Float[Array, " padded"] = jnp.concatenate(
             arrays=[
-                jnp.ones(shape=n, dtype=STANDARD_PRECISION),
-                jnp.zeros(shape=pad, dtype=STANDARD_PRECISION),
+                jnp.ones(shape=n, dtype=STD_PREC),
+                jnp.zeros(shape=pad, dtype=STD_PREC),
             ]
         )
         return cls(

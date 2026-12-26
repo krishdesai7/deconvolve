@@ -39,7 +39,7 @@ from matplotlib.figure import Figure
 from rich.console import Console
 from rich.table import Table
 
-from ..coretypes import EXTENDED_PRECISION, DatasetName, GaussianParams
+from ..coretypes import EXT_PREC, DatasetName, GaussianParams
 from ..data import gaussian_config_from_params
 from .design import DesignSpec, base_populations, load_cells
 from .variance import (
@@ -224,7 +224,7 @@ def _render(summary: dict[str, dict[str, float]], /, console: Console | None) ->
 def _plot_correlations(
     path: Path,
     names: list[str],
-    matrices: dict[str, NDArray[EXTENDED_PRECISION]],
+    matrices: dict[str, NDArray[EXT_PREC]],
     null: dict[str, float],
     /,
 ) -> None:
@@ -265,12 +265,12 @@ def collect(
     names: list[str] = _variable_names(design)
 
     summary: dict[str, dict[str, float]] = {}
-    saved: dict[str, NDArray[EXTENDED_PRECISION]] = {}
-    correlations: dict[str, NDArray[EXTENDED_PRECISION]] = {}
+    saved: dict[str, NDArray[EXT_PREC]] = {}
+    correlations: dict[str, NDArray[EXT_PREC]] = {}
     null: dict[str, float] = {}
 
     for i, name in enumerate(iterable=names):
-        column: NDArray[EXTENDED_PRECISION] = z_eval[:, i].astype(EXTENDED_PRECISION)
+        column: NDArray[EXT_PREC] = z_eval[:, i].astype(EXT_PREC)
         # Averaged over cells: the evaluation variance depends on each run's
         # weights, and the grid samples the distribution of those runs.
         summary[name] = _summary_row(
@@ -278,10 +278,8 @@ def collect(
             float(evaluation_variance(column, design.weights).mean()),
         )
 
-        edges: NDArray[EXTENDED_PRECISION] = quantile_edges(column, n_bins=n_bins)
-        spectra: NDArray[EXTENDED_PRECISION] = binned_spectra(
-            column, design.weights, edges=edges
-        )
+        edges: NDArray[EXT_PREC] = quantile_edges(column, n_bins=n_bins)
+        spectra: NDArray[EXT_PREC] = binned_spectra(column, design.weights, edges=edges)
         covariances: Covariances = component_covariances(spectra)
         correlations[name] = correlation(covariances.data)
         null[name] = multinomial_off_diagonal(edges.size - 1)

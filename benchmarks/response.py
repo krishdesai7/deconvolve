@@ -57,8 +57,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
-    STANDARD_PRECISION,
+    EXT_PREC,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     Split,
 )
@@ -142,11 +142,11 @@ class PseudoDomainRule:
         direction: NDArray[np.double] = np.random.default_rng(seed).normal(
             size=z.shape[1]
         )
-        projection: EventArray = direction.astype(STANDARD_PRECISION)
+        projection: EventArray = direction.astype(STD_PREC)
         pivot = int(np.argmax(np.abs(projection)))
         if projection[pivot] < 0:
             projection = -projection
-        score: EventArray = np.asarray(a=z @ projection, dtype=STANDARD_PRECISION)
+        score: EventArray = np.asarray(a=z @ projection, dtype=STD_PREC)
         scale = float(score.std())
         if not np.isfinite(scale) or scale == 0:
             raise ValueError("pseudo-domain projection has zero variance")
@@ -180,9 +180,9 @@ def response_statistic(
     """Calculate the paired held-out BCE gain from adding detector information."""
     # Widened because the gain is a small difference of two losses, and because
     # float32 cannot represent the upper clip, `1 - _P_CLIP`.
-    labels = np.asarray(labels, dtype=EXTENDED_PRECISION).ravel()
-    p_z = np.asarray(p_z, dtype=EXTENDED_PRECISION).ravel()
-    p_zx = np.asarray(p_zx, dtype=EXTENDED_PRECISION).ravel()
+    labels = np.asarray(labels, dtype=EXT_PREC).ravel()
+    p_z = np.asarray(p_z, dtype=EXT_PREC).ravel()
+    p_zx = np.asarray(p_zx, dtype=EXT_PREC).ravel()
     if not (len(labels) == len(p_z) == len(p_zx)) or len(labels) < 2:
         raise ValueError("labels and predictions must have the same length >= 2")
     if not np.isin(labels, (0.0, 1.0)).all():
@@ -282,7 +282,7 @@ def _fit(
 
 def _probability(model: KerasModel, inputs: EventArray) -> EventArray:
     predicted = model.predict(inputs, batch_size=8192, verbose=0)
-    return np.asarray(predicted).ravel().astype(STANDARD_PRECISION)
+    return np.asarray(predicted).ravel().astype(STD_PREC)
 
 
 def _measure(
@@ -557,7 +557,7 @@ def main() -> None:
             " classifier-bias diagnostic, not as a significance calibration."
         )
         for name, values in null_by_source.items():
-            null = np.asarray(values, dtype=STANDARD_PRECISION)
+            null = np.asarray(values, dtype=STD_PREC)
             null_sd = float(null.std(ddof=1)) if len(null) > 1 else float("nan")
             logger.info(
                 "  %-7s mean %+.6f  SD %.6f nats/event  (%d statistics, %d fits)",

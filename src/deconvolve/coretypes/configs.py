@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from .constants import EXTENDED_PRECISION
+    from .constants import EXT_PREC
 
 REQUIRED_KEYS: Final = frozenset(
     (
@@ -56,16 +56,16 @@ class GaussianParams(
 class GaussianConfig(NamedTuple):
     """A Gaussian parameter set as arrays.
 
-    `EXTENDED_PRECISION`, because `to_params` writes these to `config.json`:
+    `EXT_PREC`, because `to_params` writes these to `config.json`:
     narrowed, a mean of 0.2 would be recorded as 0.20000000298.
     """
 
     dim: int
-    mu_gen: NDArray[EXTENDED_PRECISION]
-    mu_true: NDArray[EXTENDED_PRECISION]
-    cov_gen: NDArray[EXTENDED_PRECISION]
-    cov_true: NDArray[EXTENDED_PRECISION]
-    cov_detector: NDArray[EXTENDED_PRECISION]
+    mu_gen: NDArray[EXT_PREC]
+    mu_true: NDArray[EXT_PREC]
+    cov_gen: NDArray[EXT_PREC]
+    cov_true: NDArray[EXT_PREC]
+    cov_detector: NDArray[EXT_PREC]
 
     def to_params(self) -> GaussianParams:
         """The JSON form; `data.gaussian_config_from_params` is the inverse."""

@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 
 # The module's standard floating type. A bare assignment with neither a `type` keyword
 # nor a type annotation is a type alias as well as a value.
-STANDARD_PRECISION = np.single
+STD_PREC = np.single
 
 # The wider type, for host arithmetic that requires greater precision.
-# A bare assignment for the same reason as `STANDARD_PRECISION`.
-EXTENDED_PRECISION = np.double
+# A bare assignment for the same reason as `STD_PREC`.
+EXT_PREC = np.double
 
 """The dispersion penalty's tuned coefficient for each objective. Wasserstein at 0.015
 scores ~4 points below BCE, and BCE at 0.5 barely reweights at all. See "The Wasserstein
@@ -250,7 +250,7 @@ def display_order(variables: Sequence[str], /) -> tuple[int, ...]:
     return ordered if len(ordered) == len(variables) else tuple(range(len(variables)))
 
 
-DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=STANDARD_PRECISION)
+DEFAULT_PURITY_THRESHOLD: Final = np.sqrt(0.5, dtype=STD_PREC)
 
 """Stands in for a particle-level value that does not exist for a real measurement,
  which has data but no answer key.
@@ -271,4 +271,4 @@ TRUTH_SENTINEL: Final = float(np.iinfo(int_type=np.short).min)
 # far-off-manifold value distinct from TRUTH_SENTINEL works.
 POISON_SENTINEL: Final = -999.0
 
-LOG2: Final = np.log(2.0, dtype=STANDARD_PRECISION)
+LOG2: Final = np.log(2.0, dtype=STD_PREC)

@@ -37,7 +37,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from deconvolve.coretypes import EXTENDED_PRECISION, STANDARD_PRECISION
+from deconvolve.coretypes import EXT_PREC, STD_PREC
 
 _ = os.environ.setdefault("KERAS_BACKEND", "jax")
 
@@ -99,7 +99,7 @@ def _fit(
 
 def _predict(model: KerasModel, x: np.ndarray, batch_size: int) -> np.ndarray:
     return np.asarray(
-        model.predict(x, batch_size=batch_size, verbose=0), dtype=EXTENDED_PRECISION
+        model.predict(x, batch_size=batch_size, verbose=0), dtype=EXT_PREC
     ).ravel()
 
 
@@ -109,7 +109,7 @@ class Standardizer:
         self.sd = ref.std(axis=0) + 1e-8
 
     def __call__(self, a: np.ndarray) -> np.ndarray:
-        return ((a - self.mu) / self.sd).astype(STANDARD_PRECISION)
+        return ((a - self.mu) / self.sd).astype(STD_PREC)
 
 
 def _ratio(
@@ -120,7 +120,7 @@ def _ratio(
     std = Standardizer(den_train)
     x = np.concatenate([std(num_train), std(den_train)])
     y = np.concatenate([np.ones(len(num_train)), np.zeros(len(den_train))]).astype(
-        STANDARD_PRECISION
+        STD_PREC
     )
     # Balance the classes so the odds are the density ratio up to a constant.
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
@@ -129,7 +129,7 @@ def _ratio(
     _ = model.fit(
         x,
         y,
-        sample_weight=sw.astype(STANDARD_PRECISION),
+        sample_weight=sw.astype(STD_PREC),
         batch_size=args.batch_size,
         epochs=args.epochs,
         validation_split=0.2,
@@ -164,7 +164,7 @@ def _split(
     h_model = _fit(
         _mlp(x_train.shape[1], "softplus", args.width, args.depth),
         std(x_train),
-        w_train.astype(STANDARD_PRECISION),
+        w_train.astype(STD_PREC),
         "mse",
         args,
     )
@@ -253,8 +253,8 @@ def _run_row(
     g = load_model(run / "artifacts" / "generator.keras")
     # Widened, like `_predict`, because `closure` is a difference of variances
     # that should cancel to ~0.
-    w_tr = get_weights(g, z_gen=train.mc.z).astype(EXTENDED_PRECISION)
-    w_te = get_weights(g, z_gen=test.mc.z).astype(EXTENDED_PRECISION)
+    w_tr = get_weights(g, z_gen=train.mc.z).astype(EXT_PREC)
+    w_te = get_weights(g, z_gen=test.mc.z).astype(EXT_PREC)
     row = _split(w_tr, w_te, train.mc.x, test.mc.x, omega_test, args)
     return f"{run.name} (λ={lam})", row
 

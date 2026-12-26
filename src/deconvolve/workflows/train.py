@@ -12,7 +12,7 @@ from ..coretypes import (
     JET_OBS,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
-    STANDARD_PRECISION,
+    STD_PREC,
     DatasetName,
     Objective,
     RunConfig,
@@ -112,7 +112,7 @@ def _prepare_jets(
     data_seed: int,
 ) -> tuple[DatasetSplits, int, list[VarInfo]]:
     """Build jet splits plus the per-variable metadata the plots need."""
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
+    std_params: dict[str, tuple[STD_PREC, STD_PREC]]
     splits, dim, std_params = load_jet_dataset(
         n_samples=n_samples,
         batch_size=batch_size,

@@ -15,7 +15,7 @@ import numpy as np
 from ..coretypes import (
     CACHE_DIR,
     CACHE_FILENAMES,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     ZXY,
     DatasetSplits,
@@ -75,9 +75,7 @@ def load_jet_dataset(
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
-) -> tuple[
-    DatasetSplits, int, dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
-]:
+) -> tuple[DatasetSplits, int, dict[str, tuple[STD_PREC, STD_PREC]]]:
     """Build jet splits from `variables`.
 
     Each substructure variable is z-scored standardized using the mean and std of
@@ -97,7 +95,7 @@ def load_jet_dataset(
             parameters `{var_name: (mu, sigma)}`.
     """
     _reject_unordered(variables)
-    scalar: np.dtype[STANDARD_PRECISION] = np.dtype(dtype=STANDARD_PRECISION)
+    scalar: np.dtype[STD_PREC] = np.dtype(dtype=STD_PREC)
 
     if missing_jet_caches(variables, cache_dir):
         note("downloaded from Zenodo", to="data")
@@ -118,7 +116,7 @@ def load_jet_dataset(
     z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
 
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = {}
+    std_params: dict[str, tuple[STD_PREC, STD_PREC]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
             z_true[:, i] = f["z_true"][:n_samples]
@@ -127,8 +125,8 @@ def load_jet_dataset(
             x_sim[:, i] = f["x_sim"][:n_samples]
 
         # Standardize using MC Gen. statistics only
-        mu: STANDARD_PRECISION = z_gen[:, i].mean()
-        sigma: STANDARD_PRECISION = z_gen[:, i].std()
+        mu: STD_PREC = z_gen[:, i].mean()
+        sigma: STD_PREC = z_gen[:, i].std()
         std_params[var] = (mu, sigma)
 
         z_true[:, i] = (z_true[:, i] - mu) / sigma

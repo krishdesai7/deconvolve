@@ -52,7 +52,7 @@ from ..coretypes import (
     GENERATORS,
     LOG_RHO_FLOOR,
     N_FILES,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     ZENODO_RECORD,
 )
@@ -103,7 +103,7 @@ _MAX_PID_INDEX: Final = 13
 
 def _constituents(
     data: Mapping[str, NDArray[np.floating]], ptype: str, /
-) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.byte]]:
+) -> tuple[NDArray[STD_PREC], NDArray[np.byte]]:
     """Per-constituent `(pt, charge)` for jets. `particles` is `(jets, constituents, 4)`
     with columns `(pt, y, phi, pid/10)` and the constituent axis zero-padded.
     """
@@ -112,9 +112,7 @@ def _constituents(
         raise ValueError(
             f"{ptype}_particles.shape={particles.shape}; need (jets, constituents, >=4)"
         )
-    pt: NDArray[STANDARD_PRECISION] = particles[:, :, 0].astype(
-        dtype=STANDARD_PRECISION
-    )
+    pt: NDArray[STD_PREC] = particles[:, :, 0].astype(dtype=STD_PREC)
     # Widened before the shift: `ubyte * 2` wraps at 128, and the index feeds a shift
     # distance rather than a value, so a wrap is silent corruption.
     ids: NDArray[np.intp] = np.round(a=particles[:, :, 3] * 10).astype(dtype=np.intp)
@@ -130,8 +128,8 @@ def _constituents(
 
 
 def _safe_ratio(
-    numerator: NDArray[STANDARD_PRECISION], denominator: NDArray[STANDARD_PRECISION], /
-) -> NDArray[STANDARD_PRECISION]:
+    numerator: NDArray[STD_PREC], denominator: NDArray[STD_PREC], /
+) -> NDArray[STD_PREC]:
     """`numerator / denominator`, zero where the jet carries no pt at all.
 
     Same `where=` discipline as the tau21 and sdm branches: an empty jet is a
@@ -141,7 +139,7 @@ def _safe_ratio(
     return np.divide(
         numerator,
         denominator,
-        out=np.zeros(shape=denominator.shape, dtype=STANDARD_PRECISION),
+        out=np.zeros(shape=denominator.shape, dtype=STD_PREC),
         where=denominator > 0.0,
     )
 
@@ -154,68 +152,62 @@ _CONSTITUENT_VARS: Final[frozenset[str]] = frozenset({"q", "f_ch", "n_ch", "ptd"
 
 def _stored_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[STANDARD_PRECISION]:
+) -> NDArray[STD_PREC]:
     """Observables the Zenodo release already carries, one value per jet."""
     match var:
         case "m":
-            return data[f"{ptype}_jets"][:, 3].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_jets"][:, 3].astype(dtype=STD_PREC)
         case "M":
-            return data[f"{ptype}_mults"].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_mults"].astype(dtype=STD_PREC)
         case "w":
-            return data[f"{ptype}_widths"].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_widths"].astype(dtype=STD_PREC)
         case "tau21":
-            tau2: NDArray[STANDARD_PRECISION] = data[f"{ptype}_tau2s"].astype(
-                dtype=STANDARD_PRECISION
-            )
-            width: NDArray[STANDARD_PRECISION] = data[f"{ptype}_widths"].astype(
-                dtype=STANDARD_PRECISION
-            )
+            tau2: NDArray[STD_PREC] = data[f"{ptype}_tau2s"].astype(dtype=STD_PREC)
+            width: NDArray[STD_PREC] = data[f"{ptype}_widths"].astype(dtype=STD_PREC)
             return np.divide(
                 tau2,
                 width,
                 out=np.full(
                     shape=width.shape,
                     fill_value=_ONE_PRONG_TAU21,
-                    dtype=STANDARD_PRECISION,
+                    dtype=STD_PREC,
                 ),
                 where=width > 0,
             )
         case "zg":
-            return data[f"{ptype}_zgs"].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_zgs"].astype(dtype=STD_PREC)
         case "sdm":
-            sdm: NDArray[STANDARD_PRECISION] = data[f"{ptype}_sdms"].astype(
-                dtype=STANDARD_PRECISION
+            sdm: NDArray[STD_PREC] = data[f"{ptype}_sdms"].astype(dtype=STD_PREC)
+            jet_pt: NDArray[STD_PREC] = data[f"{ptype}_jets"][:, 0].astype(
+                dtype=STD_PREC
             )
-            jet_pt: NDArray[STANDARD_PRECISION] = data[f"{ptype}_jets"][:, 0].astype(
-                dtype=STANDARD_PRECISION
-            )
-            rho_sq: NDArray[STANDARD_PRECISION] = (sdm / jet_pt) ** 2
+            rho_sq: NDArray[STD_PREC] = (sdm / jet_pt) ** 2
             return np.log(
                 rho_sq,
                 out=np.full(
                     shape=rho_sq.shape,
                     fill_value=LOG_RHO_FLOOR,
-                    dtype=STANDARD_PRECISION,
+                    dtype=STD_PREC,
                 ),
                 where=rho_sq > 0,
             )
         case "lha":
-            return data[f"{ptype}_lhas"].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_lhas"].astype(dtype=STD_PREC)
         case "ang2":
-            return data[f"{ptype}_ang2s"].astype(dtype=STANDARD_PRECISION)
+            return data[f"{ptype}_ang2s"].astype(dtype=STD_PREC)
         case _:
             raise ValueError(f"Unknown variable '{var}'")
 
 
 def _constituent_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[STANDARD_PRECISION]:
+) -> NDArray[STD_PREC]:
     """Observables computed from the jet's constituents."""
     pt, charge = _constituents(data, ptype)
     match var:
         case "q":
             # Jet charge, pT^kappa-weighted at kappa = 1/2.
-            root_pt: NDArray[STANDARD_PRECISION] = np.sqrt(pt)
+            root_pt: NDArray[STD_PREC] = np.sqrt(pt)
             return _safe_ratio((charge * root_pt).sum(axis=1), root_pt.sum(axis=1))
         case "f_ch":
             return _safe_ratio((np.abs(charge) * pt).sum(axis=1), pt.sum(axis=1))
@@ -225,9 +217,7 @@ def _constituent_var(
             populated: NDArray[np.bool] = cast(
                 typ=NDArray[np.bool], val=(charge != 0) & (pt > 0.0)
             )
-            return np.asarray(
-                a=np.count_nonzero(a=populated, axis=1), dtype=STANDARD_PRECISION
-            )
+            return np.asarray(a=np.count_nonzero(a=populated, axis=1), dtype=STD_PREC)
         case "ptd":
             # sqrt(sum pT^2)/sum pT: 1 for one-particle jets, 1/sqrt(n) for n equal ones
             return _safe_ratio(np.sqrt(np.square(pt).sum(axis=1)), pt.sum(axis=1))
@@ -237,7 +227,7 @@ def _constituent_var(
 
 def _get_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[STANDARD_PRECISION]:
+) -> NDArray[STD_PREC]:
     r"""Extract a substructure variable from raw arrays.
 
     Two of them are undefined for a jet the detector or groomer has left with nothing to
@@ -265,7 +255,7 @@ _COLUMN_KEYS: Final[tuple[str, ...]] = tuple(
 )
 
 
-def _shard_observables(path: Path, /) -> dict[str, NDArray[STANDARD_PRECISION]]:
+def _shard_observables(path: Path, /) -> dict[str, NDArray[STD_PREC]]:
     """Every observable, both levels, for one downloaded shard."""
     # Materialized once: an `NpzFile` decompresses on every member access, and four
     # observables read `particles`.
@@ -285,7 +275,7 @@ def _fetch_generator(
     cache_dir: Path,
     progress: Progress,
     all_raw_paths: list[Path],
-) -> dict[str, NDArray[STANDARD_PRECISION]]:
+) -> dict[str, NDArray[STD_PREC]]:
     """One generator's observables, reduced shard by shard.
 
     Returns `{"<ptype>_<var>": values}` over every event, never the raw arrays. Appends
@@ -294,7 +284,7 @@ def _fetch_generator(
 
     Reducing inside the loop makes `particles` affordable and correct.
     Affordable: constituent arrays are the bulk of the release. Holding both generators'
-        at `STANDARD_PRECISION` would be ~6 GB against ~50 MB of derived observables.
+        at `STD_PREC` would be ~6 GB against ~50 MB of derived observables.
     Correct: the constituent axis is padded to the longest jet *in that array*, which
         differs between shards and even between `gen` and `sim` in a shard, so a buffer
         preallocated from the first shard cannot hold the rest.
@@ -311,9 +301,7 @@ def _fetch_generator(
         all_raw_paths.append(path)
         _ensure_shard(path, gen, i, progress)
 
-    columns: dict[str, list[NDArray[STANDARD_PRECISION]]] = {
-        key: [] for key in _COLUMN_KEYS
-    }
+    columns: dict[str, list[NDArray[STD_PREC]]] = {key: [] for key in _COLUMN_KEYS}
     for path in files:
         for key, values in _shard_observables(path).items():
             columns[key].append(values)
@@ -325,7 +313,7 @@ def download_jet_data(cache_dir: Path = CACHE_DIR) -> None:
     """Download Pythia26/Herwig data from Zenodo, extract variables, save to cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    raw_data: dict[str, dict[str, NDArray[STANDARD_PRECISION]]] = {}
+    raw_data: dict[str, dict[str, NDArray[STD_PREC]]] = {}
     all_raw_paths: list[Path] = []
 
     with Progress() as progress:
@@ -335,8 +323,8 @@ def download_jet_data(cache_dir: Path = CACHE_DIR) -> None:
             logger.info("%s: %d events loaded", gen, n_events)
 
     # Herwig = data (nature), Pythia26 = MC (synthetic)
-    nature: dict[str, NDArray[STANDARD_PRECISION]] = raw_data["Herwig"]
-    synthetic: dict[str, NDArray[STANDARD_PRECISION]] = raw_data["Pythia26"]
+    nature: dict[str, NDArray[STD_PREC]] = raw_data["Herwig"]
+    synthetic: dict[str, NDArray[STD_PREC]] = raw_data["Pythia26"]
 
     logger.info(msg="Extracting substructure variables...")
     for var in SUBSTRUCTURE_VARIABLES:

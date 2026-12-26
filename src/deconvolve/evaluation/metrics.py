@@ -1,22 +1,14 @@
 """The distance metrics, each scored on device from one `DeviceSamples`.
 
-Per-dimension 1D Wasserstein distances, Jensen-Shannon divergences and
-triangular discriminators, plus one joint number per level, the sliced
-Wasserstein distance, because every per-dimension metric is blind to
-correlations by construction: two samples with identical marginals and different
-joint structure score identically on all of them.
+Per-dimension 1D Wasserstein distance, Jensen-Shannon divergence and VLC divergence,
+plus one joint sliced Wasserstein distance, because every per-dimension metric is blind
+to correlations: samples with identical marginals and different joint structure score
+identically on all of them.
 
-**Every one of them runs on device**, on a `DeviceSamples` that uploads the
-events once for all of them. The `jnp` implementation is vectorized across
-dimensions, so one dispatch computes every column, and only the per-dimension
-reduced scalars cross back to the host. Measured at 100k-vs-100k in 6D: ~0.28s
-of compute plus a one-time XLA compile.
-
-The reductions over the full sample happen in float32, and each is arranged so
-its error is relative to the answer rather than to the largest intermediate. The
-Wasserstein distances are those reductions, so they stay `STANDARD_PRECISION`.
-The two divergences sum terms that nearly cancel when the histograms agree, so
-they are taken from the histograms in `EXTENDED_PRECISION`.
+The reductions over the full sample happen in STD_PREC. Each is arranged so its error is
+relative to the answer rather than to the largest intermediate. The Wasserstein distance
+stays in `STD_PREC`. The two divergences sum terms that nearly cancel when histograms
+agree, so they are taken from the histograms in `EXT_PREC`.
 """
 
 from __future__ import annotations
@@ -27,7 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from ..coretypes import EXTENDED_PRECISION, STANDARD_PRECISION
+from ..coretypes import EXT_PREC, STD_PREC
 
 if TYPE_CHECKING:
     from typing import Final
@@ -92,7 +84,7 @@ def _unit_weights(n: int, /) -> JaxArray:
     A `None` would be a different trace and so a second XLA compile of every
     kernel below, for a multiplication by one.
     """
-    return jnp.ones(shape=(n,), dtype=STANDARD_PRECISION)
+    return jnp.ones(shape=(n,), dtype=STD_PREC)
 
 
 def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
@@ -104,21 +96,21 @@ def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
     -- enough to drop a value sitting on a boundary into the neighbouring bin.
     Only the `2 x dim` extrema cross back to get them, so this costs nothing.
 
-    They come back at **`STANDARD_PRECISION`**, and that is not incidental: at the
+    They come back at **`STD_PREC`**, and that is not incidental: at the
     float32 pin JAX truncates a float64 array on its way into a traced function,
     so float64 edges would be re-rounded at that boundary and the bin a value lands in
     would stop matching the edges the host computed.
     """
     lo: EventArray = np.asarray(
-        a=jnp.minimum(ref.min(axis=0), comp.min(axis=0)), dtype=STANDARD_PRECISION
+        a=jnp.minimum(ref.min(axis=0), comp.min(axis=0)), dtype=STD_PREC
     )
     hi: EventArray = np.asarray(
-        a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=STANDARD_PRECISION
+        a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=STD_PREC
     )
     edges: NDArray[np.floating] = np.linspace(
         start=lo, stop=hi, num=n_bins + 1, axis=-1
     )
-    return edges.astype(STANDARD_PRECISION)
+    return edges.astype(STD_PREC)
 
 
 def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
@@ -160,7 +152,7 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
             min=0,
             max=n_bins - 1,
         )
-        empty: JaxArray = jnp.zeros(shape=(n_bins,), dtype=STANDARD_PRECISION)
+        empty: JaxArray = jnp.zeros(shape=(n_bins,), dtype=STD_PREC)
         count: JaxArray = empty.at[index].add(values=jnp.ones_like(a=residuals))
         residual: JaxArray = empty.at[index].add(values=residuals)
         return count * mean_weight + residual
@@ -190,7 +182,7 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
     n: int = ref.shape[0]
     signed: JaxArray = jnp.concatenate(
         arrays=[
-            jnp.full(shape=(n,), fill_value=1.0 / n, dtype=STANDARD_PRECISION),
+            jnp.full(shape=(n,), fill_value=1.0 / n, dtype=STD_PREC),
             -weights / jnp.sum(a=weights),
         ]
     )
@@ -210,7 +202,7 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
 def _histogram_kernel(
     ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
 ) -> tuple[JaxArray, JaxArray]:
-    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STANDARD_PRECISION)
+    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STD_PREC)
     return _counts(ref, edges, weights=ones), _counts(comp, edges, weights)
 
 
@@ -218,7 +210,7 @@ def _histogram_kernel(
 def _metrics_kernel(
     ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
 ) -> tuple[JaxArray, JaxArray, JaxArray]:
-    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STANDARD_PRECISION)
+    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STD_PREC)
     return (
         _cdf_gap_integral(ref, comp, weights),
         _counts(ref, edges, weights=ones),
@@ -226,8 +218,8 @@ def _metrics_kernel(
     )
 
 
-def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
-    """Bin counts to probability masses, on the host in `EXTENDED_PRECISION`.
+def _normalize(counts: JaxArray) -> NDArray[EXT_PREC]:
+    """Bin counts to probability masses, on the host in `EXT_PREC`.
 
     The counts come back from device in float32, the dtype the scatter that
     produced them sums in. They are widened here because the divergences
@@ -236,8 +228,8 @@ def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
     terms would swamp a small divergence. An all-zero histogram is left
     unnormalized rather than divided by zero.
     """
-    dense: NDArray[EXTENDED_PRECISION] = np.asarray(a=counts, dtype=EXTENDED_PRECISION)
-    total: NDArray[EXTENDED_PRECISION] = dense.sum(axis=1, keepdims=True)
+    dense: NDArray[EXT_PREC] = np.asarray(a=counts, dtype=EXT_PREC)
+    total: NDArray[EXT_PREC] = dense.sum(axis=1, keepdims=True)
     return dense / np.where(total > 0, total, 1.0)
 
 
@@ -250,13 +242,13 @@ def wd_per_dim(
     by a constant cannot change a distance.
     """
     ref, comp, weights = samples
-    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=STANDARD_PRECISION)
+    return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=STD_PREC)
 
 
 def _normalized_histograms(
     samples: DeviceSamples,
     n_bins: int = 100,
-) -> tuple[NDArray[EXTENDED_PRECISION], NDArray[EXTENDED_PRECISION]]:
+) -> tuple[NDArray[EXT_PREC], NDArray[EXT_PREC]]:
     """The `(p, q)` probability histograms, `(dim, n_bins)` each.
 
     Both share one binning per dimension, so the divergences below are
@@ -270,9 +262,7 @@ def _normalized_histograms(
     return _normalize(counts=h_ref), _normalize(counts=h_comp)
 
 
-def _relative_entropy(
-    x: NDArray[EXTENDED_PRECISION], m: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+def _relative_entropy(x: NDArray[EXT_PREC], m: NDArray[EXT_PREC]) -> NDArray[EXT_PREC]:
     """`sum_i x_i log(x_i / m_i)` per row
 
     `rel_entr(0, m)` is 0, not `0 * log(0/m)`. Here `m` is a mean of `x` and
@@ -280,15 +270,13 @@ def _relative_entropy(
     mask that supplies the 0 also keeps the division away from it.
     """
     positive: NDArray[np.bool] = x > 0
-    ratio: NDArray[EXTENDED_PRECISION] = np.divide(
-        x, m, out=np.ones_like(a=x), where=positive
-    )
+    ratio: NDArray[EXT_PREC] = np.divide(x, m, out=np.ones_like(a=x), where=positive)
     return np.sum(a=np.where(positive, x * np.log(ratio), 0.0), axis=1)
 
 
 def _js_from_histograms(
-    p: NDArray[EXTENDED_PRECISION], q: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+    p: NDArray[EXT_PREC], q: NDArray[EXT_PREC]
+) -> NDArray[EXT_PREC]:
     """Jensen-Shannon divergence per row: the square of the JS *distance*.
 
     `(D(p || m) + D(q || m)) / 2` with `m` the midpoint mixture, in nats --
@@ -305,15 +293,15 @@ def _js_from_histograms(
     read as "these two agree perfectly".
     """
     with np.errstate(invalid="ignore", divide="ignore"):
-        p_norm: NDArray[EXTENDED_PRECISION] = p / p.sum(axis=1, keepdims=True)
-        q_norm: NDArray[EXTENDED_PRECISION] = q / q.sum(axis=1, keepdims=True)
-    m: NDArray[EXTENDED_PRECISION] = (p_norm + q_norm) / 2
+        p_norm: NDArray[EXT_PREC] = p / p.sum(axis=1, keepdims=True)
+        q_norm: NDArray[EXT_PREC] = q / q.sum(axis=1, keepdims=True)
+    m: NDArray[EXT_PREC] = (p_norm + q_norm) / 2
     return (_relative_entropy(p_norm, m) + _relative_entropy(q_norm, m)) / 2
 
 
 def _triangular_from_histograms(
-    p: NDArray[EXTENDED_PRECISION], q: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+    p: NDArray[EXT_PREC], q: NDArray[EXT_PREC]
+) -> NDArray[EXT_PREC]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension.
 
     Delta(p,q) = sum (p_i - q_i)^2 / (p_i + q_i)
@@ -322,9 +310,9 @@ def _triangular_from_histograms(
     normalized histograms. Unscaled, like the other two metrics: every display
     multiplies all three by `METRIC_DISPLAY_SCALE`.
     """
-    denom: NDArray[EXTENDED_PRECISION] = p + q
+    denom: NDArray[EXT_PREC] = p + q
     nonempty: NDArray[np.bool] = denom > 0
-    diff: NDArray[EXTENDED_PRECISION] = p - q
+    diff: NDArray[EXT_PREC] = p - q
     return np.sum(
         a=np.where(nonempty, diff**2 / np.where(nonempty, denom, 1.0), 0.0), axis=1
     )
@@ -333,7 +321,7 @@ def _triangular_from_histograms(
 def js_per_dim(
     samples: DeviceSamples,
     n_bins: int = 100,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[EXT_PREC]:
     """JS divergence (squared JS distance) per dimension."""
     return _js_from_histograms(*_normalized_histograms(samples, n_bins))
 
@@ -341,7 +329,7 @@ def js_per_dim(
 def triangular_per_dim(
     samples: DeviceSamples,
     n_bins: int = 100,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[EXT_PREC]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension."""
     return _triangular_from_histograms(*_normalized_histograms(samples, n_bins))
 
@@ -353,8 +341,8 @@ class MetricSet(NamedTuple):
     """
 
     wasserstein: EventArray
-    jensenshannon: NDArray[EXTENDED_PRECISION]
-    triangular: NDArray[EXTENDED_PRECISION]
+    jensenshannon: NDArray[EXT_PREC]
+    triangular: NDArray[EXT_PREC]
 
 
 def metrics_per_dim(
@@ -372,10 +360,10 @@ def metrics_per_dim(
     ref, comp, weights = samples
     edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
     distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
-    p: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_ref)
-    q: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_comp)
+    p: NDArray[EXT_PREC] = _normalize(counts=h_ref)
+    q: NDArray[EXT_PREC] = _normalize(counts=h_comp)
     return MetricSet(
-        wasserstein=np.asarray(a=distance, dtype=STANDARD_PRECISION),
+        wasserstein=np.asarray(a=distance, dtype=STD_PREC),
         jensenshannon=_js_from_histograms(p, q),
         triangular=_triangular_from_histograms(p, q),
     )
@@ -411,13 +399,11 @@ def _sliced_directions(
     them -- the same seed gives the same directions, which is what lets the
     test suite hold this device port against that float64 reference.
     """
-    raw: NDArray[EXTENDED_PRECISION] = (
-        np.random.default_rng(seed)
-        .normal(size=(n_projections, dim))
-        .astype(EXTENDED_PRECISION)
+    raw: NDArray[EXT_PREC] = (
+        np.random.default_rng(seed).normal(size=(n_projections, dim)).astype(EXT_PREC)
     )
-    unit: NDArray[EXTENDED_PRECISION] = raw / np.linalg.norm(raw, axis=1, keepdims=True)
-    return unit.T.astype(STANDARD_PRECISION)
+    unit: NDArray[EXT_PREC] = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    return unit.T.astype(STD_PREC)
 
 
 @jax.jit
@@ -474,7 +460,7 @@ def _sliced_wasserstein(
                 weights,
                 jnp.asarray(directions[:, start : start + _SLICED_BLOCK]),
             ),
-            dtype=STANDARD_PRECISION,
+            dtype=STD_PREC,
         )
         for start in range(0, n_projections, _SLICED_BLOCK)
     ]

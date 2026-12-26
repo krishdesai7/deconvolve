@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from shape_extensions import IntVar
 
     from ..training import TrainState
-    from .constants import STANDARD_PRECISION
+    from .constants import STD_PREC
 
 # ---------------------------------
 # Plotting
@@ -190,4 +190,4 @@ class JointMetricRecord(TypedDict):
 type Nested[T] = T | list[Nested[T]]
 
 # Every event array in the pipeline, at the one dtype pinned in `.constants`.
-type EventArray = NDArray[STANDARD_PRECISION]
+type EventArray = NDArray[STD_PREC]

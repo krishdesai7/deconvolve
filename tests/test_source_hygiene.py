@@ -38,7 +38,7 @@ def test_production_python_uses_neither_builtin_print_nor_fire() -> None:
 
 
 def test_only_the_constants_name_a_float_width() -> None:
-    """`STANDARD_PRECISION` and `EXTENDED_PRECISION` are the lines to edit.
+    """`STD_PREC` and `EXT_PREC` are the lines to edit.
 
     A literal anywhere else keeps its own precision when they change. The
     OmniFold worker is exempt: it runs where `deconvolve` cannot be imported.
