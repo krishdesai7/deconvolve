@@ -1,7 +1,8 @@
 """The dataset, from its sources to the accelerator.
 
-The same events are described in three forms along the way. Sources
-(`jets`, and the Gaussian draw in `datasets`) produce
+Every source (`jets`, the Gaussian draw in `datasets`, a user's own arrays)
+produces `arrays.RawEvents`, in physical units. From there the same events are
+described in three forms along the way. `RawEvents.populations` gives
 `deconvolve.coretypes.Populations`, the physics form; `Populations.interleave`
 turns it into a `ZXY`, the labelled transport form that `datasets` shuffles
 and splits; and `device` moves those splits onto the accelerator as the
@@ -13,13 +14,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import config, datasets, device, download, jets
+from . import arrays, config, datasets, device, download, jets
+from .arrays import RawEvents, Scale, coerce_events, standardize
 from .config import (
     gaussian_config_from_params,
     parse_gaussian_config,
     sigma_to_covariance,
 )
-from .datasets import ArrayDataset, DeconvolveDataset
+from .datasets import ArrayDataset, DeconvolveDataset, split_events
 from .device import (
     DEFAULT_EVAL_BATCH_SIZE,
     DeviceSplits,
@@ -30,7 +32,7 @@ from .device import (
     train_indices,
 )
 from .download import PID_CHARGE, download_jet_data
-from .jets import load_jet_dataset, missing_jet_caches
+from .jets import load_jet_dataset, load_jet_events, missing_jet_caches
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,7 +45,11 @@ __all__: Final[Sequence[str]] = (
     "DeconvolveDataset",
     "DeviceSplits",
     "EvalSplit",
+    "RawEvents",
+    "Scale",
     "TrainSplit",
+    "arrays",
+    "coerce_events",
     "config",
     "datasets",
     "device",
@@ -54,8 +60,11 @@ __all__: Final[Sequence[str]] = (
     "grouping",
     "jets",
     "load_jet_dataset",
+    "load_jet_events",
     "missing_jet_caches",
     "parse_gaussian_config",
     "sigma_to_covariance",
+    "split_events",
+    "standardize",
     "train_indices",
 )

@@ -19,14 +19,12 @@ from ..coretypes import (
     CACHE_FILENAMES,
     STANDARD_PRECISION,
     SUBSTRUCTURE_VARIABLES,
-    ZXY,
     DatasetSplits,
-    Events,
-    Populations,
     mc_sample_count,
 )
 from ..instrumentation import note
-from .datasets import DeconvolveDataset
+from .arrays import RawEvents, standardize
+from .datasets import split_events
 from .download import download_jet_data
 
 if TYPE_CHECKING:
@@ -74,6 +72,66 @@ def missing_jet_caches(
     ]
 
 
+def load_jet_events(
+    n_samples: int = 500_000,
+    cache_dir: Path = CACHE_DIR,
+    variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
+    *,
+    mc_ratio: float = 1.0,
+) -> RawEvents:
+    """The jets in physical units, with column `i` taken from `variables[i]`.
+
+    Downloads them first if they are not cached. See `load_jet_dataset` for the
+    arguments and for why the order of `variables` matters.
+    """
+    _reject_unordered(variables)
+    n_mc: int = mc_sample_count(n_samples, mc_ratio)
+    # A cache downloaded before the observables were computed in
+    # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
+    # still works.
+    scalar: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
+
+    if missing_jet_caches(variables, cache_dir):
+        note("downloaded from Zenodo", to="data")
+        logger.info(msg="Jet data not found in cache; downloading from Zenodo.")
+        download_jet_data(cache_dir)
+    else:
+        note("cache hit", to="data")
+
+    n_features: int = len(variables)
+
+    with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
+        nature_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_true"]))
+        mc_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_gen"]))
+    if n_samples > nature_avail:
+        raise ValueError(
+            f"requested {n_samples} nature events but only {nature_avail} are available"
+        )
+    if n_mc > mc_avail:
+        raise ValueError(
+            f"requested {n_mc} MC events (n_samples={n_samples} times "
+            f"mc_ratio={mc_ratio:g}) but only {mc_avail} are available"
+        )
+    logger.info("%d nature and %d MC events", n_samples, n_mc)
+
+    z_true: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
+    x_data: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
+    z_gen: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
+    x_sim: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
+
+    for i, var in enumerate(iterable=variables):
+        with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
+            col: Mapping[str, NDArray[np.floating]] = cast(
+                typ="Mapping[str, NDArray[np.floating]]", val=f
+            )
+            z_true[:, i] = col["z_true"][:n_samples]
+            x_data[:, i] = col["x_data"][:n_samples]
+            z_gen[:, i] = col["z_gen"][:n_mc]
+            x_sim[:, i] = col["x_sim"][:n_mc]
+
+    return RawEvents(z_gen=z_gen, x_sim=x_sim, x_data=x_data, z_truth=z_true)
+
+
 def load_jet_dataset(
     n_samples: int = 500_000,
     batch_size: int = 1024,
@@ -115,66 +173,10 @@ def load_jet_dataset(
         The splits, the feature dimensionality, and the standardization
             parameters `{var_name: (mu, sigma)}`.
     """
-    _reject_unordered(variables)
-    n_mc: int = mc_sample_count(n_samples, mc_ratio)
-    # A cache downloaded before the observables were computed in
-    # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
-    # still works. The standardization statistics below are float32 reductions
-    # (pairwise summation keeps them accurate).
-    scalar: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
-
-    if missing_jet_caches(variables, cache_dir):
-        note("downloaded from Zenodo", to="data")
-        logger.info(msg="Jet data not found in cache; downloading from Zenodo.")
-        download_jet_data(cache_dir)
-    else:
-        note("cache hit", to="data")
-
-    n_features: int = len(variables)
-
-    with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
-        nature_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_true"]))
-        mc_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_gen"]))
-    if n_samples > nature_avail:
-        raise ValueError(
-            f"requested {n_samples} nature events but only {nature_avail} are available"
-        )
-    if n_mc > mc_avail:
-        raise ValueError(
-            f"requested {n_mc} MC events (n_samples={n_samples} times "
-            f"mc_ratio={mc_ratio:g}) but only {mc_avail} are available"
-        )
-    logger.info("%d nature and %d MC events", n_samples, n_mc)
-
-    z_true: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    x_data: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    z_gen: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
-    x_sim: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
-
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = {}
-    for i, var in enumerate(iterable=variables):
-        with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
-            col: Mapping[str, NDArray[np.floating]] = cast(
-                typ="Mapping[str, NDArray[np.floating]]", val=f
-            )
-            z_true[:, i] = col["z_true"][:n_samples]
-            x_data[:, i] = col["x_data"][:n_samples]
-            z_gen[:, i] = col["z_gen"][:n_mc]
-            x_sim[:, i] = col["x_sim"][:n_mc]
-
-        # Standardize using MC gen-level statistics only
-        mu: STANDARD_PRECISION = z_gen[:, i].mean()
-        sigma: STANDARD_PRECISION = z_gen[:, i].std()
-        std_params[var] = (mu, sigma)
-
-        z_true[:, i] = (z_true[:, i] - mu) / sigma
-        x_data[:, i] = (x_data[:, i] - mu) / sigma
-        z_gen[:, i] = (z_gen[:, i] - mu) / sigma
-        x_sim[:, i] = (x_sim[:, i] - mu) / sigma
-
-    data: ZXY = Populations(
-        mc=Events(z_gen, x_sim), data=x_data, truth=z_true
-    ).interleave()
-
-    splits: DatasetSplits = DeconvolveDataset(batch_size, seed).splits_from_data(data)
-    return splits, n_features, std_params
+    raw: RawEvents = load_jet_events(n_samples, cache_dir, variables, mc_ratio=mc_ratio)
+    scaled, scale = standardize(raw)
+    return (
+        split_events(scaled, batch_size, seed),
+        len(variables),
+        dict(zip(variables, scale, strict=True)),
+    )

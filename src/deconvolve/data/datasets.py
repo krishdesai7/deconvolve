@@ -22,6 +22,7 @@ from ..coretypes import (
     mc_sample_count,
 )
 from ..instrumentation import note
+from .arrays import RawEvents
 from .config import parse_gaussian_config
 
 if TYPE_CHECKING:
@@ -328,6 +329,26 @@ class DeconvolveDataset:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:
             parsed = parse_gaussian_config(config_path)
+        return self.splits_from_data(self._gaussian_sample(parsed, n_samples, mc_ratio))
+
+    def gaussian_events(
+        self, params: GaussianConfig, n_samples: int, mc_ratio: float = 1.0
+    ) -> RawEvents:
+        """The Gaussian sample itself, in the order it was drawn."""
+        drawn: Populations = self._gaussian_sample(
+            params, n_samples, mc_ratio
+        ).partition()
+        return RawEvents(
+            z_gen=drawn.mc.z,
+            x_sim=drawn.mc.x,
+            x_data=drawn.data,
+            z_truth=drawn.truth,
+        )
+
+    def _gaussian_sample(
+        self, parsed: GaussianConfig, n_samples: int, mc_ratio: float, /
+    ) -> ZXY:
+        """Draw the Gaussian sample, or load it from the cache."""
         n_mc: int = mc_sample_count(n_samples, mc_ratio)
         logger.info("%d nature and %d MC events", n_samples, n_mc)
 
@@ -375,7 +396,7 @@ class DeconvolveDataset:
             _savez_atomic(cache_path, z=data.z, x=data.x, y=data.y)
             logger.info("Generated and saved dataset to cache: %s", cache_path)
 
-        return self.splits_from_data(data)
+        return data
 
     def splits_from_data(
         self, data: ZXY, *, multiplicity: NDArray[np.intp] | None = None
@@ -403,3 +424,10 @@ class DeconvolveDataset:
             self.dataset, None if multiplicity is None else multiplicity[order]
         )
         return self.splits
+
+
+def split_events(raw: RawEvents, /, batch_size: int, seed: int) -> DatasetSplits:
+    """Shuffle events that are ready for the networks, and cut the splits."""
+    return DeconvolveDataset(batch_size, seed).splits_from_data(
+        raw.populations().interleave()
+    )
