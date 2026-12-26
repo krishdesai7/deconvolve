@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import STD_PREC
 from deconvolve.training.mmd import (
     MMDCache,
     bandwidths,
@@ -30,9 +30,7 @@ if TYPE_CHECKING:
 
 def _samples(n: int = 1024, d: int = 6, shift: float = 0.0, seed: int = 0) -> Array:
     rng: Generator = np.random.default_rng(seed)
-    return jnp.asarray(
-        rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=STANDARD_PRECISION
-    )
+    return jnp.asarray(rng.normal(loc=shift, scale=1.0, size=(n, d)), dtype=STD_PREC)
 
 
 def _cache(x: Array, y: Array) -> MMDCache[Any]:
@@ -118,9 +116,7 @@ class TestWeightedMMD:
         x, y = _samples(n=512, d=6, seed=28), _samples(n=512, d=6, shift=0.4, seed=29)
         sig: tuple[float, ...] = bandwidths(x)
         rng: Generator = np.random.default_rng(30)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=STANDARD_PRECISION
-        )
+        w: Array = jnp.asarray(rng.uniform(low=0.1, high=3.0, size=512), dtype=STD_PREC)
 
         def _k(a: Array, b: Array) -> Literal[0] | Array:
             d2: Array = jnp.sum((a[:, None, :] - b[None, :, :]) ** 2, axis=-1)
@@ -144,9 +140,7 @@ class TestWeightedMMD:
         x, y = _samples(512, 6, seed=13), _samples(512, 6, shift=0.3, seed=14)
         cache = _cache(x, y)
         rng: Generator = np.random.default_rng(seed=15)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=512), dtype=STANDARD_PRECISION
-        )
+        w: Array = jnp.asarray(rng.uniform(low=0.1, high=3.0, size=512), dtype=STD_PREC)
         a, _ = weighted_mmd(cache, w)
         b, _ = weighted_mmd(cache, w * 1000.0)
         np.testing.assert_allclose(actual=float(a), desired=float(b), rtol=1e-5)
@@ -158,7 +152,7 @@ class TestWeightedMMD:
         np.testing.assert_allclose(float(flat), 256.0, rtol=1e-4)
         w: Array = jnp.asarray(
             a=np.concatenate([np.ones(shape=1), np.full(shape=255, fill_value=1e-6)]),
-            dtype=STANDARD_PRECISION,
+            dtype=STD_PREC,
         )
         _, spiked = weighted_mmd(cache, w)
         assert float(spiked) < 2.0
@@ -167,7 +161,7 @@ class TestWeightedMMD:
         """As ESS -> 1 the unbiased estimator is undefined: one effective
         sample cannot estimate E[k(y,y')]. Selection must never pick it."""
         x, y = _samples(256, 6, seed=18), _samples(256, 6, seed=19)
-        w = np.zeros(256, dtype=STANDARD_PRECISION)
+        w = np.zeros(256, dtype=STD_PREC)
         w[0] = 1.0
         mmd, ess = weighted_mmd(_cache(x, y), jnp.asarray(w))
         assert np.isinf(float(mmd))
@@ -181,9 +175,7 @@ class TestWeightedMMD:
         rng = np.random.default_rng(22)
         w = rng.uniform(0.1, 3.0, 1024)
         sig = bandwidths(x32)
-        a, _ = weighted_mmd(
-            build_cache(x32, y32, sigmas=sig), jnp.asarray(w, STANDARD_PRECISION)
-        )
+        a, _ = weighted_mmd(build_cache(x32, y32, sigmas=sig), jnp.asarray(w, STD_PREC))
         # Without 64-bit mode JAX narrows its inputs to float32, and the
         # "reference" is this same calculation again.
         with jax.enable_x64(True):
@@ -218,7 +210,7 @@ class TestCurve:
         x, y = _samples(512, 6, seed=25), _samples(512, 6, shift=0.3, seed=26)
         cache = _cache(x, y)
         rng = np.random.default_rng(27)
-        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=STANDARD_PRECISION)
+        w = jnp.asarray(rng.uniform(0.1, 3.0, (7, 512)), dtype=STD_PREC)
         mmds, esss = mmd_curve(cache, w)
         assert mmds.shape == (7,)
         assert esss.shape == (7,)

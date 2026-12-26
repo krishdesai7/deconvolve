@@ -51,17 +51,15 @@ EPOCHS: int = 40
 def _pin_events_to(scalar: type[np.double | np.single], /) -> None:
     """Move the package's event dtype pin to `scalar`, for this process only.
 
-    `STANDARD_PRECISION` is imported by name, so every loaded module holds its own
+    `STD_PREC` is imported by name, so every loaded module holds its own
     copy and all of them have to move. Missing `data.device` would be silent:
     it casts to the pin on the way to the accelerator, so the float64 arm would
     train on float32 events. `training.models` reads the pin when it builds a
     layer, so this moves the weights too.
     """
     for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] == "deconvolve" and hasattr(
-            module, "STANDARD_PRECISION"
-        ):
-            vars(module)["STANDARD_PRECISION"] = scalar
+        if name.partition(".")[0] == "deconvolve" and hasattr(module, "STD_PREC"):
+            vars(module)["STD_PREC"] = scalar
 
 
 def _check_precision(

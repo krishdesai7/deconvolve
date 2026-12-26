@@ -1,8 +1,4 @@
-"""Records, constants and aliases shared across the package.
-
-Types owned by exactly one module stay with that module. E.g., `TrainResult`
-and `TrainState` are in `deconvolve.training.state`.
-"""
+"""Records, constants and aliases shared across the package."""
 
 from __future__ import annotations
 
@@ -26,7 +22,7 @@ from .constants import (
     COMPILE_CACHE_DIR,
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
-    EXTENDED_PRECISION,
+    EXT_PREC,
     GENERATORS,
     JET_DISPLAY_ORDER,
     JET_OBS,
@@ -41,7 +37,7 @@ from .constants import (
     PANEL_WIDTH_INCHES,
     PANELS_PER_PAGE,
     POISON_SENTINEL,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     TRUTH_SENTINEL,
     ZENODO_RECORD,
@@ -71,10 +67,9 @@ from .types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Final
 
-__all__: Final[Sequence[str]] = (
+__all__: Final = (
     "ARTIFACTS_DIR",
     "CACHE_DIR",
     "CACHE_ENV_VAR",
@@ -82,7 +77,7 @@ __all__: Final[Sequence[str]] = (
     "COMPILE_CACHE_DIR",
     "DEFAULT_LAMBDA_DISPERSION",
     "DEFAULT_PURITY_THRESHOLD",
-    "EXTENDED_PRECISION",
+    "EXT_PREC",
     "GENERATORS",
     "JET_DISPLAY_ORDER",
     "JET_OBS",
@@ -99,7 +94,7 @@ __all__: Final[Sequence[str]] = (
     "POISON_SENTINEL",
     "REQUIRED_KEYS",
     "RUN_CONFIG_FILE",
-    "STANDARD_PRECISION",
+    "STD_PREC",
     "SUBSTRUCTURE_VARIABLES",
     "TRUTH_SENTINEL",
     "ZENODO_RECORD",

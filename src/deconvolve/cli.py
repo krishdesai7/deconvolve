@@ -20,7 +20,7 @@ from .coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
     POISON_SENTINEL,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     LogLevel,
@@ -352,7 +352,7 @@ def ibu_command(
         run_dir,
         force,
         n_iterations,
-        STANDARD_PRECISION(purity_threshold),
+        STD_PREC(purity_threshold),
     )
 
 

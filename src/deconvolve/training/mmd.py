@@ -34,7 +34,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from ..coretypes import STANDARD_PRECISION
+from ..coretypes import STD_PREC
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -190,9 +190,7 @@ def weighted_mmd[M: IntVar](
 
 def mmd_curve[Epochs: IntVar, M: IntVar](
     cache: MMDCache[M], raw_w: Array[[Epochs, M]], /
-) -> tuple[NDArray[STANDARD_PRECISION], NDArray[STANDARD_PRECISION]]:
+) -> tuple[NDArray[STD_PREC], NDArray[STD_PREC]]:
     """`weighted_mmd` over a stack of per-epoch weight vectors."""
     mmds, esss = jax.vmap(weighted_mmd, in_axes=(None, 0))(cache, raw_w)
-    return np.asarray(a=mmds, dtype=STANDARD_PRECISION), np.asarray(
-        esss, dtype=STANDARD_PRECISION
-    )
+    return np.asarray(a=mmds, dtype=STD_PREC), np.asarray(esss, dtype=STD_PREC)

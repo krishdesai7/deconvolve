@@ -1,9 +1,8 @@
 """IBU (Iterative Bayesian Unfolding) baseline to compare with Deconvolve.
 
-It is a simple unfolding method that uses a Bayesian approach to unfold the
-data. IBU performs 1D per-variable unfolding with purity-based automatic
-binning. It builds the response matrix from MC, unfolds data, and converts the
-result to per-event weights for evaluation with the same metrics as Deconvolve.
+Unfolding method that uses a Bayes theorem. IBU performs 1D per-variable unfolding with
+purity-based automatic binning. It builds the response matrix from MC, unfolds data, and
+converts the result to per-event weights for scoring with the same metrics as Deconvolve
 
 ```shell
 deconvolve baseline ibu runs/2026-...
@@ -21,9 +20,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..coretypes import (
-    EXTENDED_PRECISION,
+    EXT_PREC,
     JOINT_METRICS_KEY,
-    STANDARD_PRECISION,
+    STD_PREC,
     IBUResult,
     VariableOutcome,
     artifacts_dir,
@@ -63,8 +62,8 @@ logger: Logger = logging.getLogger(name=__name__)
 class _BinnedReweighting:
     """A per-bin correction, learned from one population and applied to another.
 
-    IBU produces one multiplicative factor per bin of the particle-level axis.
-    It is fit on train+val and applied to the held-out test split.
+    IBU produces one multiplicative factor per particle-level bin. It is fit on
+    train+val and applied to the held-out test split.
     """
 
     edges: EventArray
@@ -83,7 +82,7 @@ class VariableUnfolding:
     outcome: VariableOutcome
 
     def weights_for(self, gen: EventArray) -> EventArray:
-        if self.reweighting is None:
+        if not self.reweighting:
             return np.ones(gen.shape[0], dtype=gen.dtype)
         return self.reweighting.weights_for(gen)
 
@@ -144,7 +143,7 @@ def _normalize_weights(weights: EventArray) -> EventArray:
     if np.any(a=weights < 0):
         raise ValueError("weights must be nonnegative")
 
-    mean: STANDARD_PRECISION = np.mean(a=weights)
+    mean: STD_PREC = np.mean(a=weights)
     if not np.isfinite(mean) or mean <= 0:
         raise ValueError("weights mean must be finite and strictly positive")
 
@@ -160,16 +159,15 @@ def _next_pure_edge(
     gen_sorted: EventArray,
     upper_sorted: EventArray,
     lower_by_upper: EventArray,
-    lo: STANDARD_PRECISION,
-    gen_max: STANDARD_PRECISION,
-    purity_threshold: STANDARD_PRECISION,
+    gen_max: STD_PREC,
+    lo: STD_PREC,
+    purity_threshold: STD_PREC,
     n_candidates: int = 100,
-) -> STANDARD_PRECISION | None:
+) -> STD_PREC | None:
     """Find the first candidate edge whose bin exceeds the purity threshold.
 
     Returns:
-        The edge, or `None` if no candidate between `lo` and `gen_max` gives
-        a bin pure enough.
+        Edge or `None` if no candidate in `(lo, gen_max)` gives a bin pure enough.
     """
     if n_candidates <= 0:
         raise ValueError("n_candidates must be positive")
@@ -188,8 +186,8 @@ def _next_pure_edge(
     )
     n_truth: NDArray[np.intp] = truth_stop - truth_start
 
-    # Because upper_sorted is ordered, the first k elements are precisely
-    # those for which max(gen, reco) < candidates[j].
+    # Because upper_sorted is ordered, the first k elements are those for which
+    # max(gen, reco) < candidates[j].
     upper_stop: NDArray[np.intp] = np.searchsorted(
         a=upper_sorted, v=candidates, side="left"
     )
@@ -204,7 +202,7 @@ def _next_pure_edge(
     )
     n_both: NDArray[np.ulong] = prefix[upper_stop]
 
-    purity: EventArray = np.zeros(shape=n_candidates, dtype=STANDARD_PRECISION)
+    purity: EventArray = np.zeros(shape=n_candidates, dtype=STD_PREC)
     _ = np.divide(
         n_both,
         n_truth,
@@ -217,13 +215,13 @@ def _next_pure_edge(
     if qualifying.size == 0:
         return None
 
-    return STANDARD_PRECISION(candidates[qualifying[0]])
+    return STD_PREC(candidates[qualifying[0]])
 
 
 def _purity_bins(
     gen: EventArray,
     sim: EventArray,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
     max_bins: int = 50,
 ) -> EventArray:
     """Determine bin edges where purity exceeds the threshold."""
@@ -252,12 +250,12 @@ def _purity_bins(
 
     gen_max: Final = gen.max()
     while n_edges <= max_bins and edges[n_edges - 1] < gen_max:
-        edge: STANDARD_PRECISION | None = _next_pure_edge(
+        edge: STD_PREC | None = _next_pure_edge(
             gen_sorted,
             upper_sorted,
             lower_by_upper,
+            gen_max,
             lo=edges[n_edges - 1],
-            gen_max=gen_max,
             purity_threshold=purity_threshold,
         )
         if edge is None:
@@ -329,16 +327,16 @@ def _ibu(
 def unfold_variable(
     variable_name: str,
     n_iterations: int,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
     mc_gen: EventArray,
     mc_sim: EventArray,
     observed: EventArray,
 ) -> VariableUnfolding:
     """Fit one variable's reweighting.
 
-    Takes one column each of `Populations`: `mc.z`, `mc.x` and `data`, i.e. what a real
-    measurement has access to. Hence `truth` is not among included. Where purity binning
-    yields fewer than two bins there is nothing to fit, so the reweighting is `None` and
+    Takes one column each of `Populations`: `mc.z`, `mc.x` and `data`, i.e. what a
+    measurement has access to. `truth` is not included. When purity binning yields fewer
+    than two bins, there is nothing to fit, so the reweighting is `None` and
     `weights_for` returns ones.
 
     Args:
@@ -355,7 +353,7 @@ def unfold_variable(
         recording whether the fit was successful. Its `weights_for(gen)` gives per-event
         weights for whichever sample is being scored.
     """
-    dtype: np.dtype[STANDARD_PRECISION] = mc_gen.dtype
+    dtype: np.dtype[STD_PREC] = mc_gen.dtype
     bins: EventArray = _purity_bins(mc_gen, mc_sim, purity_threshold)
     n_bins: int = bins.size - 1
     if n_bins < 2:
@@ -379,17 +377,15 @@ def unfold_variable(
     data_hist: EventArray = _bin_counts(observed_bins, n_bins).astype(dtype)
     # Accumulated in extended precision: integer counts that standard precision may stop
     # representing past a point which would fail the comparison on sample size alone.
-    prior_count: EXTENDED_PRECISION = prior.sum(dtype=EXTENDED_PRECISION)
+    prior_count: EXT_PREC = prior.sum(dtype=EXT_PREC)
     if prior_count != mc_gen.size:
         raise ValueError(
-            "prior/response population count mismatch: "
-            f"actual={prior_count}, expected={mc_gen.size}"
+            f"MC count mismatch: actual={prior_count}, expected={mc_gen.size}"
         )
-    observed_count: EXTENDED_PRECISION = data_hist.sum(dtype=EXTENDED_PRECISION)
+    observed_count: EXT_PREC = data_hist.sum(dtype=EXT_PREC)
     if observed_count != observed.size:
         raise ValueError(
-            "observed/data population count mismatch: "
-            f"actual={observed_count}, expected={observed.size}"
+            f"Data count mismatch: actual={observed_count}, expected={observed.size}"
         )
 
     unfolded: EventArray = _ibu(prior, data_hist, response, n_iterations)
@@ -408,18 +404,13 @@ def joint_weights(weights: EventArray) -> EventArray:
 
     IBU unfolds each variable on its own, so it never produces a joint reweighting; the
     product of its 1D weights, renormalized, is the joint it implicitly assumes. The
-    observables are reweighted as if independent.
-
-    A variable IBU refused to unfold carries weight one everywhere and drops out of the
-    product. The product is computed in extended precision: a large number of variables
-    can leave standard precision's range before the normalization brings them back.
+    observables are reweighted as if independent. Variables IBU failed to unfold carry
+    weight one everywhere and drop out of the product. The product is computed in
+    extended precision because a large number of variables can leave standard
+    precision's range before the normalization brings them back.
     """
-    product: NDArray[EXTENDED_PRECISION] = np.prod(
-        a=weights, axis=0, dtype=EXTENDED_PRECISION
-    )
-    return _normalize_weights(
-        weights=(product / product.mean()).astype(STANDARD_PRECISION)
-    )
+    product: NDArray[EXT_PREC] = np.prod(a=weights, axis=0, dtype=EXT_PREC)
+    return _normalize_weights(weights=(product / product.mean()).astype(dtype=STD_PREC))
 
 
 def evaluate_dimension(
@@ -455,7 +446,7 @@ def evaluate_joint(
 
 def _run_and_evaluate(
     config: RunConfig,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
     n_iterations: int,
 ) -> IBUResult:
     """Run 1D IBU per variable and evaluate on test set."""
@@ -470,9 +461,7 @@ def _run_and_evaluate(
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
     test_truth: EventArray = test.require_truth()
-    weights: EventArray = np.empty(
-        shape=(config.dim, len(test.mc)), dtype=STANDARD_PRECISION
-    )
+    weights: EventArray = np.empty(shape=(config.dim, len(test.mc)), dtype=STD_PREC)
     detector: dict[str, MetricRecord] = {}
     particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
@@ -522,7 +511,7 @@ def _run_and_evaluate(
 
 def evaluate_single(
     run_dir: Path,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
     force: bool,
     n_iterations: int,
 ) -> dict[str, Any]:
@@ -550,7 +539,7 @@ def evaluate_single(
             run_dir.name,
         )
     logger.info(
-        "%s: running IBU (niter=%d, purity=%.4f)...",
+        "\t%s: running IBU (niter=%d, purity=%.4f)",
         run_dir.name,
         n_iterations,
         purity_threshold,
@@ -604,7 +593,7 @@ def evaluate_runs(
     run_dir: Path,
     force: bool,
     n_iterations: int,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
 ) -> None:
     """Run the IBU baseline on completed Deconvolve runs.
 

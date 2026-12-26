@@ -72,7 +72,7 @@ mkdir -p "${DESIGN_DIR}"
 # Fix the design's settings once, here on the login node, before any cell
 # exists. Cells read this file rather than the config layers, so an edit to
 # deconvolve.toml while the array is in flight cannot split the design.
-uv run deconvolve uncertainty freeze "${DESIGN_DIR}" ${RUN_ARGS} \
+uv run deconvolve uncertainty freeze "${DESIGN_DIR}" ${=RUN_ARGS} \
     -B "${B}" -S "${S}" --n-eval "${N_EVAL}"
 
 echo "Design dir: ${DESIGN_DIR}"

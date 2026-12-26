@@ -69,7 +69,7 @@ def _device_of(model: object) -> str:
     return gpus[0].name if gpus else "/physical_device:CPU:0"
 
 
-def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
+def _time_step(unfold: object, niter: int, name: str) -> NDArray[np.single]:
     """MultiFold calls each step once per zero-based iteration."""
     original: Callable[[int], object] | None = getattr(unfold, name, None)
     if not callable(original):
@@ -123,21 +123,19 @@ def run(payload: dict[str, EventArray], out_path: Path) -> None:
     )
     init_seconds: float = time.perf_counter() - started
 
-    step1_seconds = _time_step(unfold, "RunStep1", niter)
-    step2_seconds = _time_step(unfold, "RunStep2", niter)
+    step1_seconds: NDArray[np.single] = _time_step(unfold, niter, name="RunStep1")
+    step2_seconds: NDArray[np.single] = _time_step(unfold, niter, name="RunStep2")
     unfold_started: float = time.perf_counter()
     unfold.Unfold()
     unfold_seconds: float = time.perf_counter() - unfold_started
 
-    # `model2` is the particle-level (step 2) classifier: the one that maps gen
-    # features to weights, and the only one whose output is an unfolding. Step 1
-    # lives at detector level and would not be applicable to `z_target`.
+    # `model2` is the particle-level (step 2) classifier that maps gen to weights
+    # Step 1 lives at detector level and does not apply to `z_target`.
     reweight_started: float = time.perf_counter()
     weights: EventArray = (
         unfold.reweight(z_target, unfold.model2).astype(z_target.dtype).ravel()
     )
-    # Mean one, matching the normalization `deconvolve`'s own weights carry, so the two
-    # are comparable without the caller rescaling either.
+    # Mean one, matching the normalization `deconvolve`'s own weights carry
     weights: EventArray = weights / weights.mean()
     reweight_seconds: float = time.perf_counter() - reweight_started
 

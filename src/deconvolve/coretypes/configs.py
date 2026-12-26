@@ -17,13 +17,13 @@ from .enums import DatasetName, Objective
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import Final, LiteralString
+    from typing import Final
 
     from numpy.typing import NDArray
 
-    from .constants import EXTENDED_PRECISION
+    from .constants import EXT_PREC
 
-REQUIRED_KEYS: Final[frozenset[LiteralString]] = frozenset(
+REQUIRED_KEYS: Final = frozenset(
     (
         "mu_gen",
         "mu_true",
@@ -33,7 +33,7 @@ REQUIRED_KEYS: Final[frozenset[LiteralString]] = frozenset(
     )
 )
 
-RUN_CONFIG_FILE: Final[LiteralString] = "config.json"
+RUN_CONFIG_FILE: Final = "config.json"
 
 
 class GaussianParams(
@@ -56,16 +56,16 @@ class GaussianParams(
 class GaussianConfig(NamedTuple):
     """A Gaussian parameter set as arrays.
 
-    `EXTENDED_PRECISION`, because `to_params` writes these to `config.json`:
+    `EXT_PREC`, because `to_params` writes these to `config.json`:
     narrowed, a mean of 0.2 would be recorded as 0.20000000298.
     """
 
     dim: int
-    mu_gen: NDArray[EXTENDED_PRECISION]
-    mu_true: NDArray[EXTENDED_PRECISION]
-    cov_gen: NDArray[EXTENDED_PRECISION]
-    cov_true: NDArray[EXTENDED_PRECISION]
-    cov_detector: NDArray[EXTENDED_PRECISION]
+    mu_gen: NDArray[EXT_PREC]
+    mu_true: NDArray[EXT_PREC]
+    cov_gen: NDArray[EXT_PREC]
+    cov_true: NDArray[EXT_PREC]
+    cov_detector: NDArray[EXT_PREC]
 
     def to_params(self) -> GaussianParams:
         """The JSON form; `data.gaussian_config_from_params` is the inverse."""
@@ -79,7 +79,7 @@ class GaussianConfig(NamedTuple):
         )
 
 
-_Positive = Annotated[int, msgspec.Meta(gt=0)]
+type _Positive = Annotated[int, msgspec.Meta(gt=0)]
 
 
 class RunConfig(
@@ -89,24 +89,17 @@ class RunConfig(
     forbid_unknown_fields=True,
     omit_defaults=True,
 ):
-    """A run's `config.json`: every setting that distinguishes it from another.
-
-    `deconvolve train` writes this file and nobody else does, so a field has no
-    default unless it can legitimately not apply. A missing key means the file
-    is not one this version wrote, and guessing its value would silently
-    describe a different run.
+    """A run's `config.json`, written by `deconvolve train`.
 
     Attributes:
-        seed: The resolved weight-init seed, so a run drawn from entropy can
-            still be repeated with `--seed`.
-        mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a
-            number.
+        seed: The resolved weight-init seed, so a run drawn from entropy can still be
+            repeated with `--seed`.
+        mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a number.
         best_epoch: Zero-indexed, into the history arrays.
-        gaussian_params: Present exactly when `dataset` is Gaussian.
-        variables: The jet observables in column order. Present exactly when
-            `dataset` is jets.
-        origins: Which config layer supplied each option. Metadata about the
-            run rather than a parameter of it, hence the underscore on disk.
+        gaussian_params: Present when `dataset` is Gaussian.
+        variables: The jet observables. Present when `dataset` is jets.
+        origins: Which config layer supplied each option. Metadata about the run rather
+            than a parameter of the run.
     """
 
     batch_size: _Positive
@@ -135,15 +128,15 @@ class RunConfig(
 
     def __post_init__(self) -> None:
         is_jets: bool = self.dataset == DatasetName.jets
-        if (self.variables is not None) != is_jets:
+        if bool(self.variables) != is_jets:
             raise ValueError("`variables` must be given for jets, and only for jets")
-        if (self.gaussian_params is not None) == is_jets:
+        if bool(self.gaussian_params) == is_jets:
             raise ValueError(
                 "`gaussian_params` must be given for a Gaussian dataset, and only then"
             )
         described: int = len(self.variable_names)
-        if self.gaussian_params is not None:
-            described = self.gaussian_params.dim
+        if self.gaussian_params:
+            described: int = self.gaussian_params.dim
         if described != self.dim:
             raise ValueError(
                 f"the dataset describes {described} columns, but dim is {self.dim}"
@@ -152,19 +145,19 @@ class RunConfig(
     @property
     def variable_names(self) -> tuple[str, ...]:
         """The observables' names, one per column."""
-        if self.variables is not None:
+        if self.variables:
             return self.variables
         return tuple(f"dim_{i}" for i in range(self.dim))
 
     def require_gaussian_params(self) -> GaussianParams:
         """`gaussian_params`, for a caller that has checked `dataset`."""
-        if self.gaussian_params is None:
+        if not self.gaussian_params:
             raise ValueError(f"a {self.dataset} run has no gaussian_params")
         return self.gaussian_params
 
 
-# `msgspec.json.format` has no way to keep one array inline, and a twelve-name
-# variable list costs fourteen lines of a config a person is meant to read.
+# `msgspec.json.format` has no way to keep one array inline, and a twelve-name variable
+# list costs fourteen lines of a config a person is meant to read.
 _VARIABLES_ARRAY: re.Pattern[str] = re.compile(
     pattern=r'("variables": )\[[^\]]*\]', flags=re.DOTALL
 )
@@ -185,8 +178,8 @@ def load_run_config(run_dir: Path, /) -> RunConfig:
 
     Raises:
         FileNotFoundError: `run_dir` holds no `config.json`.
-        ValueError: The file does not describe a run this version could have
-            written. The message names the file and the offending field.
+        ValueError: The file does not describe a valid run. The message names the file
+            and the invalid field.
     """
     path: Path = run_dir / RUN_CONFIG_FILE
     try:
@@ -198,6 +191,6 @@ def load_run_config(run_dir: Path, /) -> RunConfig:
 def write_run_config(run_dir: Path, config: RunConfig, /) -> Path:
     """Write `config` as a run directory's `config.json`, for people to read."""
     path: Path = run_dir / RUN_CONFIG_FILE
-    encoded: bytes = msgspec.json.format(msgspec.json.encode(config), indent=2)
-    _ = path.write_text(_compact_variables(encoded.decode()), encoding="utf-8")
+    encoded: bytes = msgspec.json.format(buf=msgspec.json.encode(config), indent=2)
+    _ = path.write_text(data=_compact_variables(encoded.decode()), encoding="utf-8")
     return path

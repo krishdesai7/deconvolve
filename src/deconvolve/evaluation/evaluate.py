@@ -1,10 +1,9 @@
 """Scoring the test sets of completed runs, before and after reweighting.
 
 `metrics` computes the distances, `runs` rebuilds what a run was trained on, and
-`tables` prints the result; this module puts them together and writes
-`metrics.json`.
+`tables` prints the result; this module puts them together and writes `metrics.json`.
 
-```bash
+```shell
 deconvolve evaluate runs            # all runs in runs/
 deconvolve evaluate runs/2026-...   # single run
 deconvolve evaluate runs --force    # recompute existing
@@ -13,6 +12,7 @@ deconvolve evaluate runs --force    # recompute existing
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from typing import TYPE_CHECKING
@@ -56,8 +56,10 @@ def score_populations(
         ("detector", test.data, test.mc.x),
         ("particle", test.require_truth(), test.mc.z),
     ]:
-        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
-        before: MetricSet = metrics_per_dim(samples.unweighted())
+        samples: DeviceSamples = DeviceSamples.from_host(
+            ref=data, comp=mc, weights=weights
+        )
+        before: MetricSet = metrics_per_dim(samples=samples.unweighted())
         after: MetricSet = metrics_per_dim(samples)
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = metric_entry(before, after, index=i)
@@ -76,11 +78,12 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
         existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
-        warn_if_no_joint(run_dir.name, out_path.name, existing)
+        warn_if_no_joint(
+            run_name=run_dir.name, filename=out_path.name, metrics=existing
+        )
         return existing
 
-    # Imported here, not at module scope, so this module stays keras-free on
-    # import.
+    # Imported here, not at module scope, so this module stays keras-free on import.
     from ..training.models import load_model
 
     config: RunConfig = load_run_config(run_dir)
@@ -109,7 +112,7 @@ def evaluate_runs(run_dir: Path, force: bool) -> None:
     """
     apply_to_runs(
         run_dir,
-        evaluate_one=lambda d: evaluate_run(run_dir=d, force=force),
+        evaluate_one=functools.partial(evaluate_run, force=force),
         description="evaluate",
         log=logger,
     )
