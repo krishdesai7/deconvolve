@@ -73,6 +73,15 @@ as ~1/m; below it the ranking inverts, because the empirical MMD is minimized
 by weights matching the sample rather than the distribution. `benchmarks/`
 measures it. `MMD_SUBSAMPLE` is 16384.
 
+**The BCE is class-balanced.** `bce_from_sums` averages each class on its own and
+takes half of each, so the MC:nature ratio is not part of the objective. Averaged
+over the pooled events, the divergence `g` reduces scales as `pi * (1 - pi)` with
+the nature fraction `pi`, while `lambda_dispersion * Var(w)` does not scale at
+all: the same coefficient acted 1.8x stronger at 5:1 and 3x at 10:1, so more MC
+meant more bias towards `w = 1`. Batches are still drawn from the pooled events,
+so at 5:1 a batch of 1024 holds about 170 nature events. The Wasserstein gap was
+already a difference of per-class means.
+
 Loss math is plain `jnp` — `keras.ops` bought backend-agnosticism this package no
 longer has, since `lax.scan` and `jax.random` are both native.
 `stateless_call`/`stateless_apply` are the only Keras calls inside the trace.

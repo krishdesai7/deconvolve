@@ -21,6 +21,7 @@ from deconvolve.coretypes import (
     STANDARD_PRECISION,
     TRUTH_SENTINEL,
     ZXY,
+    DatasetSplits,
     Events,
     Objective,
     Split,
@@ -37,6 +38,7 @@ from deconvolve.training.models import (
 from deconvolve.training.objectives import (
     EPS,
     OBJECTIVE_FNS,
+    bce_from_sums,
     bce_sums,
     critic_gap_from_sums,
     critic_sums,
@@ -49,11 +51,10 @@ from deconvolve.training.state import TrainResult, TrainState, load_params, save
 from deconvolve.training.steps import make_steps
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
     from deconvolve.coretypes import (
-        DatasetSplits,
         DeconvolveModel,
         EvalStep,
         EventArray,
@@ -217,9 +218,12 @@ class TestWeightedBCE:
             np.asarray(y, dtype=np.double),
             np.asarray(w, dtype=np.double),
         )
-        expected: float = -np.mean(
-            a=wide[2] * wide[1] * np.log(wide[0] + EPS)
-            + wide[2] * (1 - wide[1]) * np.log(1 - wide[0] + EPS)
+        d_wide, y_wide, w_wide = wide
+        nature: NDArray[np.bool] = y_wide == 1
+        expected = float(
+            -0.5 * np.average(np.log(d_wide + EPS)[nature], weights=w_wide[nature])
+            - 0.5
+            * np.average(np.log(1 - d_wide + EPS)[~nature], weights=w_wide[~nature])
         )
         got = float(
             weighted_bce(
@@ -287,16 +291,16 @@ class TestWeightedBCE:
             rng.uniform(low=0.5, high=1.5, size=16), dtype=STANDARD_PRECISION
         )
         mask: Array = jnp.ones(shape=16, dtype=STANDARD_PRECISION)
-        total, count = bce_sums(d_out, y, w, mask)
-        assert int(count) == 16
+        sums: Array = bce_sums(d_out, y, w, mask)
+        assert sums.shape == (4,)
         np.testing.assert_allclose(
-            actual=float(total) / float(count),
+            actual=float(bce_from_sums(sums)),
             desired=float(weighted_bce(d_out, y, w, mask)),
             rtol=1e-6,
         )
 
     def test_summing_batches_matches_scoring_them_together(self) -> None:
-        """Accumulating (total, count) across batches gives the true mean --
+        """Accumulating the sums across batches gives the true mean --
         not the mean of per-batch means the old host loop computed."""
         rng: np.random.Generator = np.random.default_rng(seed=12)
         d_out: Array = jnp.asarray(
@@ -315,9 +319,7 @@ class TestWeightedBCE:
             )
             for s in (slice(0, 6), slice(6, 10))
         ]
-        combined: float = sum(float(t) for t, _ in halves) / sum(
-            float(c) for _, c in halves
-        )
+        combined = float(bce_from_sums(halves[0] + halves[1]))
         np.testing.assert_allclose(
             actual=combined,
             desired=float(
@@ -339,19 +341,91 @@ class TestWeightedBCE:
                 d_out, y, w_masked, jnp.ones(shape=8, dtype=STANDARD_PRECISION)
             )
         )
-        trimmed: float = (
-            float(
-                weighted_bce(
-                    d_out[:-2],
-                    y[:-2],
-                    w[:-2],
-                    jnp.ones(shape=6, dtype=STANDARD_PRECISION),
-                )
+        trimmed: float = float(
+            weighted_bce(
+                d_out[:-2],
+                y[:-2],
+                w[:-2],
+                jnp.ones(shape=6, dtype=STANDARD_PRECISION),
             )
-            * 6
-            / 8
         )
         np.testing.assert_allclose(actual=full, desired=trimmed, rtol=1e-6)
+
+
+def _toy_bce(
+    theta: Array, phi: Array, z: Array, x: Array, y: Array
+) -> tuple[Array, Array]:
+    """The BCE and the weights, for a linear `g` and `d`."""
+    mask: Array = jnp.ones_like(a=y)
+    w: Array = normalize_weights(jax.nn.softplus(z @ theta), y, mask)
+    return weighted_bce(jax.nn.sigmoid(x @ phi), y, w, mask), w
+
+
+def _toy_disc_loss(phi: Array, theta: Array, z: Array, x: Array, y: Array) -> Array:
+    return _toy_bce(theta, phi, z, x, y)[0]
+
+
+def _toy_gen_loss(theta: Array, phi: Array, z: Array, x: Array, y: Array) -> Array:
+    """`g`'s loss with the dispersion penalty at its default strength."""
+    bce, w = _toy_bce(theta, phi, z, x, y)
+    return 0.015 * weight_dispersion(w, y, jnp.ones_like(a=y)) - bce
+
+
+def _grad(
+    loss: Callable[[Array, Array, Array, Array, Array], Array], *args: Array
+) -> Array:
+    """The gradient with respect to the first argument."""
+    return cast(typ="Array", val=jax.grad(loss)(*args))
+
+
+class TestClassBalance:
+    """The MC:nature ratio must not change what is being optimised."""
+
+    @pytest.mark.parametrize("k", [2, 5, 50])
+    def test_repeating_every_mc_row_changes_nothing(self, k: int) -> None:
+        rng = np.random.default_rng(seed=0)
+        n, dim = 64, 2
+        z = rng.normal(size=(2 * n, dim)).astype(STANDARD_PRECISION)
+        x = rng.normal(size=(2 * n, dim)).astype(STANDARD_PRECISION)
+        y = np.repeat(np.array([1, 0], dtype=STANDARD_PRECISION), n)
+        rows = np.concatenate([np.arange(n), np.tile(np.arange(n, 2 * n), k)])
+        theta = jnp.asarray(rng.normal(size=dim), dtype=STANDARD_PRECISION)
+        phi = jnp.asarray(rng.normal(size=dim), dtype=STANDARD_PRECISION)
+
+        def everything(idx: NDArray[np.intp]) -> tuple[Array, Array, Array]:
+            batch: tuple[Array, Array, Array] = (
+                jnp.asarray(z[idx]),
+                jnp.asarray(x[idx]),
+                jnp.asarray(y[idx]),
+            )
+            return (
+                _toy_disc_loss(phi, theta, *batch),
+                _grad(_toy_disc_loss, phi, theta, *batch),
+                _grad(_toy_gen_loss, theta, phi, *batch),
+            )
+
+        for once, repeated in zip(
+            everything(np.arange(2 * n)), everything(rows), strict=True
+        ):
+            np.testing.assert_allclose(once, repeated, rtol=1e-4, atol=1e-6)
+
+    def test_an_uninformative_d_scores_log2_at_any_ratio(self) -> None:
+        y = jnp.asarray([1.0] + [0.0] * 9, dtype=STANDARD_PRECISION)
+        ones = jnp.ones_like(a=y)
+        assert float(weighted_bce(0.5 * ones, y, ones, ones)) == pytest.approx(
+            np.log(2), abs=1e-5
+        )
+
+    @pytest.mark.parametrize("label", [0.0, 1.0])
+    def test_a_batch_missing_one_class_stays_finite(self, label: float) -> None:
+        rng = np.random.default_rng(seed=1)
+        z = jnp.asarray(rng.normal(size=(8, 2)), dtype=STANDARD_PRECISION)
+        y = jnp.full(shape=8, fill_value=label, dtype=STANDARD_PRECISION)
+        p = jnp.asarray([0.3, -0.2], dtype=STANDARD_PRECISION)
+        loss: Array = _toy_disc_loss(p, p, z, z, y)
+        g_grad: Array = _grad(_toy_gen_loss, p, p, z, z, y)
+        assert np.isfinite(float(loss))
+        assert np.all(np.isfinite(np.asarray(g_grad)))
 
 
 class TestTrainSteps:
@@ -449,13 +523,16 @@ class TestTrainSteps:
     def test_eval_step_leaves_state_untouched_and_matches_disc_loss(self) -> None:
         (disc_step, _, eval_step), state, batch = self.toy_steps()
         _, d_loss = disc_step(state, *batch)
-        # eval_step hands back the two halves unreduced, so a scan can add them
+        # eval_step hands back the four sums unreduced, so a scan can add them
         # up across batches and divide once.
-        total, count = eval_step(state, *batch)
+        sums: Array = eval_step(state, *batch)
         np.testing.assert_allclose(
-            actual=float(total) / float(count), desired=float(d_loss), rtol=1e-6
+            actual=float(bce_from_sums(sums)), desired=float(d_loss), rtol=1e-6
         )
-        assert int(count) == len(batch[2])
+        # Every event is in one of the two weights, and each class's sums to its count.
+        np.testing.assert_allclose(
+            actual=float(sums[1] + sums[3]), desired=len(batch[2]), rtol=1e-5
+        )
 
 
 def _gap(f: Array, y: Array, w: Array, mask: Array, /) -> Array:

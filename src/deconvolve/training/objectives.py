@@ -103,24 +103,41 @@ def bce_sums(
     w: Float[Array, " n"],
     mask: Float[Array, " n"],
     /,
-) -> Float[Array, " 2"]:
-    """Masked weighted BCE, unnormalized, and the count it divides by.
+) -> Float[Array, " 4"]:
+    """The BCE's four sums: nature loss, nature weight, MC loss, MC weight.
 
-    Kept as sums so a scan can accumulate them across batches and divide once
-    in `bce_from_sums`, giving a true mean rather than a mean of batch means.
+    Per class, so that `bce_from_sums` can average each class on its own. Kept
+    as sums so a scan can accumulate them across batches and divide once, giving
+    a true mean rather than a mean of batch means.
     """
     one: Float[Array, " n"] = jnp.ones_like(a=d_out)
-    terms: Float[Array, " n"] = w * y * jnp.log(d_out + EPS) + w * (one - y) * jnp.log(
-        one - d_out + EPS
+    nature: Float[Array, " n"] = mask * w * y
+    mc: Float[Array, " n"] = mask * w * (one - y)
+    return jnp.stack(
+        arrays=[
+            -jnp.sum(a=nature * jnp.log(d_out + EPS)),
+            jnp.sum(a=nature),
+            -jnp.sum(a=mc * jnp.log(one - d_out + EPS)),
+            jnp.sum(a=mc),
+        ]
     )
-    return jnp.stack(arrays=[-jnp.sum(a=mask * terms), jnp.sum(a=mask)])
 
 
 @jaxtyped(typechecker=beartype)
 @static_jaxtyping("")
-def bce_from_sums(sums: Float[Array, " 2"], /) -> Float[Array, ""]:
-    """The mean weighted BCE."""
-    return sums[0] / sums[1]
+def bce_from_sums(sums: Float[Array, " 4"], /) -> Float[Array, ""]:
+    """The weighted BCE: half nature's mean loss, half MC's.
+
+    Each class contributes half however many events it has, so the ratio of MC
+    to nature does not change the objective. Averaged over the pooled events
+    instead, the divergence `g` reduces would scale as `pi * (1 - pi)` with the
+    nature fraction `pi`, while the dispersion penalty would not, and a fixed
+    `lambda_dispersion` would pull the weights towards 1 harder the more MC there
+    was. An uninformative `d = 1/2` scores `ln 2` at any ratio.
+
+    `EPS` leaves a class that is absent from the batch contributing zero.
+    """
+    return 0.5 * sums[0] / (sums[1] + EPS) + 0.5 * sums[2] / (sums[3] + EPS)
 
 
 @jaxtyped(typechecker=beartype)
@@ -132,7 +149,7 @@ def weighted_bce(
     mask: Float[Array, " n"],
     /,
 ) -> Float[Array, ""]:
-    """Weighted binary cross-entropy over one batch: `bce_sums`, divided out.
+    """Class-balanced weighted BCE over one batch: `bce_sums`, combined.
 
     Returns:
         The scalar loss; the shape annotation catches a dropped reduction.
@@ -250,6 +267,6 @@ class ObjectiveFns(NamedTuple):
 
 
 OBJECTIVE_FNS: Final[dict[Objective, ObjectiveFns]] = {
-    Objective.bce: ObjectiveFns(bce_sums, bce_from_sums, n_sums=2),
+    Objective.bce: ObjectiveFns(bce_sums, bce_from_sums, n_sums=4),
     Objective.wasserstein: ObjectiveFns(critic_sums, _critic_loss_from_sums, n_sums=4),
 }
