@@ -40,30 +40,18 @@ def _check_dim(dim: int, /) -> None:
         raise ValueError(f"dim must be at least 1, got {dim}")
 
 
-def _scalar_covariance(
-    arr: NDArray[EXTENDED_PRECISION], dim: int
-) -> NDArray[EXTENDED_PRECISION]:
-    """Cov = σ²·I  from a single sigma, however it is spelled.
-
-    `0.5`, `[0.5]` and `[[0.5]]` are the same single sigma, so all three land
-    here and all three are squared. Dispatching on `size` rather than `ndim`
-    catches the last one too.
-    """
-    val: EXTENDED_PRECISION = arr.ravel()[0]
-    if val <= 0:
-        raise ValueError(f"sigma scalar must be positive, got {val}")
-    return val**2 * np.identity(n=dim, dtype=EXTENDED_PRECISION)
-
-
 def _diagonal_covariance(
     arr: NDArray[EXTENDED_PRECISION], dim: int
 ) -> NDArray[EXTENDED_PRECISION]:
-    """Cov = diag(σ²) from a per-dimension σ vector."""
-    if arr.shape[0] != dim:
-        raise ValueError(f"sigma vector has length {arr.shape[0]}, expected {dim = }")
-    if np.any(a=arr <= 0):
-        raise ValueError("sigma vector elements must be positive")
-    return np.diag(v=arr**2).astype(EXTENDED_PRECISION)
+    """Cov = diag(σ²) from a shared or per-dimension standard deviation."""
+    sigmas = arr.ravel()
+    if sigmas.size not in (1, dim):
+        raise ValueError(
+            f"sigma vector has length {sigmas.size}, expected 1 or {dim = }"
+        )
+    if np.any(sigmas <= 0):
+        raise ValueError("sigma values must be positive")
+    return np.diag(np.broadcast_to(sigmas**2, (dim,)))
 
 
 def sigma_to_covariance(
@@ -81,9 +69,9 @@ def sigma_to_covariance(
     """
     _check_dim(dim)
     arr: NDArray[EXTENDED_PRECISION] = np.asarray(a=sigma, dtype=EXTENDED_PRECISION)
-    if arr.size == 1:
-        return _scalar_covariance(arr, dim)
-    if arr.ndim == 1:
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("sigma values must be finite")
+    if arr.size == 1 or arr.ndim == 1:
         return _diagonal_covariance(arr, dim)
     if arr.ndim == 2:
         validate_covariance(arr, dim, "sigma matrix")

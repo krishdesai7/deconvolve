@@ -63,6 +63,16 @@ class TestSigmaToCovariance:
         with pytest.raises(expected_exception=ValueError, match="dim"):
             _ = sigma_to_covariance(empty, 2)
 
+    @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+    def test_nonfinite_sigma_rejected(self, value: float) -> None:
+        for sigma in (value, [1.0, value], [[1.0, 0.0], [0.0, value]]):
+            with pytest.raises(ValueError, match="finite"):
+                _ = sigma_to_covariance(sigma, 2)
+
+    def test_row_matrix_is_not_a_sigma_vector(self) -> None:
+        with pytest.raises(ValueError, match="shape"):
+            _ = sigma_to_covariance([[0.5, 0.7]], 2)
+
     def test_matrix_passthrough(self) -> None:
         mat = [[1.0, 0.5], [0.5, 2.0]]
         cov = sigma_to_covariance(mat, 2)
