@@ -73,7 +73,7 @@ JOB=$(sbatch --parsable \
   -o "${ARM_DIR}/slurm-%j.log" \
   --export="ALL,ARM_DIR=${ARM_DIR},FLAG=${FLAG},LEVELS=${LEVELS},SEEDS=${SEEDS},GPUS_TOTAL=${GPUS_TOTAL},TRAIN_ARGS=${TRAIN_ARGS},REPLICATE_FLAG=${REPLICATE_FLAG},PAIR_ON=${PAIR_ON},PROJECT_DIR=${PROJECT_DIR}" \
   <<'EOF'
-#!/bin/bash
+#!/usr/bin/env zsh
 set -euo pipefail
 cd "${PROJECT_DIR}"
 
@@ -84,7 +84,7 @@ for level in ${LEVELS}; do
     tag="$(printf '%s_seed%02d' "${level}" "${seed}")"
     run_dir="${ARM_DIR}/${tag}"
     mkdir -p "${run_dir}"
-    $step bash -c "
+    $step zsh -c "
         uv run deconvolve train ${TRAIN_ARGS} \
             ${FLAG}='${level}' ${REPLICATE_FLAG}='${seed}' --run-dir='${run_dir}'
       " > "${run_dir}/train.log" 2>&1 &

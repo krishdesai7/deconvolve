@@ -1,10 +1,9 @@
 """Scoring the test sets of completed runs, before and after reweighting.
 
 `metrics` computes the distances, `runs` rebuilds what a run was trained on, and
-`tables` prints the result; this module puts them together and writes
-`metrics.json`.
+`tables` prints the result; this module puts them together and writes `metrics.json`.
 
-```bash
+```shell
 deconvolve evaluate runs            # all runs in runs/
 deconvolve evaluate runs/2026-...   # single run
 deconvolve evaluate runs --force    # recompute existing
