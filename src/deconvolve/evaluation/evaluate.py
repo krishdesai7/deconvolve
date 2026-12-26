@@ -38,7 +38,6 @@ if TYPE_CHECKING:
         Populations,
         RunConfig,
     )
-    from .metrics import MetricSet
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -70,8 +69,8 @@ def score_populations(
         ("particle", test.require_truth(), test.mc.z),
     ]:
         samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
-        before: MetricSet = metrics_per_dim(samples.unweighted())
-        after: MetricSet = metrics_per_dim(samples, marginal_weights=marginal)
+        before = metrics_per_dim(samples.unweighted())
+        after = metrics_per_dim(samples, marginal_weights=marginal)
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = metric_entry(before, after, index=i)
         joint[level] = joint_entry(samples)

@@ -106,7 +106,7 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
         ("PARTICLE", test.require_truth(), test.mc.z),
     ]:
         after = DeviceSamples.from_host(ref, comp, weights=w)
-        before: DeviceSamples = after.unweighted()
+        before = after.unweighted()
         wd_b = wd_per_dim(before)[0]
         wd_a = wd_per_dim(after)[0]
         td_b = triangular_per_dim(before)[0]

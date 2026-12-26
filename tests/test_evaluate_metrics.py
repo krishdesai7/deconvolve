@@ -58,7 +58,7 @@ def _scipy_wd_per_dim(
 
 
 def test_metric_entry_preserves_small_improvements_until_json() -> None:
-    def scores(value: int) -> MetricSet:
+    def scores(value: int) -> MetricSet[1]:  # ty: ignore[invalid-type-form]
         wd = np.array([value], dtype=STANDARD_PRECISION)
         divergence = np.array([value], dtype=EXTENDED_PRECISION)
         return MetricSet(wd, divergence, divergence)
@@ -524,7 +524,7 @@ class TestSlicedWasserstein:
         from benchmarks.sliced import _directions
 
         np.testing.assert_allclose(
-            _sliced_directions(5, n_projections=64, seed=3),
+            _sliced_directions(5, n_projections=64, seed=3),  # ty: ignore[invalid-argument-type]
             _directions(3, 5, 64).T,
             rtol=1e-6,
         )

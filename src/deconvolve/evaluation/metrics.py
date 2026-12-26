@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 """The distance metrics, each scored on device from one `DeviceSamples`.
 
 Per-dimension 1D Wasserstein distances, Jensen-Shannon divergences and
@@ -21,7 +23,7 @@ they are taken from the histograms in `EXTENDED_PRECISION`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -30,72 +32,97 @@ import numpy as np
 from ..coretypes import EXTENDED_PRECISION, STANDARD_PRECISION
 
 if TYPE_CHECKING:
-    from typing import Final
+    from typing import Any, Final, Self
 
-    from jax import Array as JaxArray
-    from numpy.typing import NDArray
+    from jax import Array
+    from shape_extensions import Int, IntVar
+    from typing_extensions import TypeIs
 
-    from ..coretypes import EventArray, JointMetricRecord, MetricRecord
+    from ..coretypes import JointMetricRecord, MetricRecord
 
-
-def _as_columns(ref: EventArray, comp: EventArray) -> tuple[EventArray, EventArray]:
-    """Both samples as `(n, dim)`, so every kernel below is one shape.
-
-    A flat 1D sample is one feature, not `dim` scalar features, so it becomes a
-    single column -- but only when both sides agree on that. A 1D/2D mismatch is
-    a caller error rather than something to silently reshape one side of.
-    """
-    if ref.ndim != comp.ndim:
-        raise ValueError(
-            f"ref and comp must have the same rank; got {ref.ndim} and {comp.ndim}"
-        )
-    if ref.ndim == 1:
-        return ref.reshape(-1, 1), comp.reshape(-1, 1)
-    return ref, comp
+    # The JAX jit stub erases symbolic dimensions at call sites. These
+    # kernels have the same call signature before and after compilation.
+    def _jit[F](fn: F, /) -> F: ...
+else:
+    _jit = jax.jit
 
 
-class DeviceSamples(NamedTuple):
+# N and M count reference and comparison events, D counts observables.
+# IBU supplies one row per observable instead of a shared event vector.
+type _Weights[M: IntVar, D: IntVar] = Array[[M]] | Array[[D, M]]
+
+
+# E bin edges define E - 1 bins. Sorting pools both event populations.
+type _Bins[E: IntVar] = Array[[E - 1]]  # ty: ignore[unsupported-operator]
+type _Counts[D: IntVar, E: IntVar] = Array[[D, E - 1]]  # ty: ignore[unsupported-operator]
+type _Pooled[N: IntVar, M: IntVar, D: IntVar] = Array[[N + M, D]]  # ty: ignore[unsupported-operator]
+
+# Host results retain both the dimension and the NumPy precision.
+type _Vector[D: IntVar, T: np.generic] = np.ndarray[
+    tuple[Int[D]], np.dtype[T]  # ty: ignore[invalid-type-arguments]
+]
+type _Matrix[R: IntVar, C: IntVar, T: np.generic] = np.ndarray[
+    tuple[Int[R], Int[C]], np.dtype[T]  # ty: ignore[invalid-type-arguments]
+]
+type _Masses[D: IntVar, B: IntVar] = _Matrix[D, B, EXTENDED_PRECISION]
+type _Sample[N: IntVar, D: IntVar] = (
+    _Vector[N, STANDARD_PRECISION] | _Matrix[N, D, STANDARD_PRECISION]
+)
+
+
+class DeviceSamples[N: IntVar, M: IntVar, D: IntVar](NamedTuple):
     """A weighted comparison on device: what every metric below scores.
 
     Built once per pair of samples with `from_host`, then passed to as many
     metrics as are wanted, so the events are uploaded once however many scores
-    are taken of them. `ref` and `comp` are `(n, dim)`; `weights` has one entry
-    per event of `comp`, the only side that is ever reweighted.
+    are taken of them. The samples share a feature count but may differ in
+    length. Only `comp` is reweighted, with one weight per event.
     """
 
-    ref: JaxArray
-    comp: JaxArray
-    weights: JaxArray
+    ref: Array[[N, D]]
+    comp: Array[[M, D]]
+    weights: Array[[M]]
 
     @classmethod
-    def from_host(
-        cls, ref: EventArray, comp: EventArray, weights: EventArray | None = None
-    ) -> DeviceSamples:
-        """Upload both samples, and the weights if there are any."""
-        ref_2d, comp_2d = _as_columns(ref, comp)
+    def from_host[R: IntVar, C: IntVar, F: IntVar](
+        cls: type[DeviceSamples[R, C, F]],
+        ref: _Sample[R, F],
+        comp: _Sample[C, F],
+        weights: _Vector[C, STANDARD_PRECISION] | None = None,
+    ) -> DeviceSamples[R, C, F]:
+        """Upload both samples, treating a pair of flat arrays as one feature."""
+        if ref.ndim != comp.ndim:
+            raise ValueError(
+                f"ref and comp must have the same rank; got {ref.ndim} and {comp.ndim}"
+            )
+        if ref.ndim == 1:
+            ref, comp = ref.reshape(-1, 1), comp.reshape(-1, 1)
+        comparison: Array[[C, F]] = jnp.asarray(a=comp)
         return cls(
-            ref=jnp.asarray(a=ref_2d),
-            comp=jnp.asarray(a=comp_2d),
-            weights=_unit_weights(len(comp_2d))
+            ref=jnp.asarray(a=ref),
+            comp=comparison,
+            weights=_unit_weights(comparison)
             if weights is None
             else jnp.asarray(a=weights),
         )
 
-    def unweighted(self) -> DeviceSamples:
+    def unweighted(self) -> Self:
         """The same events before reweighting, without uploading them again."""
-        return self._replace(weights=_unit_weights(self.comp.shape[0]))
+        return self._replace(weights=_unit_weights(self.comp))
 
 
-def _unit_weights(n: int, /) -> JaxArray:
+def _unit_weights[M: IntVar, D: IntVar](events: Array[[M, D]], /) -> Array[[M]]:
     """Unweighted is `weights = 1`, not a separate branch.
 
     A `None` would be a different trace and so a second XLA compile of every
     kernel below, for a multiplication by one.
     """
-    return jnp.ones(shape=(n,), dtype=STANDARD_PRECISION)
+    return jnp.ones(shape=(events.shape[0],), dtype=STANDARD_PRECISION)
 
 
-def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
+def _bin_edges[N: IntVar, M: IntVar, D: IntVar](
+    ref: Array[[N, D]], comp: Array[[M, D]], n_bins: int
+) -> _Matrix[D, Any, STANDARD_PRECISION]:
     """`(dim, n_bins + 1)` uniform edges over each dimension's combined range.
 
     Built on the host with `np.linspace` rather than on device, because the
@@ -109,19 +136,20 @@ def _bin_edges(ref: JaxArray, comp: JaxArray, n_bins: int) -> EventArray:
     so float64 edges would be re-rounded at that boundary and the bin a value lands in
     would stop matching the edges the host computed.
     """
-    lo: EventArray = np.asarray(
+    lo: _Vector[D, STANDARD_PRECISION] = np.asarray(
         a=jnp.minimum(ref.min(axis=0), comp.min(axis=0)), dtype=STANDARD_PRECISION
     )
-    hi: EventArray = np.asarray(
+    hi: _Vector[D, STANDARD_PRECISION] = np.asarray(
         a=jnp.maximum(ref.max(axis=0), comp.max(axis=0)), dtype=STANDARD_PRECISION
     )
-    edges: NDArray[np.floating] = np.linspace(
-        start=lo, stop=hi, num=n_bins + 1, axis=-1
+    return np.linspace(
+        start=lo, stop=hi, num=n_bins + 1, axis=-1, dtype=STANDARD_PRECISION
     )
-    return edges.astype(STANDARD_PRECISION)
 
 
-def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
+def _counts[M: IntVar, D: IntVar, E: IntVar](
+    x: Array[[M, D]], edges: Array[[D, E]], weights: _Weights[M, D]
+) -> _Counts[D, E]:
     """Weighted bin counts per column, `(dim, n_bins)`.
 
     `searchsorted(..., "right") - 1` reproduces `np.histogram`'s placement
@@ -152,28 +180,36 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
     """
     n_bins: int = edges.shape[1] - 1
 
-    def one_column(col: JaxArray, col_edges: JaxArray, w: JaxArray) -> JaxArray:
-        mean_weight: JaxArray = jnp.mean(a=w)
-        residuals: JaxArray = w - mean_weight
-        index: JaxArray = jnp.clip(
+    def one_column(col: Array[[M]], col_edges: Array[[E]], w: Array[[M]]) -> _Bins[E]:
+        mean_weight: Array[[]] = jnp.mean(a=w)
+        residuals: Array[[M]] = w - mean_weight
+        index: Array[[M]] = jnp.clip(
             jnp.searchsorted(a=col_edges, v=col, side="right") - 1,
             min=0,
             max=n_bins - 1,
         )
-        empty: JaxArray = jnp.zeros(shape=(n_bins,), dtype=STANDARD_PRECISION)
-        count: JaxArray = empty.at[index].add(values=jnp.ones_like(a=residuals))
-        residual: JaxArray = empty.at[index].add(values=residuals)
+        empty: _Bins[E] = jnp.zeros(shape=(n_bins,), dtype=STANDARD_PRECISION)
+        count: _Bins[E] = empty.at[index].add(values=jnp.ones_like(a=residuals))
+        residual: _Bins[E] = empty.at[index].add(values=residuals)
         return count * mean_weight + residual
 
-    # arguments must be positional, not keyword, for vmap
-    weight_axis = None if weights.ndim == 1 else 0
-    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0, weight_axis))(
+    # Map the rows of IBU weights alongside the columns of x.
+    weight_axis = None if _shared_weights(weights) else 0
+    counts: _Counts[D, E] = jax.vmap(one_column, in_axes=(1, 0, weight_axis))(
         x, edges, weights
     )
     return counts
 
 
-def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxArray:
+def _shared_weights[M: IntVar, D: IntVar](
+    weights: _Weights[M, D],
+) -> TypeIs[Array[[M]]]:
+    return weights.ndim == 1
+
+
+def _cdf_gap_integral[N: IntVar, M: IntVar, D: IntVar](
+    ref: Array[[N, D]], comp: Array[[M, D]], weights: _Weights[M, D]
+) -> Array[[D]]:
     """`integral |F_ref - F_comp| dt` per column: the 1D Wasserstein-1 distance.
 
     Sort the pooled values, accumulate the two sides' normalized weights into a
@@ -193,8 +229,8 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
     n: int = ref.shape[0]
     # A shared weight column broadcasts across the sort orders. IBU has
     # one column per observable, each with its own normalization.
-    w = weights[:, None] if weights.ndim == 1 else weights.T
-    signed: JaxArray = jnp.concatenate(
+    w = weights[:, None] if _shared_weights(weights) else weights.T
+    signed = jnp.concatenate(
         arrays=[
             jnp.full(
                 shape=(n, w.shape[1]), fill_value=1.0 / n, dtype=STANDARD_PRECISION
@@ -202,37 +238,45 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
             -w / jnp.sum(a=w, axis=0),
         ]
     )
-    pooled: JaxArray = jnp.concatenate([ref, comp], axis=0)
-    order: JaxArray = jnp.argsort(a=pooled, axis=0)
-    values: JaxArray = jnp.take_along_axis(arr=pooled, indices=order, axis=0)
-    gap: JaxArray = jnp.cumsum(
+    pooled: _Pooled[N, M, D] = jnp.concatenate([ref, comp], axis=0)
+    order: _Pooled[N, M, D] = jnp.argsort(a=pooled, axis=0)
+    values: _Pooled[N, M, D] = jnp.take_along_axis(arr=pooled, indices=order, axis=0)
+    gap: _Pooled[N, M, D] = jnp.cumsum(
         a=jnp.take_along_axis(arr=signed, indices=order, axis=0),
         axis=0,
     )
     return jnp.sum(a=jnp.abs(gap[:-1]) * jnp.diff(a=values, axis=0), axis=0)
 
 
-@jax.jit
-def _histogram_kernel(
-    ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
-) -> tuple[JaxArray, JaxArray]:
-    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STANDARD_PRECISION)
-    return _counts(ref, edges, weights=ones), _counts(comp, edges, weights)
+@_jit
+def _histogram_kernel[N: IntVar, M: IntVar, D: IntVar, E: IntVar](
+    ref: Array[[N, D]],
+    comp: Array[[M, D]],
+    weights: _Weights[M, D],
+    edges: Array[[D, E]],
+) -> tuple[_Counts[D, E], _Counts[D, E]]:
+    return _counts(ref, edges, weights=_unit_weights(ref)), _counts(
+        comp, edges, weights
+    )
 
 
-@jax.jit
-def _metrics_kernel(
-    ref: JaxArray, comp: JaxArray, weights: JaxArray, edges: JaxArray
-) -> tuple[JaxArray, JaxArray, JaxArray]:
-    ones: JaxArray = jnp.ones(shape=(ref.shape[0],), dtype=STANDARD_PRECISION)
+@_jit
+def _metrics_kernel[N: IntVar, M: IntVar, D: IntVar, E: IntVar](
+    ref: Array[[N, D]],
+    comp: Array[[M, D]],
+    weights: _Weights[M, D],
+    edges: Array[[D, E]],
+) -> tuple[Array[[D]], _Counts[D, E], _Counts[D, E]]:
     return (
         _cdf_gap_integral(ref, comp, weights),
-        _counts(ref, edges, weights=ones),
+        _counts(ref, edges, weights=_unit_weights(ref)),
         _counts(comp, edges, weights),
     )
 
 
-def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
+def _normalize[D: IntVar, B: IntVar](
+    counts: Array[[D, B]],
+) -> _Masses[D, B]:
     """Bin counts to probability masses, on the host in `EXTENDED_PRECISION`.
 
     The counts come back from device in float32, the dtype the scatter that
@@ -242,14 +286,14 @@ def _normalize(counts: JaxArray) -> NDArray[EXTENDED_PRECISION]:
     terms would swamp a small divergence. An all-zero histogram is left
     unnormalized rather than divided by zero.
     """
-    dense: NDArray[EXTENDED_PRECISION] = np.asarray(a=counts, dtype=EXTENDED_PRECISION)
-    total: NDArray[EXTENDED_PRECISION] = dense.sum(axis=1, keepdims=True)
+    dense: _Masses[D, B] = np.asarray(a=counts, dtype=EXTENDED_PRECISION)
+    total = dense.sum(axis=1, keepdims=True)
     return dense / np.where(total > 0, total, 1.0)
 
 
-def wd_per_dim(
-    samples: DeviceSamples,
-) -> EventArray:
+def wd_per_dim[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
+) -> _Vector[D, STANDARD_PRECISION]:
     """1D Wasserstein distance per dimension.
 
     `weights` reweights `comp` only, and is normalized, so scaling all of them
@@ -259,10 +303,10 @@ def wd_per_dim(
     return np.asarray(a=_cdf_gap_integral(ref, comp, weights), dtype=STANDARD_PRECISION)
 
 
-def _normalized_histograms(
-    samples: DeviceSamples,
+def _normalized_histograms[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
     n_bins: int = 100,
-) -> tuple[NDArray[EXTENDED_PRECISION], NDArray[EXTENDED_PRECISION]]:
+) -> tuple[_Masses[D, Any], _Masses[D, Any]]:
     """The `(p, q)` probability histograms, `(dim, n_bins)` each.
 
     Both share one binning per dimension, so the divergences below are
@@ -271,30 +315,28 @@ def _normalized_histograms(
     unnormalized rather than divided by zero.
     """
     ref, comp, weights = samples
-    edges: JaxArray = jnp.asarray(a=_bin_edges(ref, comp, n_bins))
+    edges: Array[[D, int]] = jnp.asarray(a=_bin_edges(ref, comp, n_bins))
     h_ref, h_comp = _histogram_kernel(ref, comp, weights, edges)
     return _normalize(counts=h_ref), _normalize(counts=h_comp)
 
 
-def _relative_entropy(
-    x: NDArray[EXTENDED_PRECISION], m: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+def _relative_entropy[D: IntVar, B: IntVar](
+    x: _Masses[D, B], m: _Masses[D, B]
+) -> _Vector[D, EXTENDED_PRECISION]:
     """`sum_i x_i log(x_i / m_i)` per row
 
     `rel_entr(0, m)` is 0, not `0 * log(0/m)`. Here `m` is a mean of `x` and
     another distribution, so it can only vanish where `x` does too, and the
     mask that supplies the 0 also keeps the division away from it.
     """
-    positive: NDArray[np.bool] = x > 0
-    ratio: NDArray[EXTENDED_PRECISION] = np.divide(
-        x, m, out=np.ones_like(a=x), where=positive
-    )
+    positive: _Matrix[D, B, np.bool] = x > 0
+    ratio: _Masses[D, B] = np.divide(x, m, out=np.ones_like(a=x), where=positive)
     return np.sum(a=np.where(positive, x * np.log(ratio), 0.0), axis=1)
 
 
-def _js_from_histograms(
-    p: NDArray[EXTENDED_PRECISION], q: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+def _js_from_histograms[D: IntVar, B: IntVar](
+    p: _Masses[D, B], q: _Masses[D, B]
+) -> _Vector[D, EXTENDED_PRECISION]:
     """Jensen-Shannon divergence per row: the square of the JS *distance*.
 
     `(D(p || m) + D(q || m)) / 2` with `m` the midpoint mixture, in nats --
@@ -311,15 +353,15 @@ def _js_from_histograms(
     read as "these two agree perfectly".
     """
     with np.errstate(invalid="ignore", divide="ignore"):
-        p_norm: NDArray[EXTENDED_PRECISION] = p / p.sum(axis=1, keepdims=True)
-        q_norm: NDArray[EXTENDED_PRECISION] = q / q.sum(axis=1, keepdims=True)
-    m: NDArray[EXTENDED_PRECISION] = (p_norm + q_norm) / 2
+        p_norm: _Masses[D, B] = p / p.sum(axis=1, keepdims=True)
+        q_norm: _Masses[D, B] = q / q.sum(axis=1, keepdims=True)
+    m: _Masses[D, B] = (p_norm + q_norm) / 2
     return (_relative_entropy(p_norm, m) + _relative_entropy(q_norm, m)) / 2
 
 
-def _triangular_from_histograms(
-    p: NDArray[EXTENDED_PRECISION], q: NDArray[EXTENDED_PRECISION]
-) -> NDArray[EXTENDED_PRECISION]:
+def _triangular_from_histograms[D: IntVar, B: IntVar](
+    p: _Masses[D, B], q: _Masses[D, B]
+) -> _Vector[D, EXTENDED_PRECISION]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension.
 
     Delta(p,q) = sum (p_i - q_i)^2 / (p_i + q_i)
@@ -328,47 +370,47 @@ def _triangular_from_histograms(
     normalized histograms. Unscaled, like the other two metrics: every display
     multiplies all three by `METRIC_DISPLAY_SCALE`.
     """
-    denom: NDArray[EXTENDED_PRECISION] = p + q
-    nonempty: NDArray[np.bool] = denom > 0
-    diff: NDArray[EXTENDED_PRECISION] = p - q
+    denom: _Masses[D, B] = p + q
+    nonempty: _Matrix[D, B, np.bool] = denom > 0
+    diff: _Masses[D, B] = p - q
     return np.sum(
         a=np.where(nonempty, diff**2 / np.where(nonempty, denom, 1.0), 0.0), axis=1
     )
 
 
-def js_per_dim(
-    samples: DeviceSamples,
+def js_per_dim[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
     n_bins: int = 100,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> _Vector[D, EXTENDED_PRECISION]:
     """JS divergence (squared JS distance) per dimension."""
     return _js_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
-def triangular_per_dim(
-    samples: DeviceSamples,
+def triangular_per_dim[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
     n_bins: int = 100,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> _Vector[D, EXTENDED_PRECISION]:
     """Triangular discriminator (Vincze-LeCam divergence) per dimension."""
     return _triangular_from_histograms(*_normalized_histograms(samples, n_bins))
 
 
-class MetricSet(NamedTuple):
+class MetricSet[D: IntVar](NamedTuple):
     """Every metric `metrics.json` records, one entry per dimension.
 
     The field order is the order the keys are written in.
     """
 
-    wasserstein: EventArray
-    jensenshannon: NDArray[EXTENDED_PRECISION]
-    triangular: NDArray[EXTENDED_PRECISION]
+    wasserstein: _Vector[D, STANDARD_PRECISION]
+    jensenshannon: _Vector[D, EXTENDED_PRECISION]
+    triangular: _Vector[D, EXTENDED_PRECISION]
 
 
-def metrics_per_dim(
-    samples: DeviceSamples,
+def metrics_per_dim[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
     n_bins: int = 100,
     *,
-    marginal_weights: JaxArray | None = None,
-) -> MetricSet:
+    marginal_weights: Array[[D, M]] | None = None,
+) -> MetricSet[D]:
     """All three metrics in one device pass.
 
     Optional (dim, n_mc) weights override the shared event weights for
@@ -381,12 +423,12 @@ def metrics_per_dim(
     and the single-metric helpers stay for the callers that want one number.
     """
     ref, comp, weights = samples
-    edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
-    if marginal_weights is not None:
-        weights = marginal_weights
-    distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
-    p: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_ref)
-    q: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_comp)
+    edges: Array[[D, int]] = jnp.asarray(_bin_edges(ref, comp, n_bins))
+    distance, h_ref, h_comp = _metrics_kernel(
+        ref, comp, weights if marginal_weights is None else marginal_weights, edges
+    )
+    p = _normalize(counts=h_ref)
+    q = _normalize(counts=h_comp)
     return MetricSet(
         wasserstein=np.asarray(a=distance, dtype=STANDARD_PRECISION),
         jensenshannon=_js_from_histograms(p, q),
@@ -409,34 +451,39 @@ SLICED_SEED: Final[int] = 0
 """Seed for the projection directions; fixed so every file shares them."""
 
 
-# Projections per device dispatch. Each one sorts a pooled `(2n,)` column, so
+# Projections per device dispatch. Each sorts a pooled `(n + m,)` column, so
 # all 128 at once on a 200k-event test split is a few hundred MB of sort
 # scratch; a block bounds it, and a fixed block is one compile.
 _SLICED_BLOCK: Final[int] = 32
 
 
-def _sliced_directions(
-    dim: int, n_projections: int = SLICED_PROJECTIONS, seed: int = SLICED_SEED
-) -> EventArray:
+def _sliced_directions[D: IntVar](
+    dim: Int[D], n_projections: int = SLICED_PROJECTIONS, seed: int = SLICED_SEED
+) -> _Matrix[D, Any, STANDARD_PRECISION]:
     """`(dim, n_projections)` unit vectors drawn uniformly on the sphere.
 
     Drawn on the host, in float64, exactly as `benchmarks/sliced.py` draws
     them -- the same seed gives the same directions, which is what lets the
     test suite hold this device port against that float64 reference.
     """
-    raw: NDArray[EXTENDED_PRECISION] = (
-        np.random.default_rng(seed)
+    raw: _Matrix[Any, D, EXTENDED_PRECISION] = (
+        np.random.default_rng(seed)  # ty: ignore[no-matching-overload]
         .normal(size=(n_projections, dim))
         .astype(EXTENDED_PRECISION)
     )
-    unit: NDArray[EXTENDED_PRECISION] = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    unit: _Matrix[Any, D, EXTENDED_PRECISION] = raw / np.linalg.norm(
+        raw, axis=1, keepdims=True
+    )
     return unit.T.astype(STANDARD_PRECISION)
 
 
-@jax.jit
-def _projected_w1(
-    ref: JaxArray, comp: JaxArray, weights: JaxArray, directions: JaxArray
-) -> JaxArray:
+@_jit
+def _projected_w1[N: IntVar, M: IntVar, D: IntVar, P: IntVar](
+    ref: Array[[N, D]],
+    comp: Array[[M, D]],
+    weights: Array[[M]],
+    directions: Array[[D, P]],
+) -> Array[[P]]:
     """1D Wasserstein distance along each column of `directions`.
 
     `HIGHEST`, because XLA's default float32 matmul on an A100 is TF32 -- a
@@ -450,8 +497,8 @@ def _projected_w1(
     )
 
 
-def _sliced_wasserstein(
-    samples: DeviceSamples,
+def _sliced_wasserstein[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
     n_projections: int = SLICED_PROJECTIONS,
     seed: int = SLICED_SEED,
 ) -> STANDARD_PRECISION:
@@ -472,14 +519,14 @@ def _sliced_wasserstein(
     per-direction distances are averaged on the host.
     """
     ref, comp, weights = samples
-    centre: JaxArray = jnp.mean(a=ref, axis=0)
-    spread: JaxArray = jnp.std(a=ref, axis=0)
-    scale: JaxArray = jnp.where(spread > 0, spread, 1.0)
-    ref_std: JaxArray = (ref - centre) / scale
-    comp_std: JaxArray = (comp - centre) / scale
+    centre: Array[[D]] = jnp.mean(a=ref, axis=0)
+    spread: Array[[D]] = jnp.std(a=ref, axis=0)
+    scale: Array[[D]] = jnp.where(spread > 0, spread, 1.0)
+    ref_std: Array[[N, D]] = (ref - centre) / scale
+    comp_std: Array[[M, D]] = (comp - centre) / scale
 
-    directions: EventArray = _sliced_directions(ref.shape[1], n_projections, seed)
-    distances: list[EventArray] = [
+    directions = _sliced_directions(ref.shape[1], n_projections, seed)
+    distances: list[_Vector[Any, STANDARD_PRECISION]] = [
         np.asarray(
             a=_projected_w1(
                 ref_std,
@@ -494,7 +541,9 @@ def _sliced_wasserstein(
     return np.mean(a=np.concatenate(distances), dtype=STANDARD_PRECISION)
 
 
-def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
+def joint_entry[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
+) -> JointMetricRecord:
     """One level's record under `metrics.json`'s `JOINT_METRICS_KEY`.
 
     Shared with the baselines, so every method is scored over the same
@@ -510,20 +559,27 @@ def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
     }
 
 
-def metric_entry(before: MetricSet, after: MetricSet, index: int) -> MetricRecord:
+def metric_entry[D: IntVar](
+    before: MetricSet[D], after: MetricSet[D], index: int
+) -> MetricRecord:
     """One variable's row of `metrics.json`, in `MetricSet` field order.
 
     Keep NumPy scalars through the calculation, then emit JSON numbers.
     """
-    entry: dict[str, float] = {}
-    for name, was_all, now_all in zip(MetricSet._fields, before, after, strict=True):
-        was = was_all[index]
-        now = now_all[index]
-        pct = improvement(before=was, after=now)
-        entry[f"{name}_before"] = float(was)
-        entry[f"{name}_after"] = float(now)
-        entry[f"{name}_improvement_pct"] = float(pct)
-    return cast("MetricRecord", entry)
+    wd_before, wd_after = before.wasserstein[index], after.wasserstein[index]
+    js_before, js_after = before.jensenshannon[index], after.jensenshannon[index]
+    tri_before, tri_after = before.triangular[index], after.triangular[index]
+    return {
+        "wasserstein_before": float(wd_before),
+        "wasserstein_after": float(wd_after),
+        "wasserstein_improvement_pct": float(improvement(wd_before, wd_after)),
+        "jensenshannon_before": float(js_before),
+        "jensenshannon_after": float(js_after),
+        "jensenshannon_improvement_pct": float(improvement(js_before, js_after)),
+        "triangular_before": float(tri_before),
+        "triangular_after": float(tri_after),
+        "triangular_improvement_pct": float(improvement(tri_before, tri_after)),
+    }
 
 
 def improvement(

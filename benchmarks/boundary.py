@@ -100,7 +100,7 @@ def _sample(rng: np.random.Generator) -> Populations:
 def _time_metrics(test: Populations, weights: EventArray) -> None:
     """Three metrics, two levels, before and after: 12 passes, timed by metric."""
     with phase("  evaluate: host -> device transfer (2 levels)"):
-        levels: list[DeviceSamples] = [
+        levels = [
             DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights),
             DeviceSamples.from_host(
                 ref=test.require_truth(), comp=test.mc.z, weights=weights
