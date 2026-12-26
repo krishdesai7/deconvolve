@@ -106,9 +106,10 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
 _ONE_PRONG_TAU21: Final[float] = 0.0
 
 
-# Decode the 16 two-bit fields once. Each field stores charge + 1.
+# Only the low 28 bits encode particle types, with two bits per charge + 1.
+_MAX_PID_INDEX: Final[int] = 13
 _CHARGE_BY_PID: Final[NDArray[np.int8]] = (
-    (PID_CHARGE >> np.arange(0, 32, 2, dtype=np.uintc)) & 3
+    (PID_CHARGE >> (2 * np.arange(_MAX_PID_INDEX + 1, dtype=np.uintc))) & 3
 ).astype(np.int8) - 1
 
 
@@ -126,11 +127,11 @@ def _constituents(
     ids = particles[..., 3] * 10
     _ = np.rint(ids, out=ids)
     low, high = ids.min(), ids.max()
-    if not (low >= 0 and high < _CHARGE_BY_PID.size):
+    if not (low >= 0 and high <= _MAX_PID_INDEX):
         raise ValueError(
             f"{ptype}_particles carries pid indices in "
             f"[{low}, {high}]; PID_CHARGE only encodes "
-            f"[0, {_CHARGE_BY_PID.size - 1}]"
+            f"[0, {_MAX_PID_INDEX}]"
         )
     pt = particles[..., 0].astype(STANDARD_PRECISION)
     return pt, _CHARGE_BY_PID[ids.astype(np.uint8)]
