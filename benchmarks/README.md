@@ -422,6 +422,10 @@ uv run benchmarks/ceiling.py --run-dir runs/2026-… # adds C and D
 uv run benchmarks/ceiling.py --run-dir runs/2026-… --epoch 43
 ```
 
+C refuses a run trained on a different sample, so `--var`, `--n-samples`,
+`--mc-ratio` and `--data-seed` must match the run's. Every fit weights the two
+classes equally whatever their sizes, as the training loss does.
+
 **A, the detector-level BCE floor.** A converged, unweighted classifier
 separating `x_sim` from `x_data`, in the architecture `build_discriminator`
 gives Deconvolve, fitted on train and scored on val — the same two splits `val_d`

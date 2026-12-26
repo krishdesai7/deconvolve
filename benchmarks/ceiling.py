@@ -19,6 +19,7 @@ from deconvolve.coretypes import (
     Split,
     artifacts_dir,
     load_run_config,
+    mc_sample_count,
 )
 from deconvolve.data import load_jet_dataset
 from deconvolve.instrumentation.logging_config import configure_logging
@@ -98,6 +99,21 @@ def _labelled(
     )
 
 
+def _class_balance(y: EventArray, /) -> EventArray:
+    """Per-row weights that give each class half the total, and average 1.
+
+    Keras divides a weighted loss by the row count, so with these the reduction
+    is half of each class's own mean: `weighted_bce`, whatever the MC:nature
+    ratio. It also keeps `p / (1 - p)` a density ratio rather than one scaled by
+    the class sizes.
+    """
+    n_pos: int = int(np.count_nonzero(a=y))
+    n_neg: int = len(y) - n_pos
+    return np.where(y == 1, len(y) / (2 * n_pos), len(y) / (2 * n_neg)).astype(
+        dtype=STANDARD_PRECISION
+    )
+
+
 def _fit_classifier(
     train_pos: EventArray,
     train_neg: EventArray,
@@ -126,13 +142,15 @@ def _fit_classifier(
     x_train, y_train = _labelled(train_pos, train_neg)
     x_val, y_val = _labelled(val_pos, val_neg)
     # Keras reduces a weighted loss with `sum_over_batch_size` -- it divides by
-    # the row count, not by the weight sum -- which is exactly what
-    # `deconvolve.training.objectives.weighted_bce` does. The two are the same
-    # quantity, so a sample-weighted fit here early-stops on the same number C
-    # then scores.
-    val_data: tuple[EventArray, ...] = (
-        (x_val, y_val) if val_w is None else (x_val, y_val, val_w)
-    )
+    # the row count, not by the weight sum. `_class_balance` turns that into the
+    # class-balanced mean `deconvolve.training.objectives.weighted_bce` takes, so
+    # a fit here early-stops on the same number C then scores.
+    fit_w: EventArray = _class_balance(y_train)
+    if train_w is not None:
+        fit_w = fit_w * train_w
+    stop_w: EventArray = _class_balance(y_val)
+    if val_w is not None:
+        stop_w = stop_w * val_w
 
     model: KerasModel = cast(
         typ="KerasModel",
@@ -146,12 +164,12 @@ def _fit_classifier(
     history: keras.callbacks.History = model.fit(
         x_train,
         y_train,
-        validation_data=val_data,
+        validation_data=(x_val, y_val, stop_w),
         epochs=epochs,
         batch_size=batch_size,
         shuffle=True,
         verbose=0,
-        sample_weight=train_w,
+        sample_weight=fit_w,
         callbacks=[
             keras.callbacks.EarlyStopping(
                 monitor="val_loss",
@@ -347,14 +365,19 @@ def _run_weights(
 
 
 def _check_run_matches(
-    run_dir: Path, variables: tuple[str, ...], n_samples: int, data_seed: int, /
+    run_dir: Path,
+    variables: tuple[str, ...],
+    n_samples: int,
+    mc_ratio: float,
+    data_seed: int,
+    /,
 ) -> RunConfig:
     """Refuse to score a generator against a sample it was not trained on.
 
     Column order is the sharp edge here: `variables` indexes columns, so a
     permuted list is a different dataset that a saved model will happily
-    consume and report nonsense about. `n_samples` matters too, because
-    standardization is fitted on the sample.
+    consume and report nonsense about. `n_samples` and `mc_ratio` matter too,
+    because standardization is fitted on the sample.
     """
     config: RunConfig = load_run_config(run_dir)
     mismatches: list[str] = [
@@ -362,6 +385,7 @@ def _check_run_matches(
         for key, have, want in (
             ("variables", config.variable_names, variables),
             ("n_samples", config.n_samples, n_samples),
+            ("mc_ratio", config.mc_ratio, mc_ratio),
             ("data_seed", config.data_seed, data_seed),
         )
         if have != want
@@ -370,7 +394,7 @@ def _check_run_matches(
         raise SystemExit(
             f"{run_dir} was trained on a different sample:\n  "
             + "\n  ".join(mismatches)
-            + "\nRe-run with matching --var/--n-samples/--data-seed."
+            + "\nRe-run with matching --var/--n-samples/--mc-ratio/--data-seed."
         )
     return config
 
@@ -381,6 +405,7 @@ def diagnostic_c(
     val_pop: Populations,
     variables: tuple[str, ...],
     n_samples: int,
+    mc_ratio: float,
     data_seed: int,
     floor: float,
     /,
@@ -394,7 +419,9 @@ def diagnostic_c(
     logger.info(
         "   %s, epoch %s", run_dir, "best (as saved)" if epoch is None else epoch
     )
-    config: RunConfig = _check_run_matches(run_dir, variables, n_samples, data_seed)
+    config: RunConfig = _check_run_matches(
+        run_dir, variables, n_samples, mc_ratio, data_seed
+    )
 
     _, _, w_tr = _run_weights(run_dir, train_pop, config=config, epoch=epoch)
     x_va, y_va, w_va = _run_weights(run_dir, val_pop, config=config, epoch=epoch)
@@ -572,8 +599,9 @@ def diagnostic_d(
 
 def main(
     n_samples: Annotated[
-        int, typer.Option(help="the number of events to sample")
+        int, typer.Option(help="the number of nature events to sample")
     ] = 1_000_000,
+    mc_ratio: Annotated[float, typer.Option(help="MC events per nature event")] = 1.0,
     var: Annotated[list[str] | None, typer.Option(help="the variables to use")] = None,
     hidden_units: Annotated[int, typer.Option(help="the number of hidden units")] = 128,
     n_layers: Annotated[int, typer.Option(help="the number of layers")] = 3,
@@ -608,14 +636,16 @@ def main(
         batch_size=batch_size,
         variables=variables,
         seed=data_seed,
+        mc_ratio=mc_ratio,
     )
     train_pop: Populations = splits.select(Split.TRAIN).partition()
     val_pop: Populations = splits.select(Split.VAL).partition()
     test_pop: Populations = splits.select(Split.TEST).partition()
 
     logger.info(
-        "%d events over %s, %d train / %d val / %d test (MC side)",
+        "%d nature and %d MC events over %s, %d train / %d val / %d test (MC side)",
         n_samples,
+        mc_sample_count(n_samples, mc_ratio),
         ", ".join(variables),
         len(train_pop.mc),
         len(val_pop.mc),
@@ -650,6 +680,7 @@ def main(
             val_pop,
             variables,
             n_samples,
+            mc_ratio,
             data_seed,
             a.val_bce,
             epoch=epoch,

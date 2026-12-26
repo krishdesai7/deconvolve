@@ -19,7 +19,7 @@ Run from the repo root, e.g.:
 uv run benchmarks/dispersion_split.py runs/<jets λ=0.015> runs/<jets λ=0>\
     --out split.json
 
-All runs passed together must share a dataset (same dataset, n_samples,
+All runs passed together must share a dataset (same dataset, n_samples, mc_ratio,
 variables, data_seed): the references are fit once, on the first run's data.
 Calibration on the 1D Gaussian (analytic / binned answers in brackets):
 the generator rows reproduce them to <0.005 -- λ=0 0.483 = 0.332 + 0.156
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
 SHARED_KEYS = (
     "dataset",
     "n_samples",
+    "mc_ratio",
     "dim",
     "variables",
     "data_seed",
