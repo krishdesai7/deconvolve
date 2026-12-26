@@ -837,8 +837,8 @@ uv run benchmarks/dispersion_split.py runs/<jets λ=0.015> runs/<jets λ=0> --ou
 
 Every run passed must share a dataset, because the references are fit once on
 the first run's data. On the 1D Gaussian the generator rows reproduce the
-analytic split to within 0.005. The classifier references come out about 20% low
-(oracle Var 0.431 against 0.547), so read them as lower bounds on the true spread.
+analytic split to within 0.005. The classifier references come out 5 to 10% low
+(oracle Var about 0.50 against 0.547), so read them as lower bounds on the true spread.
 
 This is the tool behind
 `notes/working-notes/2026-10-residual-dispersion.md`. That note tested

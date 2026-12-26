@@ -744,3 +744,16 @@ def test_a_cell_trains_at_the_frozen_mc_ratio(
         ran = runner.invoke(app, ["uncertainty", "run", "0", str(design)])
         assert ran.exit_code == 0, ran.output
         assert seen[-1] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("n_eval", ["1000", "1500"])
+def test_freeze_refuses_an_evaluation_set_the_mc_cannot_fill(
+    project: Path, n_eval: str
+) -> None:
+    design: Path = project / "design"
+    sizes: list[str] = ["-n", "2000", "--mc-ratio", "0.5", "--n-eval", n_eval]
+    result = runner.invoke(app, ["uncertainty", "freeze", str(design), *sizes])
+    assert result.exit_code == 2, result.output
+    for named in ("n-eval", "n-samples", "mc-ratio", "1000 MC events"):
+        assert named in " ".join(result.output.split())
+    assert not (design / "design.json").exists()

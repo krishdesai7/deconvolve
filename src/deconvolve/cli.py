@@ -27,6 +27,7 @@ from .coretypes import (
     LogLevel,
     Objective,
     Resample,
+    mc_sample_count,
 )
 from .evaluation import evaluate_runs
 from .instrumentation import configure_logging
@@ -424,6 +425,23 @@ _RESAMPLE: Any = typer.Option(
 )
 
 
+def _check_evaluation_size(n_eval: int, n_samples: int, mc_ratio: float, /) -> None:
+    """Refuse a design whose every cell would refuse to reserve its events.
+
+    The evaluation set comes out of the MC, and some has to be left to train on.
+    Checked at the freeze, on the login node, rather than once per submitted cell.
+    """
+    try:
+        n_mc: int = mc_sample_count(n_samples, mc_ratio)
+    except ValueError as error:
+        raise typer.BadParameter(str(object=error)) from error
+    if n_eval >= n_mc:
+        raise typer.BadParameter(
+            f"--n-eval {n_eval} must be below the {n_mc} MC events that "
+            f"--n-samples {n_samples} and --mc-ratio {mc_ratio:g} give"
+        )
+
+
 @uncertainty_app.command(name="freeze")
 def uncertainty_freeze_command(
     ctx: typer.Context,
@@ -455,6 +473,7 @@ def uncertainty_freeze_command(
     submitting the array. Cells read this file instead of the config layers, so
     editing `deconvolve.toml` mid-array cannot split a design.
     """
+    _check_evaluation_size(n_eval, n_samples, mc_ratio)
     names: tuple[str, ...] = tuple(
         sorted(_spec().children["uncertainty"].children["freeze"].options)
     )
