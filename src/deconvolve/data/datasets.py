@@ -26,7 +26,7 @@ from .config import parse_gaussian_config
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
-    from typing import Final, LiteralString, SupportsFloat
+    from typing import Final, SupportsFloat
 
     from jax import Array
     from jaxtyping import Float
@@ -36,16 +36,12 @@ if TYPE_CHECKING:
 
 logger: Logger = logging.getLogger(name=__name__)
 
-_ONE_SOURCE_ONLY: Final[LiteralString] = (
-    "Exactly one of config_path or params must be provided"
-)
+_ONE_SOURCE_ONLY: Final = "Exactly one of config_path or params must be provided"
 
-# Bumped whenever the generator changes, because the cache key is otherwise a
-# pure function of the physics config -- an old .npz would be silently reused
-# and hand back a sample drawn from a different stream. `jax-v2` pinned the
-# matmul precision in `_draw_gaussian`, which moves every drawn value by ~5e-4
-# relative on a GPU and by nothing at all on a CPU.
-_RNG_VERSION: Final[LiteralString] = "jax-v2"
+# Bumped whenever the generator changes, because the cache key is otherwise a pure
+# function of the physics config. `jax-v2` pinned matmul precision in `_draw_gaussian`,
+# which moves every drawn value by ~5e-4 relative on GPU and by nothing at all on CPU.
+_RNG_VERSION: Final = "jax-v2"
 
 
 def _savez_atomic(
@@ -53,26 +49,20 @@ def _savez_atomic(
 ) -> None:
     """Write an `.npz` that a concurrent reader either misses or sees whole.
 
-    `np.savez` streams into the destination it is handed, so a reader that
-    arrives mid-write gets a truncated zip. Deconvolve's cache is shared by
-    construction (`submit_uncertainty.zsh` packs a grid of cells against one
-    `DECONVOLVE_CACHE_DIR`, and `pytest -n16` does the same on a smaller scale), so
-    two workers can race to write the same cache key.
-
-    Writing beside the target and renaming makes publishing one atomic
-    `rename(2)`, which POSIX guarantees within a directory. Two writers racing
-    is then harmless: each builds its own file, one rename wins, and both
-    hold identical bytes because the key is a hash of what produced them.
+    `np.savez` streams into the destination it is handed, so a reader that arrives
+    mid-write gets a truncated zip. Deconvolve's cache is shared by construction so
+    two workers can race to write the same cache key. Writing beside the target and
+    renaming makes publishing one atomic `rename(2)`, which POSIX guarantees within a
+    directory. Two writers racing is then harmless: each builds its own file, one rename
+    wins, and both hold identical bytes.
 
     The temp name keeps a `.npz` suffix because `np.savez` appends one to any
-    path lacking it, which would otherwise leave the real output beside a
-    stray. `unlink` runs from a `finally` so a failed write leaves no partial
-    file behind; `missing_ok` absorbs the already-renamed case.
+    path lacking it, which would otherwise leave real output beside a stray. `unlink`
+    runs from a `finally` so a failed write leaves no partial file behind; `missing_ok`
+    absorbs the already-renamed case.
     """
     tmp: Path = path.with_name(name=f"{path.name}.{uuid.uuid4().hex}.tmp.npz")
     try:
-        # `allow_pickle` is explicit for the reason given in
-        # `deconvolve.baselines.ibu`.
         np.savez(file=tmp, allow_pickle=False, **arrays)
         _ = tmp.replace(target=path)
     finally:
@@ -94,21 +84,9 @@ def _draw_gaussian(
 ]:
     """Draw the four Gaussian populations: `(z_true, z_gen, x_data, x_sim)`.
 
-    Runs on the default device. Sharing a node is handled by the launchers,
-    which give each step exactly one visible GPU via `srun --gpus-per-task=1`,
-    so a sibling run cannot have the card swallowed out from under it.
-
-    The draw pins its matmul precision to `HIGHEST`. Two dots produce this
-    sample -- the `@` against the Cholesky smear, and one inside
-    `multivariate_normal(method="svd")` -- and XLA runs both at TF32 on an A100
-    by default, which would make the sample a function of the hardware as well
-    as of the config and the seed. The pin makes a `.npz` drawn on a login node
-    and one drawn on a GPU node the same sample. The cache key is otherwise a
-    pure function of the physics config, so `_RNG_VERSION` carries `jax-v2` to
-    keep a pre-pin file from being silently reused.
-
-    No `check_valid` equivalent is needed: `parse_gaussian_config` has already
-    asserted positive-definiteness with a Cholesky factorization.
+    Runs on the default device. Sharing a node is handled by the launchers, which give
+    each step exactly one visible GPU via `srun --gpus-per-task=1`, so a sibling run
+    cannot have the card swallowed out from under it.
     """
     k_true, k_gen, k_data, k_sim = jax.random.split(jax.random.key(seed), num=4)
 
@@ -136,14 +114,14 @@ class ArrayDataset:
 
     One host-resident split of (z, x, y), plus how it should be batched.
 
-    This is a container, not an iterator. Batch order is drawn on device, per
-    epoch, by `deconvolve.data.device.train_indices` -- so `batch_size` and
-    `seed` are carried here as the split's own parameters and read by
-    `DeviceSplits.from_splits`, but nothing iterates this object.
+    This is a container, not an iterator. Batch order is drawn on device, per epoch, by
+    `deconvolve.data.device.train_indices`, so `batch_size` and `seed` are carried here
+    as the split's own parameters and read by `DeviceSplits.from_splits`, but nothing
+    iterates this object.
 
     Attributes:
-        data: The split's events and labels. `data.z` and `data.x` reach
-            through to the underlying `Events`.
+        data: The split's events and labels. `data.z` and `data.x` reach through to the
+            underlying `Events`.
         batch_size: Events per batch.
         seed: Seed for the reshuffling generator.
     """
@@ -196,7 +174,7 @@ class DeconvolveDataset:
         self.batch_size: int = batch_size
         self.seed: int = seed
         self.cache_dir: Path = cache_dir
-        self.dtype: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
+        self.dtype: np.dtype[STANDARD_PRECISION] = np.dtype(dtype=STANDARD_PRECISION)
 
         if test_fraction < 0 or test_fraction > 1:
             raise ValueError("test_fraction must be between 0 and 1")
@@ -233,8 +211,7 @@ class DeconvolveDataset:
             # Without this a float32 and a float64 run share one file
             "dtype": str(object=self.dtype),
         }
-        # Positional, not `data=`: that keyword name only exists from 3.13,
-        # and this is the one call in the package that would raise the floor.
+        # Positional, not `data=`
         return hashlib.sha256(
             json.dumps(obj=key_data, sort_keys=True).encode(encoding="utf-8")
         ).hexdigest()[:16]
@@ -244,11 +221,10 @@ class DeconvolveDataset:
         return self.cache_dir / f"gaussian_{cache_key}.npz"
 
     def _order(self, data: ZXY) -> NDArray[np.intp]:
-        """The shuffle that spreads both classes across every split.
+        """Shuffle to spread both classes across every split.
 
-        `interleave` stacks nature (y=1) on MC (y=0); the splits are contiguous
-        slices, so they would otherwise be single-class. This shuffle happens
-        once and is not repeated per epoch -- it defines the event ordering
+        `interleave` stacks nature (y=1) on MC (y=0); the splits are contiguous slices,
+        so they would otherwise be single-class. This shuffle defines the event ordering
         the splits cut into.
         """
         return np.random.default_rng(self.seed).permutation(x=len(data))
@@ -258,9 +234,8 @@ class DeconvolveDataset:
     ) -> DatasetSplits:
         """Cut the shuffled arrays into contiguous train/val/test splits.
 
-        Test is taken off the end, validation off the end of what remains, so
-        train occupies the front. Only the training split reshuffles between
-        epochs.
+        Test is taken off the end, validation off the end of what remains, so train
+        occupies the front. Only the training split reshuffles between epochs.
         """
         n: int = len(dataset)
         n_test: int = int(n * self.test_fraction)
@@ -275,9 +250,9 @@ class DeconvolveDataset:
             )
 
         def _slice(lo: int, hi: int) -> ArrayDataset:
-            rows: NDArray[np.intp] = np.arange(lo, hi)
+            rows: NDArray[np.intp] = np.arange(lo, stop=hi)
             if multiplicity is not None:
-                rows = np.repeat(a=rows, repeats=multiplicity[lo:hi])
+                rows: NDArray[np.intp] = np.repeat(a=rows, repeats=multiplicity[lo:hi])
                 if rows.size == 0:
                     raise ValueError(
                         "a split holds no events after applying the multiplicities"
@@ -310,8 +285,6 @@ class DeconvolveDataset:
             params: An already-parsed config, in place of `config_path`.
             n_samples: Number of samples per class (data and MC).
         """
-        # Written as a nested check rather than a single XOR so that each branch
-        # narrows the argument it goes on to use.
         if params is not None:
             if config_path is not None:
                 raise ValueError(_ONE_SOURCE_ONLY)
@@ -319,7 +292,7 @@ class DeconvolveDataset:
         elif config_path is None:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:
-            parsed = parse_gaussian_config(config_path)
+            parsed: GaussianConfig = parse_gaussian_config(config_path)
 
         # `_draw_gaussian` runs at the EXTENDED_PRECISION the config was parsed in; the
         # sample narrows to STANDARD_PRECISION once, on the way out, so the Cholesky
@@ -371,15 +344,13 @@ class DeconvolveDataset:
     ) -> DatasetSplits:
         """Shuffle one labelled sample and cut it into train/val/test.
 
-        `multiplicity`, one non-negative count per row of `data`, repeats each
-        row that many times *after* the cut, so every copy of a row stays in the
-        split the row was assigned to. This is how a bootstrap replicate is
-        split: cutting an already-resampled sample would put copies of one
-        event into different splits.
+        `multiplicity`, one non-negative count per row of `data`, repeats each row that
+        many times *after* the cut, so every copy of a row stays in the split the row
+        was assigned to. When bootstrapping cutting an already-resampled sample would
+        put copies of one event into different splits.
 
-        `ZXY` has already checked that the particle- and detector-level arrays
-        are row-aligned and that every label is zero or one, so this does no
-        validation of its own.
+        `ZXY` has already checked that the particle- and detector-level arrays are row-
+        aligned and that every label is zero or one, so this does no validation.
         """
         if multiplicity is not None and multiplicity.shape != (len(data),):
             raise ValueError(
@@ -388,7 +359,8 @@ class DeconvolveDataset:
             )
         order: NDArray[np.intp] = self._order(data)
         self.dataset = ZXY(Events(data.z[order], data.x[order]), data.y[order])
-        self.splits = self._split_dataset(
-            self.dataset, None if multiplicity is None else multiplicity[order]
+        self.splits: DatasetSplits | None = self._split_dataset(
+            self.dataset,
+            multiplicity=None if multiplicity is None else multiplicity[order],
         )
         return self.splits
