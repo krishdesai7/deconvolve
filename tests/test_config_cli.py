@@ -716,3 +716,31 @@ def test_an_unusable_mc_ratio_is_a_usage_error(project: Path, bad: str) -> None:
     result = runner.invoke(app, ["train", f"--mc-ratio={bad}"])
     assert result.exit_code == 2
     assert "--mc-ratio" in result.output
+
+
+def test_a_cell_trains_at_the_frozen_mc_ratio(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[object] = []
+
+    def fake_run_cell(
+        cell: int, design_dir: Path, spec: object, /, **kwargs: object
+    ) -> Path:
+        _ = (cell, spec)
+        seen.append(kwargs["mc_ratio"])
+        return design_dir / "cell_0000.npz"
+
+    monkeypatch.setattr(cli, "run_cell", fake_run_cell)
+    cases: tuple[tuple[str, list[str], float], ...] = (
+        ("a", [], 1.0),
+        ("b", ["--mc-ratio", "2"], 2.0),
+    )
+    for name, flags, expected in cases:
+        design = project / name
+        froze = runner.invoke(app, ["uncertainty", "freeze", str(design), *flags])
+        assert froze.exit_code == 0, froze.output
+        frozen = json.loads((design / "design.json").read_text())
+        assert frozen["config"]["mc_ratio"] == pytest.approx(expected)
+        ran = runner.invoke(app, ["uncertainty", "run", "0", str(design)])
+        assert ran.exit_code == 0, ran.output
+        assert seen[-1] == pytest.approx(expected)

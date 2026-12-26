@@ -47,6 +47,7 @@ deconvolve train [-D{gaussian|jets}]
                  [--config <path>]
                  [-v<str>]...
                  [-n<int>]
+                 [--mc-ratio <float>]
                  [--data-seed <int>]
                  [-r<path>]
                  [-u<int>]
@@ -243,6 +244,7 @@ deconvolve uncertainty freeze DESIGN_DIR
                                 [--config <path>]
                                 [-b<int>]
                                 [-n<int>]
+                                [--mc-ratio <float>]
                                 [-u<int>]
                                 [-l<int>]
                                 [-k<int>]
@@ -272,6 +274,7 @@ Resolves the full config stack once and writes `DESIGN_DIR/design.json`, which e
 | `--config` | | `Path` | `None` |
 | `--batch-size` | `-b` | `int` | `1024` |
 | `--n-samples` | `-n` | `int` | `500000` |
+| `--mc-ratio` | | `float` | `1.0` |
 | `--hidden-units` | `-u` | `int` | `64` |
 | `--n-layers` | `-l` | `int` | `2` |
 | `--n-epochs` | `-e` | `int` | `100` |
@@ -297,6 +300,7 @@ deconvolve uncertainty run CELL DESIGN_DIR
                                 [--config <path>]
                                 [-b<int>]
                                 [-n<int>]
+                                [--mc-ratio <float>]
                                 [-u<int>]
                                 [-l<int>]
                                 [-k<int>]
@@ -326,6 +330,7 @@ Trains one `(bootstrap dataset, init seed)` cell of the design. Takes the same a
 | `--config` | | `Path` | Value from `design.json`. |
 | `--batch-size` | `-b` | `int` | Value from `design.json`. |
 | `--n-samples` | `-n` | `int` | Value from `design.json`. |
+| `--mc-ratio` | | `float` | Value from `design.json`. |
 | `--hidden-units` | `-u` | `int` | Value from `design.json`. |
 | `--n-layers` | `-l` | `int` | Value from `design.json`. |
 | `--n-epochs` | `-e` | `int` | Value from `design.json`. |

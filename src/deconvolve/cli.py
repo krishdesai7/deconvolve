@@ -437,6 +437,7 @@ def uncertainty_freeze_command(
     config: Annotated[Path | None, _CONFIG] = None,
     batch_size: Annotated[int, _BATCH_SIZE] = 1024,
     n_samples: Annotated[int, _N_SAMPLES] = 500_000,
+    mc_ratio: Annotated[float, _MC_RATIO] = 1.0,
     hidden_units: Annotated[int, _HIDDEN_UNITS] = 64,
     n_layers: Annotated[int, _N_LAYERS] = 2,
     n_epochs: Annotated[int, _N_EPOCHS] = 100,
@@ -466,6 +467,7 @@ def uncertainty_freeze_command(
         "config": str(object=config) if config is not None else None,
         "batch_size": batch_size,
         "n_samples": n_samples,
+        "mc_ratio": mc_ratio,
         "hidden_units": hidden_units,
         "n_layers": n_layers,
         "n_epochs": n_epochs,
@@ -549,6 +551,7 @@ def uncertainty_run_command(
     config: Annotated[Path | None, _CONFIG] = None,
     batch_size: Annotated[int | None, _BATCH_SIZE] = None,
     n_samples: Annotated[int | None, _N_SAMPLES] = None,
+    mc_ratio: Annotated[float | None, _MC_RATIO] = None,
     hidden_units: Annotated[int | None, _HIDDEN_UNITS] = None,
     n_layers: Annotated[int | None, _N_LAYERS] = None,
     n_epochs: Annotated[int | None, _N_EPOCHS] = None,
@@ -568,9 +571,9 @@ def uncertainty_run_command(
     """
     # Every option below is read back out of `settings`, not by name: that is
     # what lets an explicit flag override one frozen value without the other
-    # seventeen falling back to their bare code defaults. They still have to be
-    # declared as parameters for Typer to parse and validate them. Adding an
-    # nineteenth option here also means adding it to `uncertainty_freeze_command`
+    # eighteen falling back to their bare code defaults. They still have to be
+    # declared as parameters for Typer to parse and validate them. Adding a
+    # twentieth option here also means adding it to `uncertainty_freeze_command`
     # --- and removing one from this tuple without also removing it there is the
     # silent way to break that pairing, not adding one.
     _ = (
@@ -582,6 +585,7 @@ def uncertainty_run_command(
         config,
         batch_size,
         n_samples,
+        mc_ratio,
         hidden_units,
         n_layers,
         n_epochs,
@@ -616,6 +620,7 @@ def uncertainty_run_command(
         variables=_canonical_variables(settings["variable"]),
         config=Path(config_setting) if config_setting is not None else None,
         n_samples=settings["n_samples"],
+        mc_ratio=settings["mc_ratio"],
         n_eval=settings["n_eval"],
         batch_size=settings["batch_size"],
         hidden_units=settings["hidden_units"],

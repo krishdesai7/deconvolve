@@ -234,6 +234,7 @@ These are the settings every cell of the design trains with; see [Uncertainty de
 | `variable` | array of strings |
 | `batch-size` | integer ≥ 1 |
 | `n-samples` | integer ≥ 1 |
+| `mc-ratio` | float > 0 |
 | `hidden-units` | integer ≥ 1 |
 
 | Key | Value |
@@ -264,6 +265,7 @@ Default:
     variable = None # all observables
     batch-size = 1024
     n-samples = 500000
+    mc-ratio = 1.0
     hidden-units = 64
     n-layers = 2
     n-epochs = 100
@@ -288,6 +290,7 @@ Default:
     variable = None # all observables
     batch-size = 1024
     n-samples = 500000
+    mc-ratio = 1.0
     hidden-units = 64
     n-layers = 2
     n-epochs = 100

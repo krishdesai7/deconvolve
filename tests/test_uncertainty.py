@@ -623,6 +623,8 @@ def _write_cell(
     weights: np.ndarray,
     *,
     n_eval: int | None = None,
+    n_samples: int = 400,
+    mc_ratio: float = 1.0,
     n_epochs: int = 100,
     n_layers: int = 2,
     hidden_units: int = 64,
@@ -645,7 +647,8 @@ def _write_cell(
                     "init_seed": spec.init_seed + s,
                     "data_seed": spec.data_seed,
                     "n_eval": weights.size if n_eval is None else n_eval,
-                    "n_samples": 400,
+                    "n_samples": n_samples,
+                    "mc_ratio": mc_ratio,
                     "batch_size": 64,
                     "dim": 2,
                     "dataset": "jets",
@@ -738,6 +741,17 @@ class TestLoadCells:
         design: Design = load_cells(tmp_path, spec)
 
         assert design.weights.shape == (2, 2, 4)
+
+    @pytest.mark.parametrize(("key", "value"), [("n_samples", 500), ("mc_ratio", 2.0)])
+    def test_a_cell_with_a_different_sample_size_is_refused(
+        self, tmp_path: Path, key: str, value: Any
+    ) -> None:
+        spec = DesignSpec(n_datasets=2, n_seeds=2)
+        for index in range(spec.n_cells):
+            _write_cell(tmp_path, spec, index, weights=np.ones(shape=4))
+        _write_cell(tmp_path, spec, index=3, weights=np.ones(shape=4), **{key: value})
+        with pytest.raises(ValueError, match=key):
+            _ = load_cells(tmp_path, spec)
 
 
 class TestRunCell:
@@ -915,6 +929,51 @@ class TestRunCell:
         assert seen[0]["lr_g"] == pytest.approx(expected=1e-4)
         assert seen[0]["lambda_dispersion"] == pytest.approx(expected=0.02)
         assert seen[0]["n_epochs"] == 7
+
+    def test_the_mc_ratio_reaches_the_sample_and_the_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import deconvolve.uncertainty.design as design_module
+        from deconvolve.uncertainty import run_cell
+        from deconvolve.uncertainty.design import _read_cell
+
+        self._stub(monkeypatch, [])
+        asked: list[dict[str, Any]] = []
+
+        def fake_base(*_args: object, **kwargs: Any) -> tuple[Populations, int]:
+            asked.append(kwargs)
+            return _populations(n=600), 2
+
+        monkeypatch.setattr(design_module, "base_populations", fake_base)
+        out = run_cell(
+            0,
+            tmp_path,
+            DesignSpec(n_datasets=2, n_seeds=2),
+            n_samples=300,
+            mc_ratio=2.0,
+            n_eval=100,
+        )
+        assert asked[0]["n_samples"] == 300
+        assert asked[0]["mc_ratio"] == pytest.approx(2.0)
+        assert _read_cell(out)[1]["mc_ratio"] == pytest.approx(2.0)
+
+    def test_a_ratio_leaving_less_mc_than_n_eval_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from deconvolve.uncertainty import run_cell
+
+        seen: list[dict[str, Any]] = []
+        self._stub(monkeypatch, seen)  # its sample holds 600 MC events
+        with pytest.raises(ValueError, match=r"599.*MC events available"):
+            _ = run_cell(
+                0,
+                tmp_path,
+                DesignSpec(n_datasets=2, n_seeds=2),
+                n_samples=1200,
+                mc_ratio=0.5,
+                n_eval=600,
+            )
+        assert seen == []
 
 
 class TestCollect:
