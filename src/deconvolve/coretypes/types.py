@@ -145,8 +145,8 @@ class EvalStep(Protocol):
     Returns the *unnormalized* masked sums the objective's validation number
     is built from, stacked into one vector, so a scan over batches can
     accumulate them and combine once --- a true mean over the split rather
-    than a mean of per-batch means. For BCE that is `(loss total, mask
-    total)`; for the critic gap it is the per-class sums `critic_sums` lists.
+    than a mean of per-batch means. Both are per class: `bce_sums` lists the
+    BCE's four, and `critic_sums` the critic gap's.
     """
 
     def __call__[N: IntVar, D: IntVar](

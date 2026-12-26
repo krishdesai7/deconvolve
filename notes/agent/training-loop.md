@@ -22,8 +22,8 @@ The nesting, innermost out:
 1. `lax.scan` over the `n_disc_steps` discriminator batches of one group.
 2. One generator update per group, on the group's first batch.
 3. `lax.scan` over the groups — one epoch. Then a `lax.scan` over the
-   pre-batched val split, accumulating `(masked total, count)` and dividing
-   once, so validation is a true mean rather than a mean of per-batch means.
+   pre-batched val split, accumulating the objective's per-class sums and
+   combining them once, so validation is a true mean rather than a mean of per-batch means.
 4. `lax.scan` over the epochs, carrying `RunCarry` — just the state and the
    PRNG key — and emitting every epoch's `(train_d, train_g, val_d)` row
    plus its full `EpochParams`: both networks' trainable and non-trainable

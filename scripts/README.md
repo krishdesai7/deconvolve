@@ -110,7 +110,7 @@ node generally cannot do. Warm it on a login node:
 
 ## submit_hparam.zsh
 
-One hyperparameter arm sweep, packed into a single multi-node job: three levels of one knob x eight initialization seeds = 24 runs, one A100 each, six waves on one node. Run it on a login node with `zsh scripts/submit_hparam.zsh`. Do NOT sbatch this file itself; it computes the arm directory and submits the job. The collect step runs inline at the end of the same job.
+One hyperparameter arm sweep, packed into a single multi-node job: three levels of one knob x eight initialization seeds = 24 runs, one A100 each, six waves on one node. Run it on a login node with `zsh scripts/submit_hparam.zsh`. Do NOT sbatch this file itself; it computes the arm directory and submits the job. The runs use `-n1000000` of the ~1.6M jets on disk, so an `--mc-ratio` above about 1.6 in `FIXED_ARGS` also needs a smaller `-n`. The collect step runs inline at the end of the same job.
 
 Run on the login node:
 
@@ -151,6 +151,8 @@ If the jet cache has not been populated, a cold cache pulls 3.3GB from Zenodo in
 ## submit_uncertainty.zsh
 
 The bootstrap x seed variance design: `B` bootstrap datasets crossed with `S` initialization seeds, one `deconvolve uncertainty run` per cell, then one `deconvolve uncertainty collect` over the grid. The statistics — why a grid rather than two one-dimensional sweeps, why `data_seed` is held fixed, what the correction and the closure floor are for — are argued in `src/ran/uncertainty/README.md`; this section is only about the allocation.
+
+The default `RUN_ARGS` ask for every jet on disk (`-n1600000`), so an `--mc-ratio` above 1 also needs a smaller `-n`.
 
 ### Wall clock
 
