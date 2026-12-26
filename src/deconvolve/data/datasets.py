@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 from __future__ import annotations
 
 import hashlib
@@ -29,8 +31,8 @@ if TYPE_CHECKING:
     from typing import Final, LiteralString, SupportsFloat
 
     from jax import Array
-    from jaxtyping import Float
     from numpy.typing import NDArray
+    from shape_extensions import Int, IntVar
 
     from ..coretypes import EventArray, Nested
 
@@ -79,19 +81,24 @@ def _savez_atomic(
         tmp.unlink(missing_ok=True)
 
 
-def _draw_gaussian(
+# Pyrefly treats Int[D] as an integer dimension. Other checkers see a wrapper.
+type _Mean[D: IntVar] = np.ndarray[tuple[Int[D]], np.dtype[EXTENDED_PRECISION]]  # ty: ignore[invalid-type-arguments]
+type _Covariance[D: IntVar] = np.ndarray[
+    tuple[Int[D], Int[D]], np.dtype[EXTENDED_PRECISION]  # ty: ignore[invalid-type-arguments]
+]
+
+
+def _draw_gaussian[N: IntVar, D: IntVar](
     seed: int,
     /,
     *,
-    mu_true: NDArray[EXTENDED_PRECISION],
-    mu_gen: NDArray[EXTENDED_PRECISION],
-    cov_true: NDArray[EXTENDED_PRECISION],
-    cov_gen: NDArray[EXTENDED_PRECISION],
-    cov_detector: NDArray[EXTENDED_PRECISION],
-    n_samples: int,
-) -> tuple[
-    Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"]
-]:
+    mu_true: _Mean[D],
+    mu_gen: _Mean[D],
+    cov_true: _Covariance[D],
+    cov_gen: _Covariance[D],
+    cov_detector: _Covariance[D],
+    n_samples: Int[N],
+) -> tuple[Array[[N, D]], Array[[N, D]], Array[[N, D]], Array[[N, D]]]:
     """Draw the four Gaussian populations: `(z_true, z_gen, x_data, x_sim)`.
 
     Runs on the default device. Sharing a node is handled by the launchers,
@@ -113,19 +120,27 @@ def _draw_gaussian(
     k_true, k_gen, k_data, k_sim = jax.random.split(jax.random.key(seed), num=4)
 
     with jax.default_matmul_precision("highest"):
-        z_true: Float[Array, "n d"] = jax.random.multivariate_normal(
-            k_true, mu_true, cov_true, shape=(n_samples,), method="svd"
+        z_true: Array[[N, D]] = jax.random.multivariate_normal(
+            k_true,
+            mu_true,
+            cov_true,
+            shape=(n_samples,),  # ty: ignore[invalid-argument-type]
+            method="svd",
         )
-        z_gen: Float[Array, "n d"] = jax.random.multivariate_normal(
-            k_gen, mu_gen, cov_gen, shape=(n_samples,), method="svd"
+        z_gen: Array[[N, D]] = jax.random.multivariate_normal(
+            k_gen,
+            mu_gen,
+            cov_gen,
+            shape=(n_samples,),  # ty: ignore[invalid-argument-type]
+            method="svd",
         )
 
-        smear: Float[Array, "d d"] = jnp.linalg.cholesky(jnp.asarray(a=cov_detector)).T
+        smear: Array[[D, D]] = jnp.linalg.cholesky(jnp.asarray(a=cov_detector)).T
 
-        x_data: Float[Array, "n d"] = (
+        x_data: Array[[N, D]] = (
             z_true + jax.random.normal(key=k_data, shape=z_true.shape) @ smear
         )
-        x_sim: Float[Array, "n d"] = (
+        x_sim: Array[[N, D]] = (
             z_gen + jax.random.normal(key=k_sim, shape=z_gen.shape) @ smear
         )
     return z_true, z_gen, x_data, x_sim
@@ -347,7 +362,7 @@ class DeconvolveDataset:
                 cov_true=parsed.cov_true,
                 cov_gen=parsed.cov_gen,
                 cov_detector=parsed.cov_detector,
-                n_samples=n_samples,
+                n_samples=n_samples,  # ty: ignore[invalid-argument-type]
             )
 
             data: ZXY = Populations(
