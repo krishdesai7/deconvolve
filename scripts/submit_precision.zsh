@@ -29,7 +29,7 @@ JOB=$(sbatch --parsable \
   -Jprecision_bench -o "${RUN_DIR}/slurm-%j.log" \
   --export="ALL,RUN_DIR=${RUN_DIR},SEED_START=${SEED_START},SEED_END=${SEED_END},GPUS_PER_NODE=${GPUS_PER_NODE},PROJECT_DIR=${PROJECT_DIR}" \
   <<'EOF'
-#!/usr/bin/env zsh
+#!/bin/bash
 set -euo pipefail
 cd "${PROJECT_DIR}"
 
@@ -37,7 +37,7 @@ step="srun --exact -N1 -n1 --gpus-per-task=1 -c16 --mem-per-gpu=56G"
 
 for seed in $(seq "${SEED_START}" "${SEED_END}"); do
   for dtype in float64 float32; do
-    $step zsh -c "
+    $step bash -c "
         uv run benchmarks/precision.py '${dtype}' '${seed}'
       " > "${RUN_DIR}/${dtype}_seed$(printf '%04d' "${seed}").log" 2>&1 &
 

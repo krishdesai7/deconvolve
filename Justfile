@@ -53,7 +53,7 @@ workflows:
 # report.{html,json,txt} so CI can publish a stable artifact.
 # Report module structure, coupling and duplicated code.
 structure:
-    #!/usr/bin/env zshw
+    #!/usr/bin/env zsh
     set -euo pipefail
     mkdir -p .cache/pyscn
     uv run --locked pyscn analyze --html --json --text --no-open src benchmarks scripts

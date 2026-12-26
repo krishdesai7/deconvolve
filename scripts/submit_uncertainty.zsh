@@ -72,7 +72,7 @@ mkdir -p "${DESIGN_DIR}"
 # Fix the design's settings once, here on the login node, before any cell
 # exists. Cells read this file rather than the config layers, so an edit to
 # deconvolve.toml while the array is in flight cannot split the design.
-uv run deconvolve uncertainty freeze "${DESIGN_DIR}" ${RUN_ARGS} \
+uv run deconvolve uncertainty freeze "${DESIGN_DIR}" ${=RUN_ARGS} \
     -B "${B}" -S "${S}" --n-eval "${N_EVAL}"
 
 echo "Design dir: ${DESIGN_DIR}"
@@ -87,7 +87,7 @@ JOB=$(sbatch --parsable \
   -o "${DESIGN_DIR}/slurm-%j.log" \
   --export="ALL,DESIGN_DIR=${DESIGN_DIR},B=${B},S=${S},CELLS=${CELLS},N_BINS=${N_BINS},GPUS_TOTAL=${GPUS_TOTAL},PROJECT_DIR=${PROJECT_DIR}" \
   <<'EOF'
-#!/usr/bin/env zsh
+#!/bin/bash
 set -euo pipefail
 cd "${PROJECT_DIR}"
 
@@ -98,7 +98,7 @@ for cell in $(seq 0 $((CELLS - 1))); do
   # Settings come from design.json, frozen above, not from these flags: a
   # hand-rerun of one failed cell with a different RUN_ARGS must not be able
   # to diverge from what the rest of the array trained under.
-  $step zsh -c "
+  $step bash -c "
       uv run deconvolve uncertainty run '${cell}' '${DESIGN_DIR}'
     " > "${log}" 2>&1 &
 
