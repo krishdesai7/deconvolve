@@ -20,8 +20,15 @@ class LogLevel(StrEnum):
 
 
 class DatasetName(StrEnum):
+    """Where a run's events come from.
+
+    `arrays` is a user's own, given to `deconvolve.unfold` and stored with the
+    run. The other two can be generated, so only they can be asked for by name.
+    """
+
     gaussian = auto()
     jets = auto()
+    arrays = auto()
 
 
 class Objective(StrEnum):

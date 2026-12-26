@@ -12,12 +12,8 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE, DatasetName
-from ..data import (
-    DeconvolveDataset,
-    gaussian_config_from_params,
-    load_jet_dataset,
-)
+from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE
+from ..data import load_sample
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -60,26 +56,9 @@ def apply_to_runs(
             log.warning("%s: failed", d.name, exc_info=True)
 
 
-def load_splits(config: RunConfig) -> DatasetSplits:
-    """Rebuild exactly the dataset the run trained on."""
-    logger.info("Loading dataset: %s", config.dataset)
-    if config.dataset == DatasetName.gaussian:
-        return DeconvolveDataset(
-            config.batch_size, config.data_seed
-        ).generate_gaussian_dataset(
-            params=gaussian_config_from_params(config.require_gaussian_params()),
-            n_samples=config.n_samples,
-            mc_ratio=config.mc_ratio,
-        )
-    splits, _, _ = load_jet_dataset(
-        config.n_samples,
-        config.batch_size,
-        # In the recorded order: a permuted list is a different dataset.
-        variables=config.variable_names,
-        seed=config.data_seed,
-        mc_ratio=config.mc_ratio,
-    )
-    return splits
+def load_splits(config: RunConfig, run_dir: Path) -> DatasetSplits:
+    """Rebuild exactly the splits the run trained on."""
+    return load_sample(config, run_dir).splits
 
 
 def get_weights(

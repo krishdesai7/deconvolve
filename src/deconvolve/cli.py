@@ -224,6 +224,16 @@ _MC_RATIO: Any = typer.Option(
 )
 
 
+def _generated(dataset: DatasetName | None) -> DatasetName | None:
+    """Refuse the one dataset a command cannot make for itself."""
+    if dataset == DatasetName.arrays:
+        raise typer.BadParameter(
+            "your own arrays are unfolded from Python, with dcv.unfold(...); "
+            "every other command works on the run it saves"
+        )
+    return dataset
+
+
 @app.command(name="train")
 def train_command(
     batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 1024,
@@ -233,7 +243,7 @@ def train_command(
     mc_ratio: Annotated[float, _MC_RATIO] = 1.0,
     config: Annotated[Path | None, typer.Option()] = None,
     dataset: Annotated[
-        DatasetName, typer.Option("--dataset", "-D")
+        DatasetName, typer.Option("--dataset", "-D", callback=_generated)
     ] = DatasetName.gaussian,
     variable: Annotated[list[str] | None, typer.Option("--var", "-v")] = None,
     load_run: Annotated[Path | None, typer.Option("--load-run", "-r")] = None,
@@ -406,7 +416,7 @@ def omnifold_command(
 _N_DATASETS: Any = typer.Option("--n-datasets", "-B", min=2)
 _N_SEEDS: Any = typer.Option("--n-seeds", "-S", min=2)
 _N_EVAL: Any = typer.Option(min=1)
-_DATASET: Any = typer.Option("--dataset", "-D")
+_DATASET: Any = typer.Option("--dataset", "-D", callback=_generated)
 _VARIABLE: Any = typer.Option("--var", "-v")
 _CONFIG: Any = typer.Option()
 _BATCH_SIZE: Any = typer.Option("--batch-size", "-b", min=1)

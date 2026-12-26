@@ -39,6 +39,8 @@ def run_config_dict(**overrides: Any) -> dict[str, Any]:
     dim: int = config["dim"]
     if config["dataset"] == "jets":
         _ = config.setdefault("variables", ["m", "M", "w", "tau21", "zg", "sdm"][:dim])
+    elif config["dataset"] == "arrays":
+        _ = config.setdefault("variables", [f"dim_{i}" for i in range(dim)])
     else:
         identity = [[float(i == j) for j in range(dim)] for i in range(dim)]
         _ = config.setdefault(

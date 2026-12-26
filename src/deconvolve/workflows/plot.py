@@ -22,23 +22,18 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from ..coretypes import DatasetName, load_run_config
-from ..data import gaussian_config_from_params
+from ..coretypes import load_run_config
+from ..data import load_sample
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
-from .train import (
-    _display_variables,
-    _draw_figures,
-    _load_artifacts,
-    _prepare_gaussian,
-    _prepare_jets,
-)
+from .train import _draw_figures, _load_artifacts
 
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
 
-    from ..coretypes import DatasetSplits, RunConfig, VarInfo
+    from ..coretypes import RunConfig
+    from ..data import Sample
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -66,39 +61,18 @@ def plot_run(run_dir: Path, /) -> None:
 def _plot_run(run_dir: Path, /) -> None:
     with timing.phase("parse_config"):
         config: RunConfig = load_run_config(run_dir)
-    var_info: list[VarInfo] | None = None
     with timing.phase("data"):
-        if config.dataset == DatasetName.jets:
-            splits: DatasetSplits
-            splits, _, var_info = _prepare_jets(
-                config.n_samples,
-                config.batch_size,
-                config.variable_names,
-                config.data_seed,
-                mc_ratio=config.mc_ratio,
-            )
-        else:
-            splits, _, _ = _prepare_gaussian(
-                None,
-                gaussian_config_from_params(config.require_gaussian_params()),
-                config.batch_size,
-                config.n_samples,
-                config.data_seed,
-                mc_ratio=config.mc_ratio,
-            )
+        sample: Sample = load_sample(config, run_dir)
 
     with timing.phase("load"):
         g, history = _load_artifacts(run_dir)
     with timing.phase("plots"):
         _draw_figures(
             run_dir,
-            splits,
+            sample,
             g,
             history,
-            config.dim,
-            var_info,
             config.best_epoch,
-            _display_variables(config.dataset, config.variable_names),
             plots=True,
             objective=config.objective,
         )

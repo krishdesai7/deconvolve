@@ -21,13 +21,13 @@ if TYPE_CHECKING:
     from ..coretypes import DatasetSplits, RunConfig
 
 
-def load_populations(config: RunConfig) -> UnfoldingPopulations:
+def load_populations(config: RunConfig, run_dir: Path) -> UnfoldingPopulations:
     """Rebuild the run's dataset as what a baseline fits on and is scored on.
 
     `fit` is `Split.FIT`, never `Split.ALL`: Deconvolve's weights cannot depend on
     the test split, so a baseline fitted on it would be compared unfairly.
     """
-    splits: DatasetSplits = load_splits(config=config)
+    splits: DatasetSplits = load_splits(config=config, run_dir=run_dir)
     return UnfoldingPopulations(
         fit=splits.select(Split.FIT).partition(),
         test=splits.select(Split.TEST).partition(),

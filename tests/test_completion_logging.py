@@ -81,7 +81,7 @@ def test_evaluation_records_metrics_artifact_completion(
     monkeypatch.setattr(
         evaluate,
         "load_splits",
-        lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
+        lambda _config, _run_dir: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
     # Called by keyword, so the stub has to name its parameter.
@@ -141,9 +141,12 @@ def test_ibu_records_metric_and_weight_artifact_completion(
     }
 
     def fake_run_and_evaluate(
-        config: RunConfig, purity_threshold: STANDARD_PRECISION, n_iterations: int
+        config: RunConfig,
+        run_dir: Path,
+        purity_threshold: STANDARD_PRECISION,
+        n_iterations: int,
     ) -> ibu.IBUResult:
-        del config, purity_threshold, n_iterations
+        del config, run_dir, purity_threshold, n_iterations
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),

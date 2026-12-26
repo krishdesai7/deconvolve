@@ -87,7 +87,7 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     logger.info("%s: loading model and data...", run_dir.name)
     g: DeconvolveModel = load_model(artifacts_dir(run_dir) / "generator.keras")
 
-    splits: DatasetSplits = load_splits(config)
+    splits: DatasetSplits = load_splits(config, run_dir)
     test: Populations = splits.test.as_arrays().partition()
     w: EventArray = get_weights(g, z_gen=test.mc.z)
 

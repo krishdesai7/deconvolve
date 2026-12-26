@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import msgspec
@@ -27,7 +28,6 @@ from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from deconvolve.baselines import VariableUnfolding
     from deconvolve.coretypes import EventArray
@@ -91,7 +91,7 @@ def test_load_populations_names_response_and_test_populations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
-    fit, test = shared.load_populations(_config(dim=1))
+    fit, test = shared.load_populations(_config(dim=1), Path())
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
     # excluded, which is the whole point of the field being called `fit`.
@@ -114,7 +114,7 @@ def test_the_fit_population_contains_no_test_event(
     """
     splits = _splits()
     monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: splits)
-    fit, test = shared.load_populations(_config(dim=1))
+    fit, test = shared.load_populations(_config(dim=1), Path())
 
     def z_values(pops: Populations) -> set[float]:
         both = np.concatenate([pops.mc.z.ravel(), pops.data.ravel()])
@@ -359,7 +359,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
     config = _config(dim=1)
 
     result = ibu._run_and_evaluate(
-        config, purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
+        config, Path(), purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
     )
 
     assert isinstance(result, ibu.IBUResult)
@@ -402,6 +402,7 @@ def test_run_and_evaluate_validates_controls_before_loading_data(
     with pytest.raises(ValueError, match=message):
         _ = ibu._run_and_evaluate(
             config,
+            Path(),
             n_iterations=n_iterations,
             purity_threshold=purity_threshold,
         )

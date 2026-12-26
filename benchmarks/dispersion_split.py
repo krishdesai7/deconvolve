@@ -192,8 +192,8 @@ def _split(
     return out
 
 
-def _populations(config: RunConfig) -> tuple[Populations, Populations]:
-    splits = load_splits(config)
+def _populations(config: RunConfig, run_dir: Path) -> tuple[Populations, Populations]:
+    splits = load_splits(config, run_dir)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
 
@@ -282,7 +282,7 @@ def main() -> None:
     configs = _load_configs(args.runs)
 
     print(f"loading {configs[0].dataset} data ...", flush=True)
-    train, test = _populations(configs[0])
+    train, test = _populations(configs[0], args.runs[0])
 
     omega_test = None
     results: dict[str, dict[str, float]] = {}

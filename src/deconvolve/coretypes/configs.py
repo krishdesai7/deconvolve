@@ -122,8 +122,8 @@ class RunConfig(
             number.
         best_epoch: Zero-indexed, into the history arrays.
         gaussian_params: Present exactly when `dataset` is Gaussian.
-        variables: The jet observables in column order. Present exactly when
-            `dataset` is jets.
+        variables: The observables in column order. Present unless `dataset`
+            is Gaussian.
         origins: Which config layer supplied each option. Metadata about the
             run rather than a parameter of it, hence the underscore on disk.
     """
@@ -154,10 +154,12 @@ class RunConfig(
     origins: dict[str, str] | None = msgspec.field(default=None, name="_origin")
 
     def __post_init__(self) -> None:
-        is_jets: bool = self.dataset == DatasetName.jets
-        if (self.variables is not None) != is_jets:
-            raise ValueError("`variables` must be given for jets, and only for jets")
-        if (self.gaussian_params is not None) == is_jets:
+        is_gaussian: bool = self.dataset == DatasetName.gaussian
+        if (self.variables is None) != is_gaussian:
+            raise ValueError(
+                "`variables` must be given for jets and for arrays, and only for them"
+            )
+        if (self.gaussian_params is not None) != is_gaussian:
             raise ValueError(
                 "`gaussian_params` must be given for a Gaussian dataset, and only then"
             )

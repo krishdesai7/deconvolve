@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import msgspec
 import numpy as np
@@ -31,13 +31,19 @@ from deconvolve.coretypes import (
     Split,
     load_run_config,
 )
-from deconvolve.data import DeconvolveDataset, parse_gaussian_config
+from deconvolve.data import (
+    DeconvolveDataset,
+    coerce_events,
+    parse_gaussian_config,
+    sample_from_events,
+)
 from deconvolve.evaluation.evaluate import evaluate_run
 from deconvolve.evaluation.runs import load_splits
 from deconvolve.training.engine import train
 from deconvolve.training.state import TrainResult
 from deconvolve.workflows import train as workflow
 
+from tests._api import toy_arrays
 from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
@@ -46,6 +52,7 @@ if TYPE_CHECKING:
     from typing import Any, Final
 
     from deconvolve.coretypes import DatasetSplits, EventArray, GaussianConfig
+    from deconvolve.data import Sample
     from deconvolve.evaluation.plotting import BaselineOverlay
     from numpy.typing import NDArray
 
@@ -191,33 +198,21 @@ def test_load_run_forwards_recorded_seed_and_size(
         mc_ratio=2.0,
     )
 
-    seen: dict[str, object] = {}
-    real: type[DeconvolveDataset] = workflow.DeconvolveDataset
+    seen: list[Sample] = []
 
-    class Recording(real):
-        def __init__(self, batch_size: int, seed: int) -> None:
-            seen["seed"] = seed
-            super().__init__(batch_size, seed)
+    def fake_draw_figures(
+        run_dir: Path, sample: Sample, *args: object, **kwargs: object
+    ) -> None:
+        del run_dir, args, kwargs
+        seen.append(sample)
 
-        @override
-        def generate_gaussian_dataset(
-            self,
-            config_path: Path | None = None,
-            *,
-            params: GaussianConfig | None = None,
-            n_samples: int = 10**6,
-            mc_ratio: float = 1.0,
-        ) -> DatasetSplits:
-            seen["n_samples"] = n_samples
-            seen["mc_ratio"] = mc_ratio
-            return super().generate_gaussian_dataset(
-                config_path, params=params, n_samples=n_samples, mc_ratio=mc_ratio
-            )
-
-    monkeypatch.setattr(target=workflow, name="DeconvolveDataset", value=Recording)
+    monkeypatch.setattr(workflow, "_draw_figures", fake_draw_figures)
     _reload(run_dir)
 
-    assert seen == {"seed": 7, "n_samples": 600, "mc_ratio": 2.0}
+    (sample,) = seen
+    assert sample.splits.train.seed == 7
+    assert len(sample.raw.x_data) == 600
+    assert len(sample.raw.z_gen) == 1200
 
 
 _GAUSSIAN_CONFIG = """\
@@ -408,31 +403,14 @@ def test_run_omits_val_mmd_particle_without_truth(
 ) -> None:
     """`run()` drops the key rather than writing `None`/`NaN` into history.
 
-    Neither real dataset source (`_prepare_gaussian`, `_prepare_jets`) ever
-    produces a truthless split, so this stands `_prepare_gaussian` up on a
-    truthless `DatasetSplits` -- the same one `TestParticleCurve` builds
-    directly -- to prove `run()`'s own no-truth path end to end.
+    The command line cannot make a truthless sample, so `_generate_sample` is
+    stood up on one, to prove `run()`'s own no-truth path end to end.
     """
     monkeypatch.chdir(tmp_path)
-    splits: DatasetSplits = TestParticleCurve.truthless_splits(n=200)
-    _ = (tmp_path / "gaussian.yaml").write_text(data=_GAUSSIAN_CONFIG)
-    params: GaussianConfig = parse_gaussian_config(tmp_path / "gaussian.yaml")
-
-    def fake_prepare_gaussian(
-        config: GaussianConfig,
-        saved_config: GaussianConfig,
-        batch_size: int,
-        n_samples: int,
-        data_seed: int,
-        *,
-        mc_ratio: float,
-    ) -> tuple[DatasetSplits, int, GaussianConfig]:
-        del config, saved_config, batch_size, n_samples, data_seed, mc_ratio
-        return splits, 1, params
-
-    monkeypatch.setattr(
-        target=workflow, name="_prepare_gaussian", value=fake_prepare_gaussian
-    )
+    arrays = toy_arrays(n_nature=200, n_mc=200, dim=1)
+    raw, names = coerce_events(arrays["z_gen"], arrays["x_sim"], arrays["x_data"])
+    sample: Sample = sample_from_events(raw, names, batch_size=32, data_seed=51)
+    monkeypatch.setattr(workflow, "_generate_sample", lambda *_a, **_k: sample)
 
     workflow.run(
         batch_size=32,
@@ -463,13 +441,9 @@ def test_run_omits_val_mmd_particle_without_truth(
     assert "val_mmd_particle" not in history
 
 
-class _StubSplits:
-    """Just enough of `DatasetSplits` for `_draw_figures` to read `.test`
-    without touching it -- `plot_levels` is monkeypatched out in these tests,
-    but `_draw_figures` still evaluates `splits.test` as the call argument.
-    """
-
-    test: None = None
+def _toy_sample() -> Sample:
+    raw, names = coerce_events(**toy_arrays(n_nature=20, n_mc=20))
+    return sample_from_events(raw, names, batch_size=4, data_seed=0)
 
 
 class TestDrawFiguresSelection:
@@ -511,13 +485,10 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _toy_sample(),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
-            1,
-            None,
             -1,
-            None,
             plots=True,
         )
 
@@ -549,13 +520,10 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _toy_sample(),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
-            1,
-            None,
             5,
-            None,
             plots=True,
         )
 
@@ -592,19 +560,16 @@ def _stub_best_epoch_reload(
 
     def fake_draw_figures(
         run_dir: Path,
-        splits: DatasetSplits,
+        sample: Sample,
         g: None,
         history: dict[str, list[float]],
-        dim: int,
-        var_info: None,
         best_epoch: int,
-        variables: tuple[str, ...] | None,
         /,
         *,
         plots: bool,
         objective: Objective = Objective.bce,
     ) -> None:
-        del run_dir, splits, g, history, dim, var_info, variables, plots, objective
+        del run_dir, sample, g, history, plots, objective
         seen["best_epoch"] = best_epoch
 
     monkeypatch.setattr(target=workflow, name="_draw_figures", value=fake_draw_figures)
@@ -863,7 +828,7 @@ def test_a_run_with_extra_mc_trains_and_rebuilds_its_own_sample(
     run_dir = next((tmp_path / "runs").iterdir())
     config = load_run_config(run_dir)
     assert (config.n_samples, config.mc_ratio) == (1000, 3.0)
-    pops = load_splits(config).select(Split.ALL).partition()
+    pops = load_splits(config, run_dir).select(Split.ALL).partition()
     assert (len(pops.data), len(pops.mc)) == (1000, 3000)
     # `run` logs a failed evaluation instead of raising, so ask for it directly.
     assert "detector_dim_0" in evaluate_run(run_dir, force=True)

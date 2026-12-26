@@ -278,7 +278,7 @@ def evaluate_single(
         f"{config.n_samples_mc} MC, dim={config.dim})"
     )
     with timing.phase("data", detail=detail):
-        data: UnfoldingPopulations = load_populations(config)
+        data: UnfoldingPopulations = load_populations(config, run_dir)
 
     # The weights are a function of particle-level MC only, and are evaluated on
     # the test split so nothing the unfolding was fit on is scored.

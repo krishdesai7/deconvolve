@@ -455,6 +455,7 @@ def evaluate_joint(
 
 def _run_and_evaluate(
     config: RunConfig,
+    run_dir: Path,
     purity_threshold: STANDARD_PRECISION,
     n_iterations: int,
 ) -> IBUResult:
@@ -471,7 +472,7 @@ def _run_and_evaluate(
         f"{config.n_samples_mc} MC, dim={config.dim})"
     )
     with timing.phase("data", detail=detail):
-        fit, test = load_populations(config)
+        fit, test = load_populations(config, run_dir)
     test_truth: EventArray = test.require_truth()
     weights: EventArray = np.empty(
         shape=(config.dim, len(test.mc)), dtype=STANDARD_PRECISION
@@ -560,6 +561,7 @@ def evaluate_single(
     )
     result: IBUResult = _run_and_evaluate(
         config,
+        run_dir,
         purity_threshold,
         n_iterations,
     )
