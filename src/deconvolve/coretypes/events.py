@@ -1,20 +1,19 @@
 """The event data model, in two representations.
 
-`Populations` represents the physical sources of events, and `ZXY` that represents the
-events as they exist in a ML pipeline. Interconversion is not lossless. Converting `ZXY`
-to populations discards ordering information. Converting `Populations` to `ZXY` is
+`Populations` represents the physical sources of events. `ZXY` represents the events as
+they exist in a ML pipeline. Interconversion is not lossless. Converting `ZXY` to
+`Populations` discards ordering information. Converting `Populations` to `ZXY` is
 lossless. Weight vectors are indexed to `Populations` so nothing should round-trip.
 
-The various event dataclasses take `eq=False` because they hold arrays: a generated
-`__eq__` compares fields with `==` and a generated `__hash__` hashes them. Both
-operations raise when called on arrays. They can only be compared for identity.
+Event dataclasses take `eq=False` because they hold arrays: generated `__eq__` compares
+fields with `==` and generated `__hash__` hashes them. Both operations raise on arrays.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Flag, auto
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -174,35 +173,27 @@ class Populations:
         )
 
     @property
-    def has_truth(self) -> bool:
+    def has_truth(self) -> np.bool:
         """Whether the sample has a particle-level answer key.
 
         `False` if `truth` is populated with `TRUTH_SENTINEL`. Any metric computed
         against a sentinel `truth` is meaningless but finite, so unfolding code that
         scores against the particle level has to ask rather than wait to be told.
         """
-        return not np.all(a=self.truth == TRUTH_SENTINEL)
+        return np.any(a=self.truth != TRUTH_SENTINEL)
 
     def require_truth(self) -> EventArray:
         """Return `truth`, or raise `ValueError` if there is none.
 
-        Scoring against the sentinel yields a finite, meaningless number
-        instead of an obvious failure, so the particle-level comparisons ask
-        for the answer key through here rather than reading the field.
+        Scoring against the sentinel yields a finite, meaningless number and no obvious
+        failure, so particle-level comparisons ask for truth through this method.
         """
         if not self.has_truth:
-            raise ValueError(
-                "this sample has no particle-level truth to score against: it "
-                "was built without one, so `truth` is the sentinel stand-in"
-            )
+            raise ValueError("This sample has no particle-level truth to score against")
         return self.truth
 
     def interleave(self) -> ZXY:
-        """Stack into the labelled transport form, nature rows first.
-
-        The resulting row order is an artifact of stacking rather than
-        anything meaningful, so callers shuffle before splitting.
-        """
+        """Stack to convert to XYZ The resulting row order is not meaningful."""
         return ZXY(
             Events(
                 z=np.concatenate([self.truth, self.mc.z], axis=0),
@@ -220,8 +211,6 @@ class Populations:
 @dataclass(frozen=True, eq=False, slots=True)
 class ZXY:
     """Events labelled by provenance: `y = 1` for nature, `y = 0` for MC.
-
-    The form in which they get shuffled, split, batched and trained on.
     `partition` converts to the physics form, `Populations.interleave` back.
     """
 
@@ -234,10 +223,7 @@ class ZXY:
                 f"y has shape {self.y.shape}; expected one label per event in a "
                 f"one-dimensional array of length {len(self.events)}"
             )
-        bad_labels: NDArray[np.bool_] = cast(
-            typ="NDArray[np.bool_]", val=(self.y != 0) & (self.y != 1)
-        )
-        if np.any(a=bad_labels):
+        if np.any(a=self.y > 1):
             raise ValueError("labels must be zero (MC) or one (nature)")
 
     def __len__(self) -> int:
@@ -267,11 +253,10 @@ class ZXY:
     def partition(self) -> Populations:
         """Separate the labelled events into the four physics populations."""
         mc: NDArray[np.bool] = self.y == 0
-        nature: NDArray[np.bool] = ~mc
         return Populations(
             mc=Events(self.events.z[mc], self.events.x[mc]),
-            data=self.events.x[nature],
-            truth=self.events.z[nature],
+            data=self.events.x[~mc],
+            truth=self.events.z[~mc],
         )
 
 
@@ -283,9 +268,8 @@ class DatasetSplits(NamedTuple):
     def select(self, which: Split = Split.ALL, /) -> ZXY:
         """Concatenate the requested splits into one labelled sample.
 
-        The split a row came from is not recorded on the result: it is a
-        property of the query, not of the events, and nothing downstream of
-        this call can act on it.
+        The split a row came from is a property of the query, not of the events, and
+        nothing downstream of this call can act on it.
         """
         chosen: list[ZXY] = [
             split.as_arrays()
