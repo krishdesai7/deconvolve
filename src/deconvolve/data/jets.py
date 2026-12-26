@@ -40,28 +40,15 @@ if TYPE_CHECKING:
 logger: Logger = logging.getLogger(name=__name__)
 
 
-def _reject_unordered(variables: Sequence[str], /) -> None:
-    """Refuse the containers that silently lose the column order.
-
-    A `set` costs nothing to iterate and everything to reproduce; a duplicate
-    name would quietly give two columns the same data under one label; an
-    unknown name would only surface as a `KeyError` deep in the load. All three
-    are cheap to catch here and expensive to debug from a metrics table.
-    """
-    if isinstance(variables, (set, frozenset)):
-        raise TypeError(
-            "variables must be an ordered sequence, not a set: column order is "
-            "recorded in config.json and has to survive into another process"
-        )
+def _validate_variables(variables: Sequence[str], /) -> None:
+    if not variables:
+        raise ValueError("variables must name at least one observable")
     if len(set(variables)) != len(variables):
-        raise ValueError(f"variables contains duplicates: {list(variables)}")
-    unknown: list[str] = [v for v in variables if v not in CACHE_FILENAMES]
-    if unknown:
+        raise ValueError(f"variables contains duplicates: {variables}")
+    if unknown := [v for v in variables if v not in CACHE_FILENAMES]:
         raise ValueError(
             f"unknown jet variables {unknown}; expected from {list(CACHE_FILENAMES)}"
         )
-    if not variables:
-        raise ValueError("variables must name at least one observable")
 
 
 def missing_jet_caches(
@@ -84,14 +71,8 @@ def load_jet_dataset(
 ]:
     """Build jet splits with column `i` taken from `variables[i]`.
 
-    `variables` is a `Sequence` and the order is load-bearing: it is the column
-    order of every array downstream, `_save_run` records it, and a later
-    `deconvolve evaluate` or `deconvolve baseline ibu` must reproduce it exactly
-    to label those columns --- or to feed a trained generator its own features.
-    Passing a `set` or `frozenset` here is a bug, not a convenience: its
-    iteration order depends on per-process randomized string hashes and so
-    cannot survive into the second process. A set is refused outright, and
-    duplicate and unknown names are refused too.
+    Training and evaluation must use the same column order recorded in
+    `config.json`. Variable names must be unique and known to the cache.
 
     Each selected substructure variable is z-score standardized using the MC
     gen-level (`z_gen`) mean and std. The same parameters are applied to all
@@ -111,7 +92,7 @@ def load_jet_dataset(
         The splits, the feature dimensionality, and the standardization
             parameters `{var_name: (mu, sigma)}`.
     """
-    _reject_unordered(variables)
+    _validate_variables(variables)
     # A cache downloaded before the observables were computed in
     # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
     # still works. The standardization statistics below are float32 reductions
