@@ -28,7 +28,7 @@ from .config import parse_gaussian_config
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
-    from typing import Final, LiteralString, SupportsFloat
+    from typing import ClassVar, Final, LiteralString, SupportsFloat
 
     from jax import Array
     from numpy.typing import NDArray
@@ -200,6 +200,8 @@ class DeconvolveDataset:
         splits: The train/val/test splits, once built.
     """
 
+    dtype: ClassVar[np.dtype[STANDARD_PRECISION]] = np.dtype(STANDARD_PRECISION)
+
     def __init__(
         self,
         batch_size: int = 128,
@@ -211,7 +213,6 @@ class DeconvolveDataset:
         self.batch_size: int = batch_size
         self.seed: int = seed
         self.cache_dir: Path = cache_dir
-        self.dtype: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
 
         if test_fraction < 0 or test_fraction > 1:
             raise ValueError("test_fraction must be between 0 and 1")
