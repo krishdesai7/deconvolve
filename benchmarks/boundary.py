@@ -134,7 +134,7 @@ def main() -> None:
 
     # --- device side: scales with the accelerator ---
     with phase("host -> device transfer (once per run)"):
-        split: TrainSplit = TrainSplit.from_zxy(splits.train.as_arrays())
+        split = TrainSplit.from_zxy(splits.train.as_arrays())
         jax.block_until_ready(x=split.z)
 
     with phase("train(n_epochs=1)   [compile + 1 epoch]"):
