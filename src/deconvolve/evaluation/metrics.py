@@ -441,7 +441,7 @@ def _sliced_wasserstein(
     samples: DeviceSamples,
     n_projections: int = SLICED_PROJECTIONS,
     seed: int = SLICED_SEED,
-) -> float:
+) -> STANDARD_PRECISION:
     """Mean 1D Wasserstein distance over random directions on the sphere.
 
     Axis-aligned Wasserstein is the special case where the directions are the
@@ -478,7 +478,7 @@ def _sliced_wasserstein(
         )
         for start in range(0, n_projections, _SLICED_BLOCK)
     ]
-    return float(np.mean(a=np.concatenate(distances)))
+    return np.mean(a=np.concatenate(distances), dtype=STANDARD_PRECISION)
 
 
 def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
@@ -487,30 +487,40 @@ def joint_entry(samples: DeviceSamples) -> JointMetricRecord:
     Shared with the baselines, so every method is scored over the same
     directions.
     """
-    was: float = _sliced_wasserstein(samples.unweighted())
-    now: float = _sliced_wasserstein(samples)
+    was = _sliced_wasserstein(samples.unweighted())
+    now = _sliced_wasserstein(samples)
+    pct = improvement(before=was, after=now)
     return {
-        "sliced_wasserstein_before": was,
-        "sliced_wasserstein_after": now,
-        "sliced_wasserstein_improvement_pct": improvement(before=was, after=now),
+        "sliced_wasserstein_before": float(was),
+        "sliced_wasserstein_after": float(now),
+        "sliced_wasserstein_improvement_pct": float(pct),
     }
 
 
 def metric_entry(before: MetricSet, after: MetricSet, index: int) -> MetricRecord:
     """One variable's row of `metrics.json`, in `MetricSet` field order.
 
-    Every value goes through `float()`: the Wasserstein distances arrive as
-    `np.float32`, which `json.dump` refuses.
+    Keep NumPy scalars through the calculation, then emit JSON numbers.
     """
     entry: dict[str, float] = {}
     for name, was_all, now_all in zip(MetricSet._fields, before, after, strict=True):
-        was: float = float(was_all[index])
-        now: float = float(now_all[index])
-        entry[f"{name}_before"] = was
-        entry[f"{name}_after"] = now
-        entry[f"{name}_improvement_pct"] = improvement(before=was, after=now)
+        was = was_all[index]
+        now = now_all[index]
+        pct = improvement(before=was, after=now)
+        entry[f"{name}_before"] = float(was)
+        entry[f"{name}_after"] = float(now)
+        entry[f"{name}_improvement_pct"] = float(pct)
     return cast("MetricRecord", entry)
 
 
-def improvement(before: float, after: float) -> float:
-    return (1 - after / before) * 100 if before > 0 else 0.0
+def improvement(
+    before: STANDARD_PRECISION | EXTENDED_PRECISION,
+    after: STANDARD_PRECISION | EXTENDED_PRECISION,
+) -> EXTENDED_PRECISION:
+    """Compute the ratio in extended precision before subtracting it from one.
+
+    Nearly equal scores can lose significant digits if the ratio rounds early.
+    """
+    if before > 0:
+        return (1 - EXTENDED_PRECISION(after) / EXTENDED_PRECISION(before)) * 100
+    return EXTENDED_PRECISION(0)
