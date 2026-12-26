@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26
 **Branch:** `feat/api`, forked from `feat/n-samples` at 401a99d
-**Status:** awaiting Krish's review
+**Status:** revised after Krish's first review; awaiting approval
 
 "Decided" marks what Krish chose. Everything else is a proposal.
 
@@ -25,7 +25,7 @@ cell, without reading about our internals.
 
 ## Goals
 
-- One call from arrays to a result, with or without truth.
+- One call from arrays to a result. Truth is optional for training only.
 - Everything a run directory holds is reachable from the result, in memory.
 - `save()` writes the directory the CLI writes, and `deconvolve evaluate`,
   `plot`, `report` and `baseline` all work on it.
@@ -73,6 +73,7 @@ result.plot()                     # shows in the notebook
 result.plot("losses").save("losses.pdf")
 result.ibu(); result.omnifold()   # run a baseline; later figures include it
 result.save()                     # runs/<timestamp>, or a path you give
+result.report()                   # the PDF report
 
 again = dcv.load("runs/2026-12-26T101500Z")   # any run, the CLI's too
 ```
@@ -112,7 +113,7 @@ in the user's units. Metrics are in standardized units, as for jets.
 ### The result
 
 An `Unfolding`, returned by both `unfold` and `load`. Apart from gaining
-baselines, it does not change.
+baselines and remembering where it was saved, it does not change.
 
 | Member | What it is |
 | --- | --- |
@@ -121,9 +122,10 @@ baselines, it does not change.
 | `metrics` | Test-split scores in `metrics.json`'s layout; computed on first use |
 | `history`, `best_epoch`, `seed`, `config` | As a run directory records them |
 | `generator` | The Keras model, for those who want it |
-| `plot(kind=None)` | `"detector"`, `"particle"`, `"losses"` or `"selection"`; by default both levels, or detector alone without truth |
+| `plot(kind=None, *, observables=None)` | `"detector"`, `"particle"`, `"losses"` or `"selection"`; by default both levels |
 | `ibu(...)`, `omnifold(...)` | Runs the baseline with the CLI's options and defaults, keeps it on the result, and returns its weights and metrics |
-| `save(path=None, *, plots=True)` | Writes the run directory and returns its path |
+| `save(path=None, *, plots=True, observables=None)` | Writes the run directory and returns its path |
+| `report(*, observables=None)` | Builds the report and returns the PDF's path; saves the run first if it has not been saved |
 
 `weights` covers all MC, including events the generator trained on. `metrics`
 and the figures use only the held-out test split, exactly as the CLI does, and
@@ -140,6 +142,33 @@ computation.
 from this package does not display in IPython (checked), and rendering has to
 happen inside the package's style, so both are the wrapper's job.
 
+### Describing the observables (requested)
+
+The jets carry titles, symbols and axis ranges (`JET_OBS`). Users can supply the
+same for their own, wherever something is drawn:
+
+```python
+obs = {"m": dcv.Observable(title="Jet Mass", symbol=r"$m$ [GeV]", xlim=(0, 75))}
+result.plot(observables=obs)
+result.report(observables=obs)
+```
+
+- `Observable(title=None, symbol=None, xlim=None, bins=None)`. Any field, or any
+  observable, may be left out. The defaults are the variable's name for both
+  texts, the full range of the two samples, and the current number of bins.
+- A key that is not one of the run's variables is an error.
+- `title` and `symbol` may contain LaTeX math. Variable names are escaped, since
+  an ordinary name like `jet_mass` is a LaTeX error.
+- `symbol` also labels the observable in the report's tables.
+- `save` and `report` record them in `artifacts/observables.json`, so
+  `deconvolve plot` and `deconvolve report` draw the same thing from the shell,
+  and `load` brings them back. The file is an input to the figures, so editing
+  it makes `report` redraw them. `plot` alone writes nothing.
+- They are presentation only: nothing here can change a weight or a score.
+- The jets' own descriptions are available as `dcv.datasets.JET_OBSERVABLES`.
+  `JET_OBS` and this share one type, so there is one way to describe an
+  observable.
+
 ### `Config`
 
 ```python
@@ -155,14 +184,26 @@ are errors. Nested scopes restore what they found, also after an exception.
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `progress` | `True` | One updating line per fit |
+| `progress` | `True` | A progress bar per fit, where there is somewhere to draw one |
 | `log_level` | `"warning"` | The `deconvolve` logger, and only that one |
 | `latex` | `"auto"` | LaTeX in figures; auto uses it if it is installed |
 | `timing` | `True` | Record phase timings for `save()` |
 
-Without LaTeX, figures use Matplotlib's own text rendering, and method names
-appear as plain words instead of a literal `\textsc{}`. Today plotting raises
-an error on such a machine (checked), so the CLI benefits too.
+**Progress.** In a terminal, `rich.progress`. In Jupyter, a small HTML bar updated
+through `IPython.display`. Anywhere else, such as a batch log, nothing. Rich
+alone will not do: in Jupyter its live display imports `ipywidgets`, and without
+it shows a warning and no bar (checked in a real kernel, rich 15.0.0). The
+IPython route was checked in the same kernel, updating from a callback inside a
+compiled `lax.scan`, as training would. The CLI keeps its log lines.
+
+**LaTeX.** It stays the default wherever it is installed, and the figures are
+unchanged there. Today a machine without it gets an error (checked). Simply
+turning it off does look bad (rendered and compared): the default wide font
+crowds the panels, the legend moves onto the histogram, and it reads
+`\textsc{Deconvolve}` literally. With Matplotlib's bundled STIX fonts and plain
+method names the layout matches the LaTeX version closely, without small caps,
+so that is the fallback. It applies to the CLI as well. The report still needs
+LaTeX. `latex=True` on a machine without it is an error.
 
 The API never calls `configure_logging`, which replaces the root handlers and
 belongs to the CLI. It prints no timing table.
@@ -196,18 +237,23 @@ That cannot work for a user's arrays, so:
 history, metrics, timings and figures, plus those of any baseline that has run.
 Loading a run and saving it elsewhere works too.
 
-## Data without truth
+## Data without truth (decided)
 
-The first real measurement will have none. Training already copes; everything
-after it assumes truth. Each of these must work at detector level alone:
+Without `z_truth` you can train, and that is all. `weights`, `weights_for`,
+`history` and `save` work. Scoring, the detector- and particle-level figures,
+the baselines and the report raise one error saying that they need `z_truth`.
+The shell commands do the same on a saved run.
 
-- `score_populations`, IBU's scoring, and `plot_levels`
-- `deconvolve evaluate`, `plot`, `baseline` and `report`; the report leaves the
-  particle-level section out
+- The check comes first, before a baseline fits anything. OmniFold would
+  otherwise train for many minutes and then fail at scoring.
+- `plot("losses")` and `plot("selection")` still work. They describe the
+  training, compare nothing with truth, and are how someone with real data
+  judges whether the fit converged. This is my reading of "you can only train".
+- `save()` leaves out the metrics and the two level figures, and says so in the
+  log.
 
-Asking for a particle-level figure or score by name still raises
-`require_truth`'s error. `z_truth` reaches only `Populations.truth`, so no
-network sees it: the critical constraint is untouched.
+`z_truth` reaches only `Populations.truth`, so no network sees it: the critical
+constraint is untouched.
 
 ## Structure
 
@@ -218,8 +264,8 @@ network sees it: the critical constraint is untouched.
 - The baselines separate the same way, into fitting on populations and handling
   a run directory. OmniFold's worker gets a temporary directory when there is
   no run.
-- `deconvolve.__all__` becomes `unfold`, `load`, `Unfolding`, `Config` and
-  `datasets`. The CLI command functions leave the package root; the console
+- `deconvolve.__all__` becomes `unfold`, `load`, `Unfolding`, `Observable`,
+  `Config` and `datasets`. The CLI command functions leave the package root; the console
   script imports from `deconvolve.cli`. Nothing in the repository imports them
   from the root.
 
@@ -238,12 +284,18 @@ network sees it: the critical constraint is untouched.
   metrics, and `deconvolve evaluate --force` rewrites the same `metrics.json`.
 - **Same files:** `save()` and `deconvolve train` produce the same file list,
   apart from `events.npz`.
-- **No truth:** fit, metrics, figures, save, all four shell commands.
+- **No truth:** fit, weights, save, load, losses and selection work; everything
+  else raises the one error, from the API and from the shell, and OmniFold does
+  so before its worker starts.
+- **Observables:** partial descriptions, an unknown key, a name with an
+  underscore, and a recorded description reaching the shell's `plot` and
+  `report`.
 - **Input:** each error above; float64, integers, 1-D, DataFrame columns
   (through a stand-in, so pandas is not a dependency); row order of `weights`.
 - **Config:** each form, nesting, restoring after an exception, and decorating
   without changing the session.
 - **Figures:** a PNG representation exists, and drawing works without LaTeX.
+- **Progress:** each of the three cases, with the Jupyter one stubbed.
 - **Quiet:** `unfold` writes nothing to the working directory and leaves the root
   logger alone.
 
@@ -255,6 +307,5 @@ the structure, data model and run directory. The page's code is run by a test.
 
 ## Left to the builder
 
-- How the progress line is drawn. It must not need `ipywidgets`.
 - Names and layout inside `deconvolve/api/`.
-- How a missing particle section is expressed in the LaTeX template.
+- The look of the HTML progress bar.
