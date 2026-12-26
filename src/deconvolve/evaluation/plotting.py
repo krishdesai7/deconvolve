@@ -258,6 +258,14 @@ def _hist_ratio_panel(
     title: str,
     overlays: Sequence[tuple[CurveStyle, EventArray]] = (),
 ) -> None:
+    """Draw one observable's histograms, and their ratios to nature below.
+
+    MC is scaled to nature's event count, as a simulation is to the data's
+    luminosity: how many events were generated sets the statistics of the MC
+    curves, not their height. Every MC weight vector has mean 1, so one factor
+    puts them all on nature's scale.
+    """
+    scale: float = len(x_nature) / len(x_mc)
     h_nature: AxesHist = cast(
         typ=AxesHist,
         val=ax.hist(
@@ -274,6 +282,7 @@ def _hist_ratio_panel(
         val=ax.hist(
             x_mc,
             bins=cast(typ=Sequence[float], val=h_nature[1]),
+            weights=np.full(shape=len(x_mc), fill_value=scale),
             histtype="stepfilled",
             alpha=ALPHA_FILL,
             color=COLOR_MC,
@@ -308,7 +317,7 @@ def _hist_ratio_panel(
             val=ax.hist(
                 x_mc,
                 bins=cast(typ=Sequence[float], val=h_nature[1]),
-                weights=weights,
+                weights=scale * weights,
                 histtype="step",
                 color=style.color,
                 linestyle=style.linestyle,

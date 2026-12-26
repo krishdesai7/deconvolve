@@ -1019,3 +1019,29 @@ class TestBaselineOverlays:
                 "IBU",
                 r"\textsc{OmniFold}",
             ]
+
+
+def test_extra_mc_is_scaled_to_the_nature_count() -> None:
+    """Five times the MC is five times the statistics, not five times the yield."""
+    nature = np.repeat(np.array([0.25, 0.75], dtype=STANDARD_PRECISION), 10)
+    mc = np.tile(nature, 5)
+    ones = np.ones_like(mc)
+    ax, ax_r = Figure().subplots(nrows=2)
+    _hist_ratio_panel(
+        ax,
+        ax_r,
+        nature,
+        mc,
+        ones,
+        [0.0, 0.5, 1.0],
+        nature_label="Data",
+        mc_label="Sim",
+        xlabel="x",
+        title="t",
+        overlays=[(ibu_overlay([ones]).style, ones)],
+    )
+    # The dashed lines are the curves; the solid one is the guide at 1.
+    ratios = [line.get_ydata() for line in ax_r.lines if line.get_linestyle() == "--"]
+    assert len(ratios) == 3  # the MC prior, Deconvolve, and the baseline
+    for ratio in ratios:
+        np.testing.assert_allclose(np.asarray(ratio, dtype=float), 1.0, rtol=1e-6)
