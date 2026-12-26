@@ -7,7 +7,7 @@ APP_LOGGER: str = "deconvolve"
 """The namespace `--log-level` governs. Every module logs under it via
 `getLogger(__name__)`, and the benchmarks name theirs `deconvolve.<script>`."""
 
-_FONT_SUBSETTER: str = "fontTools.subset"
+FONT_SUBSETTER: str = "fontTools.subset"
 """Driven by matplotlib on every PDF save. Besides its INFO stream it warns
 `TeX  NOT subset; don't know how to subset; dropped` for a font table it does
 not recognise, once or twice per figure -- harmless, and nothing a user can
@@ -50,6 +50,6 @@ def configure_logging(level: str = "INFO") -> None:
         force=True,
     )
     logging.getLogger(APP_LOGGER).setLevel(numeric_level)
-    logging.getLogger(_FONT_SUBSETTER).setLevel(
+    logging.getLogger(FONT_SUBSETTER).setLevel(
         logging.NOTSET if numeric_level <= logging.DEBUG else logging.ERROR
     )

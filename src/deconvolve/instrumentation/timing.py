@@ -118,7 +118,7 @@ class _Noop(_Open):
 _NOOP: Final[_Noop] = _Noop()
 
 
-class _Recorder:
+class Recorder:
     """Completed phases, in closing order, plus the live nesting depth."""
 
     __slots__ = ("compile_cache_warm", "depth", "names", "open", "records")
@@ -132,7 +132,7 @@ class _Recorder:
         self.compile_cache_warm: bool = any(COMPILE_CACHE_DIR.glob(pattern="*"))
 
 
-_recorder: _Recorder | None = _Recorder() if _enabled_from_env(os.environ) else None
+_recorder: Recorder | None = Recorder() if _enabled_from_env(os.environ) else None
 
 
 def is_enabled() -> bool:
@@ -146,7 +146,7 @@ def enable(active: bool = True, /) -> None:
     caller that knows better than the environment does.
     """
     global _recorder
-    _recorder = _Recorder() if active else None
+    _recorder = Recorder() if active else None
 
 
 def reset() -> None:
@@ -160,7 +160,25 @@ def reset() -> None:
     """
     global _recorder
     if _recorder is not None:
-        _recorder = _Recorder()
+        _recorder = Recorder()
+
+
+@contextmanager
+def isolated(
+    active: bool, /, recorder: Recorder | None = None
+) -> Generator[Recorder | None]:
+    """Record the block's phases apart from whatever is being recorded around it.
+
+    Into `recorder` if one is given, so that several calls can add to the same
+    record, and nowhere if not `active`.
+    """
+    global _recorder
+    outer: Recorder | None = _recorder
+    _recorder = (recorder or Recorder()) if active else None
+    try:
+        yield _recorder
+    finally:
+        _recorder = outer
 
 
 def phases() -> tuple[Phase, ...]:
@@ -207,7 +225,7 @@ def phase(
     `clock` returns seconds and is called once on entry and once on exit; it is a
     parameter so a test can pin the durations instead of racing a real clock.
     """
-    recorder: _Recorder | None = _recorder
+    recorder: Recorder | None = _recorder
     if recorder is None:
         yield _NOOP
         return
@@ -259,7 +277,7 @@ def record(name: str, seconds: float, /, *, detail: str | None = None) -> None:
 
     A no-op when timing is off, like everything else here.
     """
-    recorder: _Recorder | None = _recorder
+    recorder: Recorder | None = _recorder
     if recorder is None:
         return
     recorder.records.append(
@@ -394,11 +412,11 @@ def _merged_phases(
     return kept + fresh
 
 
-def _compile_cache_warm(recorder: _Recorder, previous: dict[str, Any], /) -> bool:
+def _compile_cache_warm(recorder: Recorder, previous: dict[str, Any], /) -> bool:
     """This pass's `compile_cache_warm` reading, or the earlier pass's if it is moot.
 
     The flag is only meaningful for a pass that actually compiled something --
-    a reload pass samples it anyway (every `_Recorder` does, unconditionally),
+    a reload pass samples it anyway (every `Recorder` does, unconditionally),
     but that reading says nothing about whether *this* pass's compile was warm
     or cold, because it never had a `compile` phase to begin with. Keep the
     training pass's reading in that case rather than overwrite it with an
@@ -417,6 +435,7 @@ def write(
     pass_name: str,
     filename: str = "timings.json",
     keep: Callable[[str], bool] | None = None,
+    recorder: Recorder | None = None,
 ) -> None:
     """Merge this pass's phases into `filename`. A no-op when timing is off
     or nothing was timed.
@@ -448,10 +467,13 @@ def write(
     children) goes in this file, so one pass can split its phases across two:
     `train` sends `SHARED_PHASES` to `SHARED_TIMINGS_FILE` and the rest here.
     A pass with nothing kept writes nothing.
+
+    `recorder` is what to write, if not the phases being recorded now.
     """
-    if _recorder is None or not _recorder.records:
+    recorder = recorder or _recorder
+    if recorder is None or not recorder.records:
         return
-    kept: list[Phase] = _kept(_ordered(_recorder.records), keep)
+    kept: list[Phase] = _kept(_ordered(recorder.records), keep)
     if not kept:
         return
     try:
@@ -474,7 +496,7 @@ def write(
         for p in kept
     ]
     phases: list[dict[str, Any]] = _merged_phases(previous, fresh)
-    warm: bool = _compile_cache_warm(_recorder, previous)
+    warm: bool = _compile_cache_warm(recorder, previous)
     payload: dict[str, Any] = {
         "total_seconds": sum(p["seconds"] for p in phases if p["depth"] == 0),
         "compile_cache_warm": warm,

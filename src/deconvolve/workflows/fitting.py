@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -170,6 +171,10 @@ def fit(
             objective=settings.objective,
             on_epoch=on_epoch,
         )
+        if on_epoch is not None:
+            # Callbacks run on a thread of their own, and the last can still be
+            # pending when the arrays are ready.
+            jax.effects_barrier()
     with phase("particle_mmd"):
         history, sigmas_particle = _finish_run(sample.splits, result)
     n_nature: int = len(sample.raw.x_data)

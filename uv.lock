@@ -438,6 +438,7 @@ dependencies = [
     { name = "msgspec" },
     { name = "numpy" },
     { name = "pyyaml" },
+    { name = "rich" },
     { name = "typer" },
 ]
 
