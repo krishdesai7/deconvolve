@@ -486,7 +486,7 @@ class TestDrawFiguresSelection:
 
         workflow._draw_figures(
             tmp_path,
-            _toy_sample(),
+            _toy_sample()._replace(dataset=DatasetName.gaussian),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
             -1,

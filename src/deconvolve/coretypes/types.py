@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from ..training import TrainState
     from .constants import STANDARD_PRECISION
+    from .observables import Observable
 
 # ---------------------------------
 # Plotting
@@ -25,9 +26,10 @@ if TYPE_CHECKING:
 
 
 class VarInfo(TypedDict):
-    xlim: tuple[float, float]
-    xlabel: str
-    symbol: str
+    """One column of a level figure: its `Observable`, and its physical scale."""
+
+    name: str
+    observable: Observable
     mu: float
     sigma: float
 

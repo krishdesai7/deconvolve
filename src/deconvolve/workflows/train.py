@@ -7,13 +7,15 @@ import msgspec
 import numpy as np
 
 from ..coretypes import (
-    JET_OBS,
+    OBSERVABLES_FILE,
     RUN_CONFIG_FILE,
     DatasetName,
     Objective,
     VarInfo,
     artifacts_dir,
+    describe,
     load_run_config,
+    read_observables,
 )
 from ..data import (
     check_truth,
@@ -37,11 +39,12 @@ from ..training.models import load_model
 from .fitting import TrainSettings, fit, write_run
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
 
-    from ..coretypes import DeconvolveModel, RunConfig
+    from ..coretypes import DeconvolveModel, Observable, RunConfig
     from ..data import Sample
     from .fitting import Fitted
 
@@ -84,18 +87,21 @@ def _generate_sample(
     )
 
 
-def _var_info(sample: Sample) -> list[VarInfo] | None:
-    """How to draw each observable, in physical units, if that is known."""
-    if sample.dataset != DatasetName.jets:
+def var_info(
+    sample: Sample, given: Mapping[str, Observable] | None = None, /
+) -> list[VarInfo] | None:
+    """How to draw each observable in its own units.
+
+    `None` for a Gaussian toy that nobody has described, which gets the
+    dimension-numbered panels instead.
+    """
+    if sample.dataset == DatasetName.gaussian and not given:
         return None
+    described: dict[str, Observable] = describe(
+        sample.dataset, sample.variables, given or {}
+    )
     return [
-        VarInfo(
-            xlim=JET_OBS[name].xlim,
-            xlabel=JET_OBS[name].xlabel,
-            symbol=JET_OBS[name].symbol,
-            mu=float(mu),
-            sigma=float(sigma),
-        )
+        VarInfo(name=name, observable=described[name], mu=float(mu), sigma=float(sigma))
         for name, (mu, sigma) in zip(sample.variables, sample.scale, strict=True)
     ]
 
@@ -132,6 +138,7 @@ def figure_inputs(run_dir: Path, /) -> dict[str, str]:
             artifacts / "history.npz",
             artifacts / "ibu_weights.npz",
             artifacts / "omnifold_weights.npz",
+            artifacts / OBSERVABLES_FILE,
         ]
     )
 
@@ -177,7 +184,7 @@ def _draw_figures(
             g,
             detector_path=artifacts / "detector_level.pdf",
             particle_path=artifacts / "particle_level.pdf",
-            var_info=_var_info(sample),
+            var_info=var_info(sample, read_observables(run_dir)),
             baselines=baselines,
             # Only the jets have an order of their own to be shown in.
             variables=(

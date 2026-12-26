@@ -23,6 +23,7 @@ from ..coretypes import (
     STANDARD_PRECISION,
     Objective,
     display_order,
+    latex_text,
 )
 from .runs import get_weights
 
@@ -36,7 +37,13 @@ if TYPE_CHECKING:
     from matplotlib.typing import RcKeyType
     from numpy.typing import NDArray
 
-    from ..coretypes import DeconvolveModel, EventArray, Populations, VarInfo
+    from ..coretypes import (
+        DeconvolveModel,
+        EventArray,
+        Observable,
+        Populations,
+        VarInfo,
+    )
     from ..data import ArrayDataset
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -134,6 +141,9 @@ SELECTION_SMOOTHING_WINDOW: Final[int] = 5
 # the axes makes a 0.4% drift look like a divergence. Fixed limits also make
 # two runs' loss plots directly comparable.
 LOSS_YLIM_FRACTION: Final[float] = 2.0**-4
+
+DEFAULT_BINS: Final[int] = 50
+"""Bins of an observable whose description does not say."""
 
 
 class _PanelSpec(NamedTuple):
@@ -423,33 +433,43 @@ class _Level(NamedTuple):
         return dim
 
 
+def _described_panel(nature: EventArray, mc: EventArray, cfg: VarInfo) -> _PanelSpec:
+    """A panel in the observable's own units, as its description asks."""
+    shown: Observable = cfg["observable"]
+    nature = nature * cfg["sigma"] + cfg["mu"]
+    mc = mc * cfg["sigma"] + cfg["mu"]
+    start, stop = shown.xlim or (
+        min(nature.min(), mc.min()),
+        max(nature.max(), mc.max()),
+    )
+    name: str = latex_text(cfg["name"])
+    return _PanelSpec(
+        nature=nature,
+        mc=mc,
+        bins=np.linspace(
+            start=start,
+            stop=stop,
+            num=(shown.bins or DEFAULT_BINS) + 1,
+            dtype=STANDARD_PRECISION,
+        ),
+        xlabel=name if shown.symbol is None else shown.symbol,
+        # No "(detector/particle level)" suffix here: at a 4-inch panel
+        # width in the grid `_plot_level` lays out, repeating it on all
+        # twelve panels made adjacent titles overlap (worst case 109.5px).
+        # `_plot_level`'s `figure.suptitle` states the level once for the
+        # whole figure instead.
+        title=name if shown.title is None else shown.title,
+    )
+
+
 def _panel_spec(level: _Level, i: int) -> _PanelSpec:
     """Decide what dimension `i` shows: the arrays, binning, and labels."""
     nature_i: EventArray = level.nature[:, i]
     mc_i: EventArray = level.mc[:, i]
-    style: _LevelStyle = level.style
     if level.var_info is not None:
-        cfg: VarInfo = level.var_info[i]
-        mu: float = cfg["mu"]
-        sigma: float = cfg["sigma"]
-        return _PanelSpec(
-            nature=nature_i * sigma + mu,
-            mc=mc_i * sigma + mu,
-            bins=np.linspace(
-                start=cfg["xlim"][0],
-                stop=cfg["xlim"][1],
-                num=21,
-                dtype=STANDARD_PRECISION,
-            ),
-            xlabel=cfg["symbol"],
-            # No "(detector/particle level)" suffix here: at a 4-inch panel
-            # width in the grid `_plot_level` lays out, repeating it on all
-            # twelve panels made adjacent titles overlap (worst case 109.5px).
-            # `_plot_level`'s `figure.suptitle` states the level once for the
-            # whole figure instead.
-            title=cfg["xlabel"],
-        )
+        return _described_panel(nature_i, mc_i, level.var_info[i])
 
+    style: _LevelStyle = level.style
     lo: STANDARD_PRECISION = (
         min(nature_i.min(), mc_i.min()) if style.bins_span_both else nature_i.min()
     )
@@ -459,7 +479,9 @@ def _panel_spec(level: _Level, i: int) -> _PanelSpec:
     return _PanelSpec(
         nature=nature_i,
         mc=mc_i,
-        bins=np.linspace(start=lo, stop=hi, num=51, dtype=STANDARD_PRECISION),
+        bins=np.linspace(
+            start=lo, stop=hi, num=DEFAULT_BINS + 1, dtype=STANDARD_PRECISION
+        ),
         xlabel=(
             f"${style.symbol}_{{{i}}}$ ({style.level} level)"
             if level.dim > 1

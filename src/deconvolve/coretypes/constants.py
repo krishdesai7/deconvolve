@@ -9,14 +9,15 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .enums import Objective
+from .observables import Observable
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from typing import Final
 
 
@@ -165,10 +166,8 @@ CACHE_FILENAMES: Final = {
 }
 
 
-class JetVarInfo(NamedTuple):
-    xlim: tuple[float, float]
-    xlabel: str
-    symbol: str
+def _jet(*, xlim: tuple[float, float], title: str, symbol: str) -> Observable:
+    return Observable(title=title, symbol=symbol, xlim=xlim, bins=20)
 
 
 LOG_RHO_FLOOR: Final = -14.0
@@ -200,36 +199,32 @@ jet and nothing else.
 
 # Covers ~99.25% of events. The remainder is a genuine tail, not an artifact.
 SDM_XLIM: Final = (-14.0, -2.0)
-JET_OBS: Final = {
-    "m": JetVarInfo(xlim=(0, 75), xlabel="Jet Mass", symbol=r"$m$ [GeV]"),
-    "M": JetVarInfo(xlim=(0, 80), xlabel="Jet Constituent Multiplicity", symbol=r"$M$"),
-    "w": JetVarInfo(xlim=(0, 0.6), xlabel="Jet Width", symbol=r"$w$"),
-    "tau21": JetVarInfo(
+JET_OBS: Final[Mapping[str, Observable]] = {
+    "m": _jet(xlim=(0, 75), title="Jet Mass", symbol=r"$m$ [GeV]"),
+    "M": _jet(xlim=(0, 80), title="Jet Constituent Multiplicity", symbol=r"$M$"),
+    "w": _jet(xlim=(0, 0.6), title="Jet Width", symbol=r"$w$"),
+    "tau21": _jet(
         xlim=(0, 1.2),
-        xlabel=r"$N$-subjettiness Ratio",
+        title=r"$N$-subjettiness Ratio",
         symbol=r"$\tau_{21}^{(\beta=1)}$",
     ),
-    "zg": JetVarInfo(
-        xlim=(0, 0.5), xlabel="Groomed Jet Momentum Fraction", symbol=r"$z_g$"
-    ),
-    "sdm": JetVarInfo(xlim=SDM_XLIM, xlabel="Soft Drop Jet Mass", symbol=r"$\ln\rho$"),
-    "q": JetVarInfo(xlim=(-0.5, 0.5), xlabel="Jet Charge", symbol=r"$q$"),
-    "f_ch": JetVarInfo(xlim=(0, 1), xlabel="Jet Charge Fraction", symbol=r"$f_{ch}$"),
+    "zg": _jet(xlim=(0, 0.5), title="Groomed Jet Momentum Fraction", symbol=r"$z_g$"),
+    "sdm": _jet(xlim=SDM_XLIM, title="Soft Drop Jet Mass", symbol=r"$\ln\rho$"),
+    "q": _jet(xlim=(-0.5, 0.5), title="Jet Charge", symbol=r"$q$"),
+    "f_ch": _jet(xlim=(0, 1), title="Jet Charge Fraction", symbol=r"$f_{ch}$"),
     # `w` is the angularity lambda^1_1, so `lha` (beta = 1/2) and `ang2`
     # (beta = 2) complete the family around it. `ang2` is close to
     # m^2 / (pT R)^2, which is why it is the most promising of these for
     # constraining the jet-mass response.
-    "lha": JetVarInfo(
-        xlim=(0, 0.8), xlabel="Les Houches Angularity", symbol=r"$\lambda^{1}_{0.5}$"
+    "lha": _jet(
+        xlim=(0, 0.8), title="Les Houches Angularity", symbol=r"$\lambda^{1}_{0.5}$"
     ),
-    "ang2": JetVarInfo(
-        xlim=(0, 0.3), xlabel="Jet Angularity", symbol=r"$\lambda^{1}_{2}$"
+    "ang2": _jet(xlim=(0, 0.3), title="Jet Angularity", symbol=r"$\lambda^{1}_{2}$"),
+    "ptd": _jet(
+        xlim=(0.1, 1), title="Transverse Momentum Dispersion", symbol=r"$p_T^D$"
     ),
-    "ptd": JetVarInfo(
-        xlim=(0.1, 1), xlabel="Transverse Momentum Dispersion", symbol=r"$p_T^D$"
-    ),
-    "n_ch": JetVarInfo(
-        xlim=(0, 50), xlabel="Charged Constituent Multiplicity", symbol=r"$n_{ch}$"
+    "n_ch": _jet(
+        xlim=(0, 50), title="Charged Constituent Multiplicity", symbol=r"$n_{ch}$"
     ),
 }
 

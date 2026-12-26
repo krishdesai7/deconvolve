@@ -317,9 +317,8 @@ def _var_info_for(variables: tuple[str, ...]) -> list[dict[str, object]]:
     """One `VarInfo`-shaped dict per column, in column (not display) order."""
     return [
         {
-            "xlim": JET_OBS[name].xlim,
-            "xlabel": JET_OBS[name].xlabel,
-            "symbol": JET_OBS[name].symbol,
+            "name": name,
+            "observable": JET_OBS[name],
             "mu": 0.0,
             "sigma": 1.0,
         }

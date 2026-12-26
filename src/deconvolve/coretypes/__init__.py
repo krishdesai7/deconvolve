@@ -46,13 +46,19 @@ from .constants import (
     SUBSTRUCTURE_VARIABLES,
     TRUTH_SENTINEL,
     ZENODO_RECORD,
-    JetVarInfo,
     artifacts_dir,
     display_order,
     figure_pages,
 )
+from .descriptions import (
+    OBSERVABLES_FILE,
+    describe,
+    read_observables,
+    write_observables,
+)
 from .enums import DatasetName, LogLevel, Objective, Resample
 from .events import ZXY, DatasetSplits, Events, MissingTruthError, Populations, Split
+from .observables import Observable, latex_text
 from .results import IBUResult, UnfoldingPopulations, VariableOutcome
 from .types import (
     DeconvolveModel,
@@ -94,6 +100,7 @@ __all__: Final[Sequence[str]] = (
     "LOG_RHO_FLOOR",
     "METRIC_DISPLAY_SCALE",
     "N_FILES",
+    "OBSERVABLES_FILE",
     "PANELS_PER_PAGE",
     "PANEL_COLUMNS",
     "PANEL_WIDTH_INCHES",
@@ -117,7 +124,6 @@ __all__: Final[Sequence[str]] = (
     "GenGradFn",
     "GradsAndAux",
     "IBUResult",
-    "JetVarInfo",
     "JointMetricRecord",
     "KerasVariable",
     "LogLevel",
@@ -125,6 +131,7 @@ __all__: Final[Sequence[str]] = (
     "MissingTruthError",
     "Nested",
     "Objective",
+    "Observable",
     "Populations",
     "Resample",
     "RunConfig",
@@ -138,13 +145,17 @@ __all__: Final[Sequence[str]] = (
     "artifacts_dir",
     "configs",
     "constants",
+    "describe",
     "display_order",
     "enums",
     "events",
     "figure_pages",
+    "latex_text",
     "load_run_config",
     "mc_sample_count",
+    "read_observables",
     "results",
     "types",
+    "write_observables",
     "write_run_config",
 )
