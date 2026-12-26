@@ -146,7 +146,7 @@ def load_jet_dataset(
     """Build jet splits with column `i` taken from `variables[i]`.
 
     `variables` is a `Sequence` and the order is load-bearing: it is the column
-    order of every array downstream, `_save_run` records it, and a later
+    order of every array downstream, `write_run` records it, and a later
     `deconvolve evaluate` or `deconvolve baseline ibu` must reproduce it exactly
     to label those columns --- or to feed a trained generator its own features.
     Passing a `set` or `frozenset` here is a bug, not a convenience: its

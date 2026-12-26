@@ -51,7 +51,7 @@ Only `src/deconvolve/data/device.py` is device-resident.
 
 For `--dataset jets`, the list of observables is an **ordering**, carried as a
 `tuple[str, ...]` and never as a set. `load_jet_dataset` fills column `i` from
-`variables[i]`; `_save_run` records that order in `config.json`; and
+`variables[i]`; `write_run` records that order in `config.json`; and
 `deconvolve evaluate` and the baselines read the recorded list back **as a list**,
 in order.
 

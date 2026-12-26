@@ -780,7 +780,7 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     # curves on `losses.pdf`.
     assert set(history) == {"train_d", "train_g", "val_d", "val_mmd", "val_ess"}
     # History values are only SupportsFloat, as the rest of the pipeline reads
-    # them: `plot_losses` and `_save_run` both name a dtype to convert them.
+    # them: `plot_losses` and `write_run` both name a dtype to convert them.
     curves: dict[str, EventArray] = {
         k: np.array(object=v, dtype=STANDARD_PRECISION) for k, v in history.items()
     }

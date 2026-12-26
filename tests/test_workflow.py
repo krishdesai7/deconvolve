@@ -41,6 +41,7 @@ from deconvolve.evaluation.evaluate import evaluate_run
 from deconvolve.evaluation.runs import load_splits
 from deconvolve.training.engine import train
 from deconvolve.training.state import TrainResult
+from deconvolve.workflows import fitting
 from deconvolve.workflows import train as workflow
 
 from tests._api import toy_arrays
@@ -160,10 +161,10 @@ def _write_run(
 
 
 @pytest.mark.writes_default_cache
-def test_load_run_reads_a_config_written_by_save_run(
+def test_load_run_reads_a_config_written_by_write_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_heavy: Recorded
 ) -> None:
-    """The round trip that matters: what _save_run writes, run() must read."""
+    """The round trip that matters: what write_run writes, run() must read."""
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
@@ -361,7 +362,7 @@ class TestParticleCurve:
             seed=0,
         )
 
-        assert workflow._particle_curve(splits, result=stub) is None
+        assert fitting._particle_curve(splits, result=stub) is None
 
     @pytest.mark.slow
     def test_returns_a_curve_with_truth(self) -> None:
@@ -386,7 +387,7 @@ class TestParticleCurve:
             splits, dim=1, n_epochs=3, hidden_units=8, n_layers=1, seed=5
         )
 
-        curve: tuple[list[float], tuple[float, ...]] | None = workflow._particle_curve(
+        curve: tuple[list[float], tuple[float, ...]] | None = fitting._particle_curve(
             splits, result
         )
 
@@ -600,7 +601,7 @@ def test_reload_sources_best_epoch_from_recorded_config(
 class TestNewRunDir:
     """Where a run lands, and what happens when two of them want one place.
 
-    `_save_run` used to build the path inline as a second-resolution UTC
+    `write_run` used to build the path inline as a second-resolution UTC
     timestamp and `mkdir(exist_ok=True)`. A packed sweep launches runs of
     identical shape at once, so several finish inside the same second: the
     losers were overwritten with no error and no way to tell afterwards which
@@ -612,7 +613,7 @@ class TestNewRunDir:
     def test_explicit_directory_is_created_and_returned(self, tmp_path: Path) -> None:
         wanted: Path = tmp_path / "hp_lrg" / "lrg1e-4_seed00"
 
-        assert workflow._new_run_dir(explicit=wanted) == wanted
+        assert fitting._new_run_dir(explicit=wanted) == wanted
         assert wanted.is_dir()
 
     def test_explicit_directory_refuses_to_overwrite_a_finished_run(
@@ -623,7 +624,7 @@ class TestNewRunDir:
         _ = (occupied / "config.json").write_text(data="{}")
 
         with pytest.raises(expected_exception=FileExistsError, match="seed00"):
-            _ = workflow._new_run_dir(explicit=occupied)
+            _ = fitting._new_run_dir(explicit=occupied)
 
     def test_explicit_directory_accepts_a_path_the_launcher_pre_made(
         self, tmp_path: Path
@@ -632,15 +633,15 @@ class TestNewRunDir:
         empty: Path = tmp_path / "arm" / "seed00"
         empty.mkdir(parents=True)
 
-        assert workflow._new_run_dir(explicit=empty) == empty
+        assert fitting._new_run_dir(explicit=empty) == empty
 
     def test_default_directories_do_not_collide_within_one_second(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(tmp_path)
 
-        first: Path = workflow._new_run_dir(explicit=None)
-        second: Path = workflow._new_run_dir(explicit=None)
+        first: Path = fitting._new_run_dir(explicit=None)
+        second: Path = fitting._new_run_dir(explicit=None)
 
         assert first != second
         assert first.is_dir()

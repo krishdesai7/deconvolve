@@ -226,6 +226,7 @@ def _make_epoch(
     *,
     n_epochs: int,
     log_every: int,
+    on_epoch: Callable[[int], None] | None = None,
 ) -> EpochFn:
     """Build the pure ``(RunCarry, epoch) -> (RunCarry, outputs)`` scan body.
 
@@ -249,6 +250,10 @@ def _make_epoch(
             float(val_d),
         )
 
+    def _report(epoch: Int[Array, ""]) -> None:
+        if on_epoch is not None:
+            on_epoch(int(epoch) + 1)
+
     def epoch(
         carry: RunCarry, epoch_idx: Int[Array, ""]
     ) -> tuple[RunCarry, EpochOutputs]:
@@ -262,6 +267,8 @@ def _make_epoch(
             ),
             false_fun=lambda: None,
         )
+        if on_epoch is not None:
+            jax.debug.callback(_report, epoch_idx, ordered=True)
         row: Float[Array, " 3"] = jnp.stack(arrays=[train_d, train_g, val_d])
         params = EpochParams(
             g_trainable=state.g_trainable,
@@ -425,6 +432,7 @@ def train(
     *,
     objective: Objective = Objective.bce,
     fused: bool = True,
+    on_epoch: Callable[[int], None] | None = None,
 ) -> TrainResult:
     """Train the generator and discriminator, then select a checkpoint.
 
@@ -462,6 +470,8 @@ def train(
             `for` for debugging. The two must train identically and select the
             same epoch; only the recorded `val_d` may differ, by float32
             rounding, since XLA can order that reduction differently.
+        on_epoch: Called from inside the running program with the number of
+            epochs done so far, for a progress display.
     """
     _check_class_counts(splits)
     _use_compilation_cache()
@@ -505,7 +515,12 @@ def train(
     )
     evaluate: Evaluate = _make_eval(eval_step, objective)
     epoch: EpochFn = _make_epoch(
-        data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every
+        data,
+        one_pass,
+        evaluate,
+        n_epochs=n_epochs,
+        log_every=log_every,
+        on_epoch=on_epoch,
     )
 
     # Batch order follows `data_seed`, not the init seed: an ensemble loop over
