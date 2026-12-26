@@ -23,6 +23,7 @@ from ..coretypes import (
     DatasetSplits,
     Events,
     Populations,
+    mc_sample_count,
 )
 from ..instrumentation import note
 from .datasets import DeconvolveDataset
@@ -79,6 +80,8 @@ def load_jet_dataset(
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
+    *,
+    mc_ratio: float = 1.0,
 ) -> tuple[
     DatasetSplits, int, dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
 ]:
@@ -99,19 +102,21 @@ def load_jet_dataset(
     leakage and preserve correlations.
 
     Args:
-        n_samples: Number of events to use per class (data and MC).
+        n_samples: Number of nature events to use.
         batch_size: Batch size for the returned splits.
         cache_dir: Directory containing per-variable `.npz` files.
         variables: Which substructure variables to use, **in column order**.
         seed: Dataset seed, controlling the shuffle, the train/val/test split
             and the per-epoch batch order. Independent of the weight-init
             seed passed to `train`.
+        mc_ratio: MC events per nature event; see `mc_sample_count`.
 
     Returns:
         The splits, the feature dimensionality, and the standardization
             parameters `{var_name: (mu, sigma)}`.
     """
     _reject_unordered(variables)
+    n_mc: int = mc_sample_count(n_samples, mc_ratio)
     # A cache downloaded before the observables were computed in
     # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
     # still works. The standardization statistics below are float32 reductions
@@ -128,17 +133,23 @@ def load_jet_dataset(
     n_features: int = len(variables)
 
     with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
-        n_avail: int = min(
-            len(cast(typ="NDArray[np.floating]", val=f["z_true"])),
-            len(cast(typ="NDArray[np.floating]", val=f["z_gen"])),
+        nature_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_true"]))
+        mc_avail: int = len(cast(typ="NDArray[np.floating]", val=f["z_gen"]))
+    if n_samples > nature_avail:
+        raise ValueError(
+            f"requested {n_samples} nature events but only {nature_avail} are available"
         )
-    if n_samples > n_avail:
-        raise ValueError(f"Requested {n_samples} samples but only {n_avail} available")
+    if n_mc > mc_avail:
+        raise ValueError(
+            f"requested {n_mc} MC events (n_samples={n_samples} times "
+            f"mc_ratio={mc_ratio:g}) but only {mc_avail} are available"
+        )
+    logger.info("%d nature and %d MC events", n_samples, n_mc)
 
     z_true: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_data: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
+    z_gen: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
+    x_sim: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
 
     std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = {}
     for i, var in enumerate(iterable=variables):
@@ -148,8 +159,8 @@ def load_jet_dataset(
             )
             z_true[:, i] = col["z_true"][:n_samples]
             x_data[:, i] = col["x_data"][:n_samples]
-            z_gen[:, i] = col["z_gen"][:n_samples]
-            x_sim[:, i] = col["x_sim"][:n_samples]
+            z_gen[:, i] = col["z_gen"][:n_mc]
+            x_sim[:, i] = col["x_sim"][:n_mc]
 
         # Standardize using MC gen-level statistics only
         mu: STANDARD_PRECISION = z_gen[:, i].mean()

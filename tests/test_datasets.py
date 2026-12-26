@@ -540,3 +540,30 @@ class TestCacheDirIsRelocatable:
         absent. `Path("")` is `Path(".")`, so taking it literally would scatter
         the cache into whatever directory each job happened to start in."""
         assert self._with("", monkeypatch) == Path(".cache")
+
+
+def test_more_mc_leaves_the_nature_sample_unchanged(tmp_path: Path) -> None:
+    cfg = {
+        "mu_gen": [0.0],
+        "mu_true": [0.5],
+        "sigma_gen": 1.0,
+        "sigma_true": 0.9,
+        "sigma_detector": 0.5,
+    }
+    path = _write_config(cfg, tmp_path)
+    ds = DeconvolveDataset(batch_size=64, seed=42, cache_dir=tmp_path / "cache")
+
+    def sample(ratio: float) -> Populations:
+        splits = ds.generate_gaussian_dataset(
+            config_path=path, n_samples=500, mc_ratio=ratio
+        )
+        return splits.select(Split.ALL).partition()
+
+    one, three, again = sample(1.0), sample(3.0), sample(3.0)
+    assert (len(three.data), len(three.mc)) == (500, 1500)
+    np.testing.assert_array_equal(
+        np.sort(one.data, axis=0), np.sort(three.data, axis=0)
+    )
+    np.testing.assert_array_equal(three.mc.x, again.mc.x)
+    # One cache file per ratio: the second must not be served the first's.
+    assert len(list((tmp_path / "cache").glob("gaussian_*.npz"))) == 2

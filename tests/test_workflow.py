@@ -200,10 +200,11 @@ def test_load_run_forwards_recorded_seed_and_size(
             *,
             params: GaussianConfig | None = None,
             n_samples: int = 10**6,
+            mc_ratio: float = 1.0,
         ) -> DatasetSplits:
             seen["n_samples"] = n_samples
             return super().generate_gaussian_dataset(
-                config_path, params=params, n_samples=n_samples
+                config_path, params=params, n_samples=n_samples, mc_ratio=mc_ratio
             )
 
     monkeypatch.setattr(target=workflow, name="DeconvolveDataset", value=Recording)

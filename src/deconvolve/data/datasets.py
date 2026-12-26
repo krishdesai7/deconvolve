@@ -19,6 +19,7 @@ from ..coretypes import (
     Events,
     GaussianConfig,
     Populations,
+    mc_sample_count,
 )
 from ..instrumentation import note
 from .config import parse_gaussian_config
@@ -89,10 +90,14 @@ def _draw_gaussian(
     cov_gen: NDArray[EXTENDED_PRECISION],
     cov_detector: NDArray[EXTENDED_PRECISION],
     n_samples: int,
+    n_mc: int,
 ) -> tuple[
-    Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"]
+    Float[Array, "n d"], Float[Array, "m d"], Float[Array, "n d"], Float[Array, "m d"]
 ]:
     """Draw the four Gaussian populations: `(z_true, z_gen, x_data, x_sim)`.
+
+    `n_samples` nature events and `n_mc` MC events. Each population has its own
+    key, so the nature sample does not depend on how much MC accompanies it.
 
     Runs on the default device. Sharing a node is handled by the launchers,
     which give each step exactly one visible GPU via `srun --gpus-per-task=1`,
@@ -116,8 +121,8 @@ def _draw_gaussian(
         z_true: Float[Array, "n d"] = jax.random.multivariate_normal(
             k_true, mu_true, cov_true, shape=(n_samples,), method="svd"
         )
-        z_gen: Float[Array, "n d"] = jax.random.multivariate_normal(
-            k_gen, mu_gen, cov_gen, shape=(n_samples,), method="svd"
+        z_gen: Float[Array, "m d"] = jax.random.multivariate_normal(
+            k_gen, mu_gen, cov_gen, shape=(n_mc,), method="svd"
         )
 
         smear: Float[Array, "d d"] = jnp.linalg.cholesky(jnp.asarray(a=cov_detector)).T
@@ -125,7 +130,7 @@ def _draw_gaussian(
         x_data: Float[Array, "n d"] = (
             z_true + jax.random.normal(key=k_data, shape=z_true.shape) @ smear
         )
-        x_sim: Float[Array, "n d"] = (
+        x_sim: Float[Array, "m d"] = (
             z_gen + jax.random.normal(key=k_sim, shape=z_gen.shape) @ smear
         )
     return z_true, z_gen, x_data, x_sim
@@ -219,7 +224,7 @@ class DeconvolveDataset:
             return [DeconvolveDataset._round_nested(v, ndigits) for v in obj]
         return float(np.round(a=float(obj), decimals=ndigits))
 
-    def _cache_key(self, parsed: GaussianConfig, n_samples: int) -> str:
+    def _cache_key(self, parsed: GaussianConfig, n_samples: int, n_mc: int) -> str:
         """Hash the promoted covariance matrices for a canonical cache key."""
         key_data: dict[str, Nested[float] | str] = {
             "mu_gen": self._round_nested(parsed.mu_gen.tolist()),
@@ -228,6 +233,7 @@ class DeconvolveDataset:
             "cov_true": self._round_nested(parsed.cov_true.tolist()),
             "cov_detector": self._round_nested(parsed.cov_detector.tolist()),
             "n_samples": n_samples,
+            "n_mc": n_mc,
             "seed": self.seed,
             "rng": _RNG_VERSION,
             # Without this a float32 and a float64 run share one file
@@ -239,8 +245,8 @@ class DeconvolveDataset:
             json.dumps(obj=key_data, sort_keys=True).encode(encoding="utf-8")
         ).hexdigest()[:16]
 
-    def _cache_path(self, parsed: GaussianConfig, n_samples: int) -> Path:
-        cache_key: str = self._cache_key(parsed, n_samples)
+    def _cache_path(self, parsed: GaussianConfig, n_samples: int, n_mc: int) -> Path:
+        cache_key: str = self._cache_key(parsed, n_samples, n_mc)
         return self.cache_dir / f"gaussian_{cache_key}.npz"
 
     def _order(self, data: ZXY) -> NDArray[np.intp]:
@@ -300,6 +306,7 @@ class DeconvolveDataset:
         *,
         params: GaussianConfig | None = None,
         n_samples: int = 10**6,
+        mc_ratio: float = 1.0,
     ) -> DatasetSplits:
         """Generate (or load from cache) a Gaussian dataset and split it.
 
@@ -308,7 +315,8 @@ class DeconvolveDataset:
         Args:
             config_path: A Gaussian YAML config file.
             params: An already-parsed config, in place of `config_path`.
-            n_samples: Number of samples per class (data and MC).
+            n_samples: Number of nature events.
+            mc_ratio: MC events per nature event; see `mc_sample_count`.
         """
         # Written as a nested check rather than a single XOR so that each branch
         # narrows the argument it goes on to use.
@@ -320,11 +328,13 @@ class DeconvolveDataset:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:
             parsed = parse_gaussian_config(config_path)
+        n_mc: int = mc_sample_count(n_samples, mc_ratio)
+        logger.info("%d nature and %d MC events", n_samples, n_mc)
 
         # `_draw_gaussian` runs at the EXTENDED_PRECISION the config was parsed in; the
         # sample narrows to STANDARD_PRECISION once, on the way out, so the Cholesky
         # smear inside the draw never loses precision to an earlier cast.
-        cache_path: Path = self._cache_path(parsed, n_samples)
+        cache_path: Path = self._cache_path(parsed, n_samples, n_mc)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         if cache_path.exists():
@@ -348,6 +358,7 @@ class DeconvolveDataset:
                 cov_gen=parsed.cov_gen,
                 cov_detector=parsed.cov_detector,
                 n_samples=n_samples,
+                n_mc=n_mc,
             )
 
             data: ZXY = Populations(

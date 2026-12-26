@@ -8,6 +8,7 @@ with the validated object.
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import TYPE_CHECKING, Annotated, NamedTuple
 
@@ -77,6 +78,22 @@ class GaussianConfig(NamedTuple):
             cov_true=self.cov_true.tolist(),
             cov_detector=self.cov_detector.tolist(),
         )
+
+
+def mc_sample_count(n_samples: int, mc_ratio: float, /) -> int:
+    """How many MC events accompany `n_samples` nature events.
+
+    The one place the product is rounded, so a run, its reload and its baselines
+    cannot disagree about the size of the sample.
+    """
+    if not (math.isfinite(mc_ratio) and mc_ratio > 0):
+        raise ValueError(f"mc_ratio must be finite and positive, got {mc_ratio}")
+    n_mc: int = round(n_samples * mc_ratio)
+    if n_mc < 1:
+        raise ValueError(
+            f"n_samples={n_samples} with mc_ratio={mc_ratio:g} leaves no MC events"
+        )
+    return n_mc
 
 
 _Positive = Annotated[int, msgspec.Meta(gt=0)]

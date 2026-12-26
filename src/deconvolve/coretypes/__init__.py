@@ -16,6 +16,7 @@ from .configs import (
     GaussianParams,
     RunConfig,
     load_run_config,
+    mc_sample_count,
     write_run_config,
 )
 from .constants import (
@@ -141,6 +142,7 @@ __all__: Final[Sequence[str]] = (
     "events",
     "figure_pages",
     "load_run_config",
+    "mc_sample_count",
     "results",
     "types",
     "write_run_config",

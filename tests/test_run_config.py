@@ -14,6 +14,7 @@ from deconvolve.coretypes import (
     Objective,
     RunConfig,
     load_run_config,
+    mc_sample_count,
     write_run_config,
 )
 from deconvolve.data import gaussian_config_from_params
@@ -178,3 +179,30 @@ class TestGaussianParams:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             _ = gaussian_config_from_params(self._params(**overrides))
+
+
+@pytest.mark.parametrize(
+    ("n", "ratio", "expected"),
+    [
+        (100, 1.0, 100),
+        (100_000, 5.0, 500_000),
+        (300, 1.5, 450),
+        (100, 0.25, 25),
+        (3, 1 / 3, 1),
+    ],
+)
+def test_the_mc_count_is_the_rounded_product(
+    n: int, ratio: float, expected: int
+) -> None:
+    assert mc_sample_count(n, ratio) == expected
+
+
+@pytest.mark.parametrize("ratio", [0.0, -1.0, float("nan"), float("inf")])
+def test_a_ratio_that_is_not_finite_and_positive_is_refused(ratio: float) -> None:
+    with pytest.raises(ValueError, match="mc_ratio must be finite and positive"):
+        _ = mc_sample_count(100, ratio)
+
+
+def test_a_ratio_that_leaves_no_mc_is_refused() -> None:
+    with pytest.raises(ValueError, match="no MC events"):
+        _ = mc_sample_count(10, 0.01)
