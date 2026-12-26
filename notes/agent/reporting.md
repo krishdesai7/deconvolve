@@ -20,7 +20,7 @@ the PDF's did. `artifacts/inputs.json` (`reporting/inputs.py`) holds one SHA-256
 per input for each of the two:
 
 - figures: `config.json`, `generator.keras`, `history.npz` and whichever
-  `*_weights.npz` exist. Written by `_draw_figures`, so `train`, `plot` and
+  `*_weights.npz` exist. Written by `draw_figures`, so `train`, `plot` and
   `report` all keep it current.
 - `report.pdf`: the rendered LaTeX, which already contains every metric, timing
   and template change, plus the figure PDFs. The absolute figure path is

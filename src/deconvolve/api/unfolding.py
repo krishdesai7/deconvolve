@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import copy
+import json
+import logging
 import math
 import operator
 from functools import cached_property
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast, get_args
 
 import jax.numpy as jnp
@@ -18,16 +21,32 @@ from ..baselines import (
     fit_ibu,
     fit_omnifold,
     ibu_metrics,
+    read_ibu,
+    read_omnifold,
+    write_ibu,
+    write_omnifold,
 )
 from ..baselines._shared import split_populations
 from ..coretypes import (
+    ARTIFACTS_DIR,
     DEFAULT_PURITY_THRESHOLD,
+    RUN_CONFIG_FILE,
     STANDARD_PRECISION,
     DatasetName,
     MissingTruthError,
     Objective,
+    describe,
+    load_run_config,
+    read_observables,
+    write_observables,
 )
-from ..data import coerce_events, sample_from_events, standardize_like
+from ..data import (
+    check_truth,
+    coerce_events,
+    load_sample,
+    sample_from_events,
+    standardize_like,
+)
 from ..evaluation import (
     ibu_overlay,
     level_figures,
@@ -36,15 +55,26 @@ from ..evaluation import (
     score_run,
     selection_figure,
 )
+from ..evaluation.evaluate import METRICS_FILE, write_metrics
 from ..evaluation.runs import get_weights, raw_weights
-from ..instrumentation import epoch_progress, phase, session
+from ..instrumentation import (
+    SHARED_PHASES,
+    SHARED_TIMINGS_FILE,
+    epoch_progress,
+    phase,
+    session,
+    write,
+)
 from ..instrumentation.settings import current
-from ..workflows.fitting import TrainSettings, fit
-from ..workflows.train import var_info
+from ..training.models import load_model
+from ..workflows.fitting import TrainSettings, copy_run, fit, write_run
+from ..workflows.report import figures_to_redraw, report_run, stale_figures
+from ..workflows.train import draw_figures, load_history, var_info
 from .plots import Plot
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from logging import Logger
     from typing import Any, SupportsFloat, SupportsIndex
 
     from matplotlib.figure import Figure
@@ -65,7 +95,10 @@ if TYPE_CHECKING:
     from ..instrumentation import Recorder
     from ..workflows.fitting import Fitted
 
+logger: Logger = logging.getLogger(name=__name__)
+
 type Level = Literal["detector", "particle"]
+type BaselineName = Literal["ibu", "omnifold"]
 type FigureKind = Literal["detector", "particle", "losses", "selection"]
 
 
@@ -92,10 +125,10 @@ class _Ran[T](NamedTuple):
 
 
 class Unfolding:
-    """A trained unfolding, returned by `unfold`.
+    """A trained unfolding, returned by `unfold` and by `load`.
 
-    Nothing is written to disk unless you ask. Running a baseline adds it to
-    later figures; otherwise a result does not change.
+    Nothing is written to disk until `save` or `report`. Running a baseline adds
+    it to later figures and to what is saved; otherwise a result does not change.
     """
 
     def __init__(
@@ -105,6 +138,7 @@ class Unfolding:
         fitted: Fitted | None = None,
         sample: Sample | None = None,
         recorder: Recorder | None = None,
+        run_dir: Path | None = None,
     ) -> None:
         self._config: RunConfig = config
         self._fitted: Fitted | None = fitted
@@ -112,6 +146,10 @@ class Unfolding:
         self._recorder: Recorder | None = recorder
         self._ran_ibu: _Ran[IBUResult] | None = None
         self._ran_omnifold: _Ran[OmniFoldResult] | None = None
+        # The run directory this result came from or was last saved to, and which
+        # of the baselines above it does not have yet.
+        self._run_dir: Path | None = run_dir
+        self._unwritten: set[BaselineName] = set()
 
     @property
     def config(self) -> RunConfig:
@@ -207,7 +245,9 @@ class Unfolding:
             levels: tuple[Level, ...] = (
                 ("detector", "particle") if kind is None else (kind,)
             )
-            info: list[VarInfo] | None = var_info(self._sample, observables or {})
+            info: list[VarInfo] | None = var_info(
+                self._sample, self._described(observables)
+            )
             return Plot.draw(lambda: self._level_figures(levels, info))
 
     def ibu(
@@ -234,6 +274,7 @@ class Unfolding:
                 purity_threshold=STANDARD_PRECISION(purity_threshold),
             )
         self._ran_ibu = _Ran(result, recorder)
+        self._unwritten.add("ibu")
         return Baseline(result.weights, ibu_metrics(result))
 
     def omnifold(
@@ -266,7 +307,75 @@ class Unfolding:
                 batch_size=_count("batch_size", batch_size),
             )
         self._ran_omnifold = _Ran(result, recorder)
+        self._unwritten.add("omnifold")
         return Baseline(result.weights, result.metrics)
+
+    def save(
+        self,
+        path: str | Path | None = None,
+        *,
+        plots: bool = True,
+        observables: Mapping[str, Observable] | None = None,
+    ) -> Path:
+        """Write a run directory, as `deconvolve train` does, and return its path.
+
+        Your events are stored in it too, so that every `deconvolve` command
+        works on it. Without `z_truth` there are no metrics or level figures.
+
+        Args:
+            path: Where. By default a directory under `runs/` named by the time.
+            plots: Draw the figures. `deconvolve plot` can do it later.
+            observables: How to present each observable, by name. Recorded with
+                the run, for its figures and its report.
+
+        Raises:
+            FileExistsError: There is a run at `path` already.
+        """
+        shown: dict[str, Observable] = self._described(observables)
+        target: Path | None = None if path is None else Path(path)
+        truth: bool = self._has_truth()
+        metrics: dict[str, Any] | None = self._metrics if truth else None
+        with session(self._saving_recorder()) as recorder:
+            run_dir: Path = self._write_run(target, metrics)
+            if shown:
+                _ = write_observables(run_dir, shown)
+            # Absolute, since the caller may change directory before the next use.
+            self._run_dir = run_dir.resolve()
+            self._unwritten.clear()
+            if plots and stale_figures(run_dir):
+                self._draw(run_dir)
+        self._write_timings(run_dir, recorder)
+        return run_dir
+
+    def report(self, *, observables: Mapping[str, Observable] | None = None) -> Path:
+        """Build the PDF report, and return its path. This needs LaTeX.
+
+        It is part of a run directory, so a result that has not been saved is
+        saved first, under `runs/`. Baselines run since are included.
+
+        Args:
+            observables: How to present each observable, by name. Recorded with
+                the run.
+
+        Raises:
+            MissingTruthError: There is no `z_truth` to report against.
+        """
+        self._check_truth()
+        shown: dict[str, Observable] = self._described(observables)
+        if self._run_dir is None:
+            _ = self.save(plots=False)
+        run_dir: Path = self._saved_at()
+        with session() as recorder:
+            self._write_baselines(run_dir, self._unwritten)
+            self._unwritten.clear()
+            if observables is not None:
+                _ = write_observables(run_dir, shown)
+            if figures_to_redraw(run_dir, self._config):
+                self._draw(run_dir)
+        # Before the report, which prints them.
+        _write_shared_timings(run_dir, recorder, during="plot")
+        with session():
+            return report_run(run_dir)
 
     def __repr__(self) -> str:
         config: RunConfig = self._config
@@ -291,19 +400,31 @@ class Unfolding:
             lines.append(f"  baselines: {', '.join(baselines)}")
         return "\n".join(lines)
 
-    # What a result is made of. A fit has it in memory.
+    # What a result is made of. A fit has it in memory; a loaded run reads or
+    # rebuilds each part the first time it is needed.
+
+    def _saved_at(self) -> Path:
+        """The run directory, which a loaded run always has."""
+        return cast(typ="Path", val=self._run_dir)
 
     @cached_property
     def _sample(self) -> Sample:
-        return cast(typ="Sample", val=self._given_sample)
+        if self._given_sample is not None:
+            return self._given_sample
+        with session():
+            return load_sample(self._config, self._saved_at())
 
     @cached_property
     def _generator(self) -> DeconvolveModel:
-        return cast(typ="Fitted", val=self._fitted).result.g
+        if self._fitted is not None:
+            return self._fitted.result.g
+        return load_model(self._saved_at() / ARTIFACTS_DIR / "generator.keras")
 
     @cached_property
     def _history(self) -> dict[str, list[float]]:
-        return cast(typ="Fitted", val=self._fitted).history
+        if self._fitted is not None:
+            return self._fitted.history
+        return load_history(self._saved_at())
 
     @cached_property
     def _weights_and_mean(self) -> tuple[EventArray, float]:
@@ -316,20 +437,114 @@ class Unfolding:
     @cached_property
     def _metrics(self) -> dict[str, Any]:
         self._check_truth()
+        if self._fitted is None:
+            path: Path = self._saved_at() / ARTIFACTS_DIR / METRICS_FILE
+            if path.exists():
+                saved: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+                return saved
         with session(self._recorder), phase("evaluate"):
             return score_run(
                 self._generator, self._sample.splits, self._sample.variables
             )
 
     def _ibu_result(self) -> IBUResult | None:
-        return None if self._ran_ibu is None else self._ran_ibu.result
+        if self._ran_ibu is not None:
+            return self._ran_ibu.result
+        if self._run_dir is None:
+            return None
+        return read_ibu(self._run_dir, self._config.variable_names)
 
     def _omnifold_result(self) -> OmniFoldResult | None:
-        return None if self._ran_omnifold is None else self._ran_omnifold.result
+        if self._ran_omnifold is not None:
+            return self._ran_omnifold.result
+        return None if self._run_dir is None else read_omnifold(self._run_dir)
 
     def _check_truth(self) -> None:
-        if self._sample.raw.z_truth is None:
+        if self._given_sample is None:
+            # Without building the sample, which can take a while.
+            check_truth(self._config, self._saved_at())
+        elif self._given_sample.raw.z_truth is None:
             raise MissingTruthError
+
+    def _has_truth(self) -> bool:
+        try:
+            self._check_truth()
+        except MissingTruthError:
+            return False
+        return True
+
+    def _described(
+        self, given: Mapping[str, Observable] | None, /
+    ) -> dict[str, Observable]:
+        """The descriptions given, or else those recorded with the run."""
+        if given is None:
+            return {} if self._run_dir is None else read_observables(self._run_dir)
+        # For its check of the names.
+        _ = describe(self._config.dataset, self._config.variable_names, given)
+        return dict(given)
+
+    # Writing.
+
+    def _write_run(
+        self, target: Path | None, metrics: dict[str, Any] | None, /
+    ) -> Path:
+        """Everything but the descriptions, figures and timings."""
+        if self._fitted is None:
+            run_dir: Path = copy_run(self._saved_at(), target)
+            self._write_baselines(run_dir, self._unwritten)
+        else:
+            run_dir = write_run(self._fitted, self._sample, target)
+            self._write_baselines(run_dir, {"ibu", "omnifold"})
+        if metrics is None:
+            logger.info(
+                "There is no z_truth, so %s has no metrics.json, detector_level.pdf "
+                "or particle_level.pdf",
+                run_dir,
+            )
+        elif not (run_dir / ARTIFACTS_DIR / METRICS_FILE).exists():
+            _ = write_metrics(run_dir, metrics)
+        return run_dir
+
+    def _write_baselines(self, run_dir: Path, names: set[BaselineName], /) -> None:
+        if "ibu" in names and (ibu := self._ibu_result()) is not None:
+            _ = write_ibu(run_dir, ibu)
+            _write_baseline_timings(run_dir, self._ran_ibu, name="ibu")
+        if "omnifold" in names and (omnifold := self._omnifold_result()) is not None:
+            write_omnifold(run_dir, omnifold)
+            _write_baseline_timings(run_dir, self._ran_omnifold, name="omnifold")
+
+    def _draw(self, run_dir: Path, /) -> None:
+        with phase("plots"):
+            draw_figures(
+                run_dir,
+                self._sample,
+                self._generator,
+                self._history,
+                self._config.best_epoch,
+                plots=True,
+                objective=self._config.objective,
+            )
+
+    def _saving_recorder(self) -> Recorder | None:
+        """The fit's phases, in a copy, so that saving twice does not add up."""
+        if self._recorder is None:
+            return None
+        recorder: Recorder = copy.copy(self._recorder)
+        recorder.records = list(self._recorder.records)
+        return recorder
+
+    def _write_timings(self, run_dir: Path, recorder: Recorder | None, /) -> None:
+        if recorder is None:
+            return
+        # A loaded run's own timings came along with the copy.
+        if self._recorder is not None:
+            write(
+                run_dir,
+                pass_name="train",  # ruff: ignore[hardcoded-password-argument]
+                keep=lambda name: name not in SHARED_PHASES,
+                recorder=recorder,
+            )
+        _write_shared_timings(run_dir, recorder, during="train")
 
     def _overlays(self) -> list[BaselineOverlay]:
         overlays: list[BaselineOverlay] = []
@@ -366,6 +581,31 @@ class Unfolding:
         if "val_mmd" not in self._history:
             raise ValueError("This run predates epoch selection, so it has no figure")
         return [selection_figure(self._history, self._config.best_epoch)]
+
+
+def _write_shared_timings(
+    run_dir: Path, recorder: Recorder | None, /, *, during: str
+) -> None:
+    if recorder is not None:
+        write(
+            run_dir,
+            pass_name=during,
+            filename=SHARED_TIMINGS_FILE,
+            keep=lambda name: name in SHARED_PHASES,
+            recorder=recorder,
+        )
+
+
+def _write_baseline_timings(
+    run_dir: Path, ran: _Ran[Any] | None, /, *, name: BaselineName
+) -> None:
+    if ran is not None and ran.recorder is not None and current().timing:
+        write(
+            run_dir,
+            pass_name=name,
+            filename=f"timings_{name}.json",
+            recorder=ran.recorder,
+        )
 
 
 def _count(name: str, value: SupportsIndex, /) -> int:
@@ -480,3 +720,20 @@ def unfold(
         with epoch_progress(settings.n_epochs, enabled=current().progress) as on_epoch:
             fitted: Fitted = fit(sample, settings, on_epoch=on_epoch)
     return Unfolding(fitted.config, fitted=fitted, sample=sample, recorder=recorder)
+
+
+def load(run_dir: str | Path) -> Unfolding:
+    """Open a run directory, whether Python or `deconvolve train` made it.
+
+    Its events are read or rebuilt only when something needs them. For jets,
+    that downloads the dataset if it is not cached.
+
+    Raises:
+        FileNotFoundError: `run_dir` holds no run.
+    """
+    path: Path = Path(run_dir).resolve()
+    if not (path / RUN_CONFIG_FILE).exists():
+        raise FileNotFoundError(
+            f"{path} is not a run directory: it has no {RUN_CONFIG_FILE}"
+        )
+    return Unfolding(load_run_config(path), run_dir=path)

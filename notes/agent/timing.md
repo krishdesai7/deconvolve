@@ -39,7 +39,7 @@ The phases, nested ones indented under their parent:
 | `particle_mmd` | The particle-level diagnostic curve in `_finish_run`                                                                                                                                                             |
 | `save`         | `write_run`: two `.keras` files plus `EpochParams`                                                                                                                                                               |
 | `load`         | `_load_artifacts`, on the `--load-run` path instead of `train`/`save`                                                                                                                                            |
-| `plots`        | `_draw_figures`; near-zero under `--no-plots`. Written to `timings_shared.json`, not here: see below                                                                                                                                                                    |
+| `plots`        | `draw_figures`; near-zero under `--no-plots`. Written to `timings_shared.json`, not here: see below                                                                                                                                                                    |
 | `evaluate`     | `evaluate_run`                                                                                                                                                                                                   |
 
 `deconvolve baseline omnifold` writes its own `artifacts/timings_omnifold.json`

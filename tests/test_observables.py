@@ -138,6 +138,6 @@ def test_editing_the_descriptions_makes_the_figures_stale(
     _ = write_observables(reference_run, {"m": Observable(bins=5)})
     with recording(reference_run, "figures", figure_inputs(reference_run)):
         pass
-    assert report_workflow._stale_figures(reference_run) == []
+    assert report_workflow.stale_figures(reference_run) == []
     _ = write_observables(reference_run, {"m": Observable(bins=6)})
-    assert report_workflow._stale_figures(reference_run) == ["observables.json changed"]
+    assert report_workflow.stale_figures(reference_run) == ["observables.json changed"]

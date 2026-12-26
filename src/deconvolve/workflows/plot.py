@@ -26,7 +26,7 @@ from ..coretypes import load_run_config
 from ..data import check_truth, load_sample
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
-from .train import _draw_figures, _load_artifacts
+from .train import _load_artifacts, draw_figures
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -68,7 +68,7 @@ def _plot_run(run_dir: Path, /) -> None:
     with timing.phase("load"):
         g, history = _load_artifacts(run_dir)
     with timing.phase("plots"):
-        _draw_figures(
+        draw_figures(
             run_dir,
             sample,
             g,

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -275,3 +276,20 @@ def write_run(fitted: Fitted, sample: Sample, run_dir: Path | None = None) -> Pa
         _ = write_run_config(run_dir, fitted.config)
         logger.info("Saved run to %s", run_dir)
         return run_dir
+
+
+def copy_run(source: Path, run_dir: Path | None = None, /) -> Path:
+    """Copy a finished run whole, to a fresh timestamp unless `run_dir` names one.
+
+    Raises:
+        FileExistsError: `run_dir` already holds a run.
+        ValueError: `run_dir` is inside the run it would copy.
+    """
+    if run_dir is not None and run_dir.resolve().is_relative_to(source.resolve()):
+        if run_dir.resolve() == source.resolve():
+            raise FileExistsError(f"{run_dir} already holds this run")
+        raise ValueError(f"{run_dir} is inside the run it would be a copy of")
+    run_dir = _new_run_dir(explicit=run_dir)
+    _ = shutil.copytree(source, run_dir, dirs_exist_ok=True)
+    logger.info("Copied %s to %s", source, run_dir)
+    return run_dir

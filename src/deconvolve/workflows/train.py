@@ -121,11 +121,15 @@ def _load_artifacts(run_dir: Path) -> tuple[DeconvolveModel, dict[str, list[floa
     """Reload a finished run's generator and training history."""
     artifacts: Path = artifacts_dir(run_dir)
     g: DeconvolveModel = load_model(artifacts / "generator.keras")
-    history: dict[str, list[float]] = {
-        k: v.tolist() for k, v in np.load(file=artifacts / "history.npz").items()
-    }
     logger.info("Loaded run from %s", run_dir)
-    return g, history
+    return g, load_history(run_dir)
+
+
+def load_history(run_dir: Path, /) -> dict[str, list[float]]:
+    """A finished run's losses and diagnostics, one list per column."""
+    path: Path = artifacts_dir(run_dir) / "history.npz"
+    with np.load(file=path, allow_pickle=False) as saved:
+        return {key: values.tolist() for key, values in saved.items()}
 
 
 def figure_inputs(run_dir: Path, /) -> dict[str, str]:
@@ -143,7 +147,7 @@ def figure_inputs(run_dir: Path, /) -> dict[str, str]:
     )
 
 
-def _draw_figures(
+def draw_figures(
     run_dir: Path,
     sample: Sample,
     g: DeconvolveModel,
@@ -165,6 +169,8 @@ def _draw_figures(
     overlays are part of the same decision: `_load_baseline_weights` exists
     only to feed these three calls.
 
+    The two levels are skipped if there is no truth to compare with.
+
     `plot_selection` is skipped -- rather than left to raise `KeyError` -- when
     `val_mmd` is absent from `history`: a run saved before this branch has no
     MMD columns at all, and `--load-run` must still be able to replot it. This
@@ -179,18 +185,19 @@ def _draw_figures(
     baselines: list[BaselineOverlay] = _load_baseline_weights(run_dir, sample.dim)
     artifacts: Path = artifacts_dir(run_dir)
     with recording(run_dir, "figures", inputs):
-        plot_levels(
-            sample.splits.test,
-            g,
-            detector_path=artifacts / "detector_level.pdf",
-            particle_path=artifacts / "particle_level.pdf",
-            var_info=var_info(sample, read_observables(run_dir)),
-            baselines=baselines,
-            # Only the jets have an order of their own to be shown in.
-            variables=(
-                sample.variables if sample.dataset == DatasetName.jets else None
-            ),
-        )
+        if sample.raw.z_truth is not None:
+            plot_levels(
+                sample.splits.test,
+                g,
+                detector_path=artifacts / "detector_level.pdf",
+                particle_path=artifacts / "particle_level.pdf",
+                var_info=var_info(sample, read_observables(run_dir)),
+                baselines=baselines,
+                # Only the jets have an order of their own to be shown in.
+                variables=(
+                    sample.variables if sample.dataset == DatasetName.jets else None
+                ),
+            )
         plot_losses(history, save_path=artifacts / "losses.pdf", objective=objective)
         if "val_mmd" in history:
             plot_selection(history, best_epoch, save_path=artifacts / "selection.pdf")
@@ -406,7 +413,7 @@ def _pipeline(
         )
 
     with phase("plots"):
-        _draw_figures(
+        draw_figures(
             run_dir,
             sample,
             g,

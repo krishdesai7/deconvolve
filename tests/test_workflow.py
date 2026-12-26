@@ -207,7 +207,7 @@ def test_load_run_forwards_recorded_seed_and_size(
         del run_dir, args, kwargs
         seen.append(sample)
 
-    monkeypatch.setattr(workflow, "_draw_figures", fake_draw_figures)
+    monkeypatch.setattr(workflow, "draw_figures", fake_draw_figures)
     _reload(run_dir)
 
     (sample,) = seen
@@ -451,7 +451,7 @@ class TestDrawFiguresSelection:
     """R15: a pre-MMD run's history has no `val_mmd`/`val_ess` at all, and
     `--load-run` must still be able to replot it. `plot_selection` would raise
     `KeyError` on that history and take the other two figures down with it, so
-    `_draw_figures` skips it -- rather than erroring -- when `val_mmd` is
+    `draw_figures` skips it -- rather than erroring -- when `val_mmd` is
     absent.
     """
 
@@ -484,7 +484,7 @@ class TestDrawFiguresSelection:
             "val_d": [0.7],
         }
 
-        workflow._draw_figures(
+        workflow.draw_figures(
             tmp_path,
             _toy_sample()._replace(dataset=DatasetName.gaussian),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
@@ -519,7 +519,7 @@ class TestDrawFiguresSelection:
             "val_ess": [10.0],
         }
 
-        workflow._draw_figures(
+        workflow.draw_figures(
             tmp_path,
             _toy_sample(),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
@@ -549,7 +549,7 @@ def _fake_evaluate_run(run_dir: Path, force: bool) -> None:
 def _stub_best_epoch_reload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_dir: Path
 ) -> dict[str, int]:
-    """Stand up a reload that stubs everything but `_draw_figures`'s
+    """Stand up a reload that stubs everything but `draw_figures`'s
     `best_epoch` argument, and return the dict it lands in.
     """
     monkeypatch.chdir(tmp_path)
@@ -573,7 +573,7 @@ def _stub_best_epoch_reload(
         del run_dir, sample, g, history, plots, objective
         seen["best_epoch"] = best_epoch
 
-    monkeypatch.setattr(target=workflow, name="_draw_figures", value=fake_draw_figures)
+    monkeypatch.setattr(target=workflow, name="draw_figures", value=fake_draw_figures)
     _reload(run_dir)
     return seen
 

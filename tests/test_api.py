@@ -11,31 +11,25 @@ import pytest
 from deconvolve.api import unfolding
 from deconvolve.api.unfolding import unfold
 from deconvolve.baselines import omnifold_host
-from deconvolve.coretypes import STANDARD_PRECISION, MissingTruthError
+from deconvolve.coretypes import MissingTruthError
 from deconvolve.data import jet_sample, load_jet_events
 from deconvolve.data import sample as sample_module
 from deconvolve.evaluation.runs import get_weights
 from deconvolve.workflows.fitting import TrainSettings, fit
 from matplotlib.text import Text
 
-from tests._api import SMALL, toy_arrays, write_jet_cache
+from tests._api import SMALL, stub_omnifold, toy_arrays, write_jet_cache
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from deconvolve.api.plots import Plot
     from deconvolve.api.unfolding import Unfolding
-    from deconvolve.coretypes import EventArray
     from deconvolve.data import RawEvents
 
 pytestmark = pytest.mark.slow
 
 type Change = dict[str, Any]
-
-
-def stub_omnifold(**kwargs: Any) -> EventArray:
-    """Stand in for the TensorFlow worker."""
-    return np.ones(len(kwargs["z_target"]), dtype=STANDARD_PRECISION)
 
 
 @pytest.fixture(scope="module")

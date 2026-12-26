@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from logging import Logger
     from pathlib import Path
-    from typing import Any
+    from typing import Any, Final
 
     from ..coretypes import (
         DatasetSplits,
@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
 
 logger: Logger = logging.getLogger(name=__name__)
+
+METRICS_FILE: Final = "metrics.json"
 
 
 def score_populations(
@@ -83,9 +85,16 @@ def score_run(
     return score_populations(test, get_weights(g, z_gen=test.mc.z), variables)
 
 
+def write_metrics(run_dir: Path, metrics: dict[str, Any], /) -> Path:
+    """Write a run's scores to its `metrics.json`."""
+    path: Path = artifacts_dir(run_dir) / METRICS_FILE
+    _ = path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    return path
+
+
 def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     """Evaluate a single run directory."""
-    out_path: Path = artifacts_dir(run_dir) / "metrics.json"
+    out_path: Path = artifacts_dir(run_dir) / METRICS_FILE
 
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
@@ -106,7 +115,7 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     var_names: list[str] = list(config.variable_names)
     metrics: dict[str, Any] = score_run(g, splits, var_names)
 
-    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
+    _ = write_metrics(run_dir, metrics)
     logger.info("%s: saved metrics to %s", run_dir.name, out_path)
     render_metrics(run_dir.name, metrics, var_names)
     return metrics
