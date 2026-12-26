@@ -94,10 +94,9 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
 _ONE_PRONG_TAU21: Final = 0.0
 
 
-# `PID_CHARGE` packs a 2-bit charge field per particle-type index into a 32-bit word, so
-# only indices 0..15 are addressable. A larger index shifts by 32 or more, which is
-# undefined rather than merely wrong, and would hand back a plausible-looking charge for
-# a particle type this table does not cover.
+# `PID_CHARGE` packs a 2-bit charge field per particle-type index into a 32-bit word.
+# Only the 14 particle types 0..13 are defined. The word has room for 14 and 15, but
+# those bits are unset and would decode to a plausible-looking charge of -1.
 _MAX_PID_INDEX: Final = 13
 
 

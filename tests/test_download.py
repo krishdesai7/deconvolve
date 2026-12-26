@@ -49,7 +49,7 @@ def _raw(
     for row, length in enumerate(iterable=lengths):
         particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=int(length))
         particles[row, :length, 3] = (
-            rng.integers(low=0, high=16, size=int(length)) / 10.0
+            rng.integers(low=0, high=14, size=int(length)) / 10.0
         )
     particles[6] = 0.0
     return {
@@ -187,10 +187,10 @@ class TestConstituentObservables:
         alone is sufficient, so this pins the decoded values rather than
         either mechanism.
         """
-        expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0, -1, -1]
-        particles: NDArray[np.double] = np.zeros(shape=(1, 16, 4))
+        expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0]
+        particles: NDArray[np.double] = np.zeros(shape=(1, 14, 4))
         particles[0, :, 0] = 1.0  # unit pt, so nothing is masked away
-        particles[0, :, 3] = np.arange(16) / 10.0
+        particles[0, :, 3] = np.arange(14) / 10.0
         _, charge = _constituents({"gen_particles": particles}, "gen")
         np.testing.assert_array_equal(actual=charge[0], desired=expected)
         assert charge.dtype == np.int8
@@ -198,9 +198,9 @@ class TestConstituentObservables:
     @pytest.mark.parametrize(
         argnames=("bad", "match"),
         argvalues=[
-            (np.zeros(shape=(2, 4)), "expected"),
-            (np.zeros(shape=(2, 5, 3)), "expected"),
-            (np.full(shape=(1, 2, 4), fill_value=1.6), "PID_CHARGE only encodes"),
+            (np.zeros(shape=(2, 4)), "need"),
+            (np.zeros(shape=(2, 5, 3)), "need"),
+            (np.full(shape=(1, 2, 4), fill_value=1.4), "PID_CHARGE only encodes"),
         ],
     )
     def test_malformed_particles_are_refused(
@@ -224,7 +224,7 @@ def _shard(
                 low=0.5, high=40.0, size=int(length)
             )
             particles[row, :length, 3] = (
-                rng.integers(low=0, high=16, size=int(length)) / 10.0
+                rng.integers(low=0, high=14, size=int(length)) / 10.0
             )
         jets: NDArray[np.double] = np.zeros(shape=(rows, 4))
         jets[:, 0] = rng.uniform(low=200.0, high=400.0, size=rows)
