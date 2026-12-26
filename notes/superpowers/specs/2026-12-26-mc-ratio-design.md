@@ -1,6 +1,6 @@
 # MC-to-nature ratio
 
-Status: awaiting approval. Branch: `feat/n-samples`.
+Status: approved 2026-12-26; the Figures section was added while planning. Branch: `feat/n-samples`.
 
 ## Intent
 
@@ -101,6 +101,14 @@ number, so the log and `--help` make the resulting count easy to see.
 - `Populations`, `ZXY`, the splits, the metrics and MMD selection already accept
   unequal classes. The pooled shuffle stays, so class counts per split vary a
   little around their expected share.
+
+## Figures
+
+The detector- and particle-level figures draw raw counts, and their ratio panel
+divides MC by nature on a fixed 0.5--1.5 axis. At 5:1 every MC curve would sit
+near 5, off the panel. `_hist_ratio_panel` therefore scales every MC histogram
+(prior, Deconvolve and the baselines) by `len(nature) / len(mc)`, the usual
+luminosity scaling. At 1:1 the factor is within a fraction of a percent of 1.
 
 ## Loss
 
