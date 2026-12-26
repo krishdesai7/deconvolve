@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import arrays, config, datasets, device, download, jets, sample
-from .arrays import RawEvents, Scale, coerce_events, standardize
+from .arrays import RawEvents, Scale, coerce_events, standardize, standardize_like
 from .config import (
     gaussian_config_from_params,
     parse_gaussian_config,
@@ -87,5 +87,6 @@ __all__: Final[Sequence[str]] = (
     "sigma_to_covariance",
     "split_events",
     "standardize",
+    "standardize_like",
     "train_indices",
 )

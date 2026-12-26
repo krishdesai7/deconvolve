@@ -5,11 +5,24 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
+from deconvolve.coretypes import CACHE_FILENAMES
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from typing import Any
 
     from numpy.typing import NDArray
+
+
+SMALL: dict[str, Any] = {
+    "n_epochs": 2,
+    "hidden_units": 4,
+    "n_layers": 1,
+    "batch_size": 64,
+    "n_disc_steps": 2,
+    "seed": 1,
+}
+"""Settings for a fit that takes a second and learns nothing much."""
 
 
 def toy_arrays(
@@ -25,3 +38,19 @@ def toy_arrays(
         "x_data": z_truth + rng.normal(0.0, 0.5, size=z_truth.shape),
         "z_truth": z_truth,
     }
+
+
+def write_jet_cache(cache_dir: Path, n: int, /) -> Path:
+    """A synthetic stand-in for the Zenodo cache, one file per observable."""
+    rng: np.random.Generator = np.random.default_rng(1)
+    for i, filename in enumerate(CACHE_FILENAMES.values()):
+        z_gen: NDArray[np.double] = rng.gamma(3.0 + i, 2.0, n)
+        z_true: NDArray[np.double] = rng.gamma(3.3 + i, 2.0, n)
+        np.savez(
+            cache_dir / f"{filename}.npz",
+            z_gen=z_gen,
+            x_sim=z_gen + rng.normal(size=n),
+            z_true=z_true,
+            x_data=z_true + rng.normal(size=n),
+        )
+    return cache_dir

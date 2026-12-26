@@ -61,23 +61,31 @@ def load_splits(config: RunConfig, run_dir: Path) -> DatasetSplits:
     return load_sample(config, run_dir).splits
 
 
+def raw_weights(
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
+) -> JaxArray:
+    """The generator's output, one value per event, not normalized.
+
+    Chunked because it is the intermediate activations, not the output, that set
+    peak memory --- a full-dataset forward pass through a wide hidden layer is
+    orders of magnitude larger than the one weight per event it produces.
+    """
+    chunks: list[JaxArray] = [
+        jnp.ravel(a=g(z_gen[start : start + chunk_size]))
+        for start in range(0, len(z_gen), chunk_size)
+    ]
+    return jnp.concatenate(arrays=chunks)
+
+
 def get_weights(
     g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
 ) -> EventArray:
     """Normalized generator weights, mean 1, on the host.
 
-    Chunked because it is the intermediate activations, not the output, that set
-    peak memory --- a full-dataset forward pass through a wide hidden layer is
-    orders of magnitude larger than the one weight per event it produces. The
-    chunks are stitched together and normalized on device, so the only thing
-    copied back is the finished vector.
+    Normalized on device, so the only thing copied back is the finished vector.
     """
     n: int = len(z_gen)
-    chunks: list[JaxArray] = [
-        jnp.ravel(a=g(z_gen[start : start + chunk_size]))
-        for start in range(0, n, chunk_size)
-    ]
-    raw: JaxArray = jnp.concatenate(arrays=chunks)
+    raw: JaxArray = raw_weights(g, z_gen, chunk_size)
     return np.asarray(a=raw / (jnp.sum(a=raw) / n))
 
 

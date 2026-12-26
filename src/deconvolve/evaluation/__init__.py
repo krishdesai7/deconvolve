@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import evaluate, metrics, plotting, runs, tables
-from .evaluate import evaluate_run, evaluate_runs, score_populations
+from .evaluate import evaluate_run, evaluate_runs, score_populations, score_run
 from .metrics import (
     SLICED_PROJECTIONS,
     SLICED_SEED,
@@ -77,6 +77,7 @@ __all__: Final[Sequence[str]] = (
     "render_metrics",
     "runs",
     "score_populations",
+    "score_run",
     "selection_figure",
     "tables",
     "uses_latex",

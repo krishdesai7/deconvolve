@@ -217,3 +217,23 @@ def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
             if source is not None and target is not None:
                 target[:, i] = (source[:, i] - mu) / sigma
     return RawEvents(*cast(typ="list[EventArray]", val=scaled)), tuple(scale)
+
+
+def standardize_like(
+    values: object, variables: tuple[str, ...], scale: Scale, /
+) -> EventArray:
+    """Take more events in physical units to where a run's networks see them.
+
+    Raises:
+        ValueError: `values` does not have the run's features in its order.
+    """
+    array: EventArray = _narrow("z", values)
+    if array.shape[1] != len(scale):
+        raise ValueError(
+            f"z has {_plural(array.shape[1], 'feature')} and this run has "
+            f"{len(scale)}; give one row per event, even for a single event"
+        )
+    _check_column_order(variables, {"z": values})
+    for i, (mu, sigma) in enumerate(iterable=scale):
+        array[:, i] = (array[:, i] - mu) / sigma
+    return array
