@@ -13,16 +13,26 @@ dtypes in `deconvolve.training.models` and the 64-bit modes set here all follow
 from it. Host arithmetic that needs more, such as scores and the variance
 decomposition, uses `EXTENDED_PRECISION` from the same module.
 
-Import the submodule needed (`from deconvolve.workflows import run`); the CLI
-re-exports below are the sole exception.
+This module is the Python interface, and `deconvolve.api` is where it lives:
 
-Only `cli.py` sits beside `__init__.py` and `__main__.py`; everything else
-lives in a subpackage: `config` (layered CLI configuration: discovery and
-merge, the command spec, `config show`), and by pipeline stage `data`,
-`training` (models, the fused loop, MMD), `evaluation` (metrics and plots),
-`baselines`, `uncertainty`, `workflows` (the orchestration behind
-`deconvolve train` and `deconvolve leakage-check`), `reporting` (the LaTeX
-dossier and its template) and `instrumentation` (timing and logging setup).
+```python
+import deconvolve as dcv
+
+result = dcv.unfold(z_gen, x_sim, x_data, z_truth=z_truth)
+result.weights
+result.plot()
+result.save()
+```
+
+Everything else is internal, and is imported from its own submodule.
+
+Only `cli.py` sits beside `__init__.py` and `__main__.py`; everything else lives in a
+subpackage: `api` (the Python interface), `config` (layered CLI configuration: discovery
+and merge, the command spec, `config show`), and by pipeline stage `data`, `training`
+(models, the fused loop, MMD), `evaluation` (metrics and plots), `baselines`,
+`uncertainty`, `workflows` (the orchestration behind `deconvolve train` and `deconvolve
+leakage-check`), `reporting` (the LaTeX dossier and its template) and `instrumentation`
+(timing and logging setup).
 """
 
 # ruff: file-ignore[module-import-not-at-top-of-file] -- the pin configures jax and
@@ -53,22 +63,13 @@ if "JAX_ENABLE_X64" not in os.environ:
 if _WIDE:
     os.environ.setdefault(key="KERAS_X64_MODE", value="explicit_x64")  # pyrefly: ignore[unused-call-result]
 
-from . import cli
-from .cli import (
-    app,
-    configure,
-    evaluate_command,
-    ibu_command,
-    leakage_check_command,
-    train_command,
-)
+from .api import Config, Observable, Unfolding, datasets, load, unfold
 
 __all__: Final[Sequence[str]] = (
-    "app",
-    "cli",
-    "configure",
-    "evaluate_command",
-    "ibu_command",
-    "leakage_check_command",
-    "train_command",
+    "Config",
+    "Observable",
+    "Unfolding",
+    "datasets",
+    "load",
+    "unfold",
 )
