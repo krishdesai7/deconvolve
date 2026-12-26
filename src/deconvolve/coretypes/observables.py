@@ -9,7 +9,18 @@ from typing import TYPE_CHECKING
 import msgspec
 
 if TYPE_CHECKING:
-    from typing import Final
+    from typing import Final, SupportsIndex
+
+
+def _bin_count(value: SupportsIndex, /) -> int:
+    """`value` as a plain `int`, since NumPy's would not be JSON."""
+    try:
+        bins: int = operator.index(value)
+    except TypeError:
+        raise ValueError(f"bins must be a whole number, not {value!r}") from None
+    if bins < 1:
+        raise ValueError(f"bins must be at least 1, not {bins}")
+    return bins
 
 
 class Observable(
@@ -53,15 +64,7 @@ class Observable(
                 raise ValueError(f"xlim must be finite and increasing, not {self.xlim}")
             msgspec.structs.force_setattr(self, "xlim", (low, high))
         if self.bins is not None:
-            try:
-                bins: int = operator.index(self.bins)
-            except TypeError:
-                raise ValueError(
-                    f"bins must be a whole number, not {self.bins!r}"
-                ) from None
-            if bins < 1:
-                raise ValueError(f"bins must be at least 1, not {bins}")
-            msgspec.structs.force_setattr(self, "bins", bins)
+            msgspec.structs.force_setattr(self, "bins", _bin_count(self.bins))
 
 
 _LATEX_SPECIALS: Final[dict[str, str]] = {
