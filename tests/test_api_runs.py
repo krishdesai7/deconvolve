@@ -143,6 +143,36 @@ class TestSave:
             np.testing.assert_array_equal(load(run).weights, r.weights)
         assert [len(load(run).history["val_d"]) for run in runs] == [2, 3]
 
+    def test_a_failed_drawing_leaves_a_run_that_can_be_drawn_later(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = _fresh()
+
+        def fail(*_: object, **__: object) -> None:
+            raise OSError("disk full")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(unfolding, "draw_figures", fail)
+            with pytest.raises(OSError, match="disk full") as caught:
+                _ = result.save(tmp_path / "run")
+        assert "deconvolve plot" in "".join(caught.value.__notes__)
+        assert (tmp_path / "run" / "artifacts" / "timings.json").exists()
+        _shell("plot", tmp_path / "run")
+
+    def test_a_failed_copy_is_not_a_run(
+        self, result: Unfolding, tmp_path: Path
+    ) -> None:
+        run_dir = result.save(tmp_path / "run", plots=False)
+        again = load(run_dir)
+        generator = run_dir / "artifacts" / "generator.keras"
+        generator.chmod(0)
+        with pytest.raises(shutil.Error):
+            _ = again.save(tmp_path / "copy", plots=False)
+        assert not (tmp_path / "copy" / "config.json").exists()
+        generator.chmod(0o644)
+        copy = again.save(tmp_path / "copy", plots=False)
+        np.testing.assert_array_equal(load(copy).weights, result.weights)
+
     def test_timing_can_be_turned_off(self, tmp_path: Path) -> None:
         with Config(timing=False):
             run_dir = _fresh().save(tmp_path / "run", plots=False)
@@ -177,6 +207,23 @@ class TestBaselines:
         assert _files(original) == before
         assert "artifacts/metrics_ibu.json" in _files(copy)
 
+    def test_editing_what_one_returns_changes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(omnifold_host, "unfold", stub_omnifold)
+        result = _fresh()
+        runs = {"ibu": result.ibu(n_iterations=2), "omnifold": result.omnifold()}
+        for baseline in runs.values():
+            baseline.weights[:] = 0
+            for scores in baseline.metrics.values():
+                scores.clear()
+        artifacts = result.save(tmp_path / "run", plots=False) / "artifacts"
+        for name in runs:
+            with np.load(artifacts / f"{name}_weights.npz") as weights:
+                assert all(weights[key].any() for key in weights.files)
+            saved = json.loads((artifacts / f"metrics_{name}.json").read_text())
+            assert all(saved.values())
+
 
 GIVEN: dict[str, Observable] = {"dim_0": Observable(title="Mass", bins=7)}
 
@@ -204,6 +251,22 @@ class TestObservables:
         with pytest.raises(ValueError, match="nope"):
             _ = result.save(tmp_path / "run", observables={"nope": Observable()})
         assert not list(tmp_path.iterdir())
+
+    @pytest.mark.parametrize("latex", [True, False])
+    def test_a_label_that_cannot_be_drawn_is_refused_before_anything_is_written(
+        self, result: Unfolding, tmp_path: Path, *, latex: bool
+    ) -> None:
+        if latex and shutil.which("latex") is None:
+            pytest.skip("needs LaTeX")
+        bad = {"dim_1": Observable(symbol=r"$\frac{$")}
+        with Config(latex=latex):
+            with pytest.raises(ValueError, match=r"symbol.*dim_1"):
+                _ = result.save(tmp_path / "run", observables=bad)
+            assert not list(tmp_path.iterdir())
+            _ = result.save(tmp_path / "run", plots=False)
+            with pytest.raises(ValueError, match=r"symbol.*dim_1"):
+                _ = load(tmp_path / "run").report(observables=bad)
+        assert read_observables(tmp_path / "run") == {}
 
 
 class TestWithoutTruth:

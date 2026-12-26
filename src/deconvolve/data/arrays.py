@@ -6,11 +6,13 @@ The jets, the Gaussian toys and a user's own arrays all pass through
 
 from __future__ import annotations
 
+import math
+from itertools import combinations
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 import numpy as np
 
-from ..coretypes import STANDARD_PRECISION, Events, Populations
+from ..coretypes import EXTENDED_PRECISION, STANDARD_PRECISION, Events, Populations
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -55,8 +57,9 @@ def _plural(count: int, noun: str, /) -> str:
 
 def _narrow(name: str, values: object, /) -> EventArray:
     """A private 2-D copy of `values` at the package's precision."""
-    if isinstance(values, np.ma.MaskedArray):
-        raise ValueError(  # ruff: ignore[type-check-without-type-error]
+    rows: Sequence[object] = values if isinstance(values, (list, tuple)) else ()
+    if any(isinstance(part, np.ma.MaskedArray) for part in (values, *rows)):
+        raise ValueError(
             f"{name} is a masked array, and the mask would be lost; drop the "
             "masked events first"
         )
@@ -92,17 +95,16 @@ def _column_names(values: object, /) -> tuple[str, ...] | None:
     return None if columns is None else tuple(str(object=c) for c in columns)
 
 
-def _check_column_order(
-    reference: tuple[str, ...], others: dict[str, object], /
-) -> None:
-    for name, values in others.items():
-        names: tuple[str, ...] | None = _column_names(values)
-        if names is None or names == reference:
-            continue
-        if set(names) == set(reference):
+def _check_column_order(named: dict[str, tuple[str, ...] | None], /) -> None:
+    """Refuse any two inputs that name the same columns in different orders."""
+    known: list[tuple[str, tuple[str, ...]]] = [
+        (name, columns) for name, columns in named.items() if columns is not None
+    ]
+    for (first, a), (second, b) in combinations(known, 2):
+        if a != b and set(a) == set(b):
             raise ValueError(
-                f"{name} has the same columns as z_gen in a different order: "
-                f"{list(names)}, not {list(reference)}"
+                f"{second} has the same columns as {first} in a different order: "
+                f"{list(b)}, not {list(a)}"
             )
 
 
@@ -133,15 +135,30 @@ def _check_shapes(raw: RawEvents, /) -> None:
             )
 
 
-def _resolve_names(
-    given: Sequence[str] | None, z_gen: object, dim: int, /
-) -> tuple[str, ...]:
+def _given_names(given: Sequence[str], /) -> tuple[str, ...]:
+    """The caller's names as plain strings; NumPy's cannot go in `config.json`."""
     if isinstance(given, str):
         raise ValueError(  # ruff: ignore[type-check-without-type-error]
             f"variables must be a list of names, not the string {given!r}"
         )
+    if isinstance(given, (set, frozenset)):
+        raise ValueError(  # ruff: ignore[type-check-without-type-error]
+            "variables must be a list, since a set has no order"
+        )
+    names: tuple[object, ...] = tuple(given)
+    for name in names:
+        if not isinstance(name, str):
+            raise ValueError(  # ruff: ignore[type-check-without-type-error]
+                f"variables contains {name!r}, which is not a string"
+            )
+    return tuple(str(object=name) for name in names)
+
+
+def _resolve_names(
+    given: Sequence[str] | None, z_gen: object, dim: int, /
+) -> tuple[str, ...]:
     names: tuple[str, ...] = (
-        tuple(given)
+        _given_names(given)
         if given is not None
         else _column_names(z_gen) or tuple(f"dim_{i}" for i in range(dim))
     )
@@ -180,11 +197,15 @@ def coerce_events(
     )
     _check_shapes(raw)
     names: tuple[str, ...] = _resolve_names(variables, z_gen, raw.z_gen.shape[1])
-    columns: tuple[str, ...] | None = _column_names(z_gen)
-    if columns is not None:
-        _check_column_order(
-            columns, {"x_sim": x_sim, "x_data": x_data, "z_truth": z_truth}
-        )
+    _check_column_order(
+        {
+            "variables": None if variables is None else names,
+            "z_gen": _column_names(z_gen),
+            "x_sim": _column_names(x_sim),
+            "x_data": _column_names(x_data),
+            "z_truth": _column_names(z_truth),
+        }
+    )
     for i, name in enumerate(iterable=names):
         column: EventArray = raw.z_gen[:, i]
         if column.min() == column.max():
@@ -194,6 +215,26 @@ def coerce_events(
                 "drop it, or subtract a large offset first"
             )
     return raw, names
+
+
+def _mean_and_width(
+    column: EventArray, /
+) -> tuple[STANDARD_PRECISION, STANDARD_PRECISION]:
+    """A column's mean and standard deviation, whatever units it is in.
+
+    In units such as eV the squares leave the range of the package's precision,
+    where the width would come out as infinity or 0. Only then is the sum done
+    in `EXTENDED_PRECISION`, since doing it always would move every result.
+    """
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        mu: STANDARD_PRECISION = column.mean()
+        sigma: STANDARD_PRECISION = column.std()
+    limits: np.finfo[STANDARD_PRECISION] = np.finfo(STANDARD_PRECISION)
+    smallest: float = math.sqrt(limits.tiny / limits.eps)
+    if np.isfinite(mu) and np.isfinite(sigma) and sigma > smallest:
+        return mu, sigma
+    wide: NDArray[EXTENDED_PRECISION] = column.astype(EXTENDED_PRECISION)
+    return STANDARD_PRECISION(wide.mean()), STANDARD_PRECISION(wide.std())
 
 
 def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
@@ -210,8 +251,7 @@ def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
         # One column at a time: `mean(axis=0)` adds in a different order, and
         # would move every result.
         column: EventArray = raw.z_gen[:, i]
-        mu: STANDARD_PRECISION = column.mean()
-        sigma: STANDARD_PRECISION = column.std()
+        mu, sigma = _mean_and_width(column)
         scale.append((mu, sigma))
         for source, target in zip(raw, scaled, strict=True):
             if source is not None and target is not None:
@@ -233,7 +273,7 @@ def standardize_like(
             f"z has {_plural(array.shape[1], 'feature')} and this run has "
             f"{len(scale)}; give one row per event, even for a single event"
         )
-    _check_column_order(variables, {"z": values})
+    _check_column_order({"z_gen": variables, "z": _column_names(values)})
     for i, (mu, sigma) in enumerate(iterable=scale):
         array[:, i] = (array[:, i] - mu) / sigma
     return array

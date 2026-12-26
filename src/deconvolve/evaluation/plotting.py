@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import logging
 import re
 import shutil
@@ -30,7 +31,7 @@ from ..instrumentation.settings import current
 from .runs import get_weights
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Generator, Mapping, Sequence
     from logging import Logger
     from typing import Any, Final, Literal
 
@@ -421,6 +422,28 @@ def _hist_ratio_panel(
     # panel sits around 1, where an offset would be absurd.
     ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3), useMathText=True)
     _ = ax_r.set_xlabel(xlabel)
+
+
+def check_labels(observables: Mapping[str, Observable], /) -> None:
+    """Typeset every title and symbol, to find a mistake before it is recorded.
+
+    Raises:
+        ValueError: One of them cannot be drawn.
+    """
+    with figure_style():
+        for name, observable in observables.items():
+            for field in ("title", "symbol"):
+                text: str | None = getattr(observable, field)
+                if text is None:
+                    continue
+                figure = Figure()
+                _ = figure.text(x=0.5, y=0.5, s=text)
+                try:
+                    figure.savefig(fname=io.BytesIO(), format="pdf")
+                except (RuntimeError, ValueError) as error:
+                    raise ValueError(
+                        f"the {field} given for {name!r} cannot be drawn: {text}"
+                    ) from error
 
 
 def save_figure(figure: Figure, save_path: Path) -> None:

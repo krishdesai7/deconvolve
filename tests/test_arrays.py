@@ -95,6 +95,54 @@ def test_dataframes_that_disagree_on_the_order_are_refused() -> None:
         _ = coerce_events(**named)
 
 
+_DISAGREEING: dict[str, dict[str, list[str]]] = {
+    "z_gen has no names": {"x_sim": ["m", "w"], "x_data": ["w", "m"]},
+    "z_gen has its own": {
+        "z_gen": ["gen_m", "gen_w"],
+        "x_sim": ["m", "w"],
+        "x_data": ["w", "m"],
+    },
+}
+
+
+@pytest.mark.parametrize("columns", _DISAGREEING.values(), ids=_DISAGREEING)
+def test_every_pair_of_dataframes_must_agree(columns: dict[str, list[str]]) -> None:
+    arrays = toy_arrays()
+    named: dict[str, Any] = {
+        name: Frame(arrays[name], names) for name, names in columns.items()
+    }
+    with pytest.raises(ValueError, match=r"x_data.*x_sim.*order"):
+        _ = coerce_events(**{**arrays, **named})
+
+
+def test_variables_cannot_reorder_a_dataframe() -> None:
+    arrays = toy_arrays()
+    named: dict[str, Any] = {**arrays, "z_gen": Frame(arrays["z_gen"], ["m", "w"])}
+    with pytest.raises(ValueError, match=r"z_gen.*variables.*order"):
+        _ = coerce_events(**named, variables=["w", "m"])
+
+
+def test_names_become_plain_strings() -> None:
+    names: Any = np.array(["m", "w"])
+    _, resolved = coerce_events(**toy_arrays(), variables=names)
+    assert [type(name) for name in resolved] == [str, str]
+
+
+@pytest.mark.parametrize("unit", [1e-25, 1e-18, 1e18, 1e25])
+def test_any_unit_can_be_standardized(unit: float) -> None:
+    # Squared, these overflow or underflow the package's precision.
+    arrays = toy_arrays()
+    expected, _ = standardize(coerce_events(**arrays)[0])
+    scaled, scale = standardize(
+        coerce_events(**{name: a * unit for name, a in arrays.items()})[0]
+    )
+    for before, after in zip(expected, scaled, strict=True):
+        assert before is not None
+        assert after is not None
+        np.testing.assert_allclose(after, before, atol=1e-3)
+    assert {type(value) for column in scale for value in column} == {STANDARD_PRECISION}
+
+
 def test_dataframes_may_name_their_levels_differently() -> None:
     arrays = toy_arrays()
     named: dict[str, Any] = {
@@ -145,6 +193,12 @@ _BAD_INPUT: list[tuple[Change, str]] = [
     (lambda _: {"variables": ["a", "a"]}, r"duplicate"),
     (lambda _: {"variables": "ab"}, r"variables.*list"),
     (lambda a: {"z_gen": np.ma.masked_less(a["z_gen"], 50)}, r"z_gen.*masked"),
+    (lambda _: {"variables": [1, 2]}, r"variables.*1.*string"),
+    (lambda _: {"variables": {"a", "b"}}, r"variables.*order"),
+    (
+        lambda a: {"z_gen": list(np.ma.masked_less(a["z_gen"], 50))},
+        r"z_gen.*masked",
+    ),
     (lambda a: {"x_sim": a["x_sim"] + 1j}, r"x_sim.*real numbers"),
     (lambda a: {"x_sim": a["x_sim"].astype(str)}, r"x_sim.*real numbers"),
     (lambda a: {"x_sim": a["x_sim"].astype(object)}, r"x_sim.*real numbers"),

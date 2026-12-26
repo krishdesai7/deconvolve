@@ -48,6 +48,7 @@ from ..data import (
     standardize_like,
 )
 from ..evaluation import (
+    check_labels,
     ibu_overlay,
     level_figures,
     loss_figure,
@@ -115,6 +116,11 @@ class Baseline(NamedTuple):
 
     weights: EventArray
     metrics: dict[str, Any]
+
+
+def _baseline(weights: EventArray, metrics: dict[str, Any], /) -> Baseline:
+    """Copies, so that editing them does not reach the figures or `save`."""
+    return Baseline(weights.copy(), copy.deepcopy(metrics))
 
 
 class _Ran[T](NamedTuple):
@@ -275,7 +281,7 @@ class Unfolding:
             )
         self._ran_ibu = _Ran(result, recorder)
         self._unwritten.add("ibu")
-        return Baseline(result.weights, ibu_metrics(result))
+        return _baseline(result.weights, ibu_metrics(result))
 
     def omnifold(
         self,
@@ -308,7 +314,7 @@ class Unfolding:
             )
         self._ran_omnifold = _Ran(result, recorder)
         self._unwritten.add("omnifold")
-        return Baseline(result.weights, result.metrics)
+        return _baseline(result.weights, result.metrics)
 
     def save(
         self,
@@ -320,7 +326,8 @@ class Unfolding:
         """Write a run directory, as `deconvolve train` does, and return its path.
 
         Your events are stored in it too, so that every `deconvolve` command
-        works on it. Without `z_truth` there are no metrics or level figures.
+        works on it. Without `z_truth` there are no metrics or level figures, and
+        those commands refuse it.
 
         Args:
             path: Where. By default a directory under `runs/` named by the time.
@@ -330,8 +337,11 @@ class Unfolding:
 
         Raises:
             FileExistsError: There is a run at `path` already.
+            ValueError: An observable's title or symbol cannot be drawn.
         """
         shown: dict[str, Observable] = self._described(observables)
+        if observables:
+            check_labels(observables)
         target: Path | None = None if path is None else Path(path)
         truth: bool = self._has_truth()
         metrics: dict[str, Any] | None = self._metrics if truth else None
@@ -342,9 +352,22 @@ class Unfolding:
             # Absolute, since the caller may change directory before the next use.
             self._run_dir = run_dir.resolve()
             self._unwritten.clear()
-            if plots and stale_figures(run_dir):
-                self._draw(run_dir)
-        self._write_timings(run_dir, recorder)
+            try:
+                if plots and stale_figures(run_dir):
+                    self._draw(run_dir)
+            except Exception as error:
+                how: str = (
+                    f"`deconvolve plot {run_dir}` draws them."
+                    if truth
+                    else "`plot` can still draw them one at a time."
+                )
+                error.add_note(
+                    f"The run itself is saved in {run_dir}, without all of its "
+                    f"figures. {how}"
+                )
+                raise
+            finally:
+                self._write_timings(run_dir, recorder)
         return run_dir
 
     def report(self, *, observables: Mapping[str, Observable] | None = None) -> Path:
@@ -362,6 +385,8 @@ class Unfolding:
         """
         self._check_truth()
         shown: dict[str, Observable] = self._described(observables)
+        if observables:
+            check_labels(observables)
         if self._run_dir is None:
             _ = self.save(plots=False)
         run_dir: Path = self._saved_at()

@@ -73,7 +73,15 @@ class TestDescribe:
 
 @pytest.mark.parametrize(
     "bad",
-    [{"xlim": (1, 1)}, {"xlim": (0, math.inf)}, {"xlim": (2, 1)}, {"bins": 0}],
+    [
+        {"xlim": (1, 1)},
+        {"xlim": (0, math.inf)},
+        {"xlim": (2, 1)},
+        {"bins": 0},
+        {"bins": 20.5},
+        {"title": 3},
+        {"symbol": 3},
+    ],
     ids=str,
 )
 def test_an_impossible_axis_is_refused(bad: dict[str, Any]) -> None:
@@ -84,7 +92,8 @@ def test_an_impossible_axis_is_refused(bad: dict[str, Any]) -> None:
 def test_descriptions_round_trip(tmp_path: Path) -> None:
     # Limits read off an array are NumPy scalars, which JSON cannot hold.
     limits: Any = (np.float32(0), np.float32(75))
-    given = {"m": Observable(title="Mass", xlim=limits, bins=30)}
+    bins: Any = np.int64(30)
+    given = {"m": Observable(title="Mass", xlim=limits, bins=bins)}
     _ = write_observables(tmp_path, given)
     assert read_observables(tmp_path) == given
     assert read_observables(tmp_path / "elsewhere") == {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import operator
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -38,14 +39,29 @@ class Observable(
     bins: int | None = None
 
     def __post_init__(self) -> None:
+        # Checked here, since a mistake found while saving a run comes too late.
+        for name in ("title", "symbol"):
+            text: object = getattr(self, name)
+            if not isinstance(text, str | None):
+                raise ValueError(  # ruff: ignore[type-check-without-type-error]
+                    f"{name} must be a string, not {text!r}"
+                )
         if self.xlim is not None:
             # Plain floats, since limits read off an array would not be JSON.
             low, high = (float(limit) for limit in self.xlim)
             if not (math.isfinite(low) and math.isfinite(high) and low < high):
                 raise ValueError(f"xlim must be finite and increasing, not {self.xlim}")
             msgspec.structs.force_setattr(self, "xlim", (low, high))
-        if self.bins is not None and self.bins < 1:
-            raise ValueError(f"bins must be at least 1, not {self.bins}")
+        if self.bins is not None:
+            try:
+                bins: int = operator.index(self.bins)
+            except TypeError:
+                raise ValueError(
+                    f"bins must be a whole number, not {self.bins!r}"
+                ) from None
+            if bins < 1:
+                raise ValueError(f"bins must be at least 1, not {bins}")
+            msgspec.structs.force_setattr(self, "bins", bins)
 
 
 _LATEX_SPECIALS: Final[dict[str, str]] = {

@@ -66,7 +66,7 @@ result.config                       # every setting of the run
 result.generator                    # the Keras model
 ```
 
-`weights` covers all of the MC, including the events the networks were trained on. `metrics`, the figures and the baselines use only the held-out test split, a tenth of the events, exactly as the command line does. The [metrics](evaluation.md) are in standardized units, so they can be compared between observables.
+`weights` covers all of the MC, including the events the networks were trained on. `metrics`, the figures and the baselines use only the held-out test split, a fifth of the events, exactly as the command line does. The [metrics](evaluation.md) are in standardized units, so they can be compared between observables.
 
 ---
 
@@ -131,7 +131,7 @@ again = dcv.load("runs/mass-and-width")
 again.weights
 ```
 
-This is the [run directory](reporting.md#run-directory-layout) that `deconvolve train` writes, with your events added as `artifacts/events.npz`. Every command works on it:
+This is the [run directory](reporting.md#run-directory-layout) that `deconvolve train` writes, with your events added as `artifacts/events.npz`. Every command works on it, as long as it has [truth](#data-without-truth):
 
 ```shell
 deconvolve baseline omnifold runs/mass-and-width
@@ -161,7 +161,7 @@ measured.plot("selection")
 measured.save()
 ```
 
-There is then nothing to compare with, so `metrics`, the level figures, the baselines and the report raise an error that says so.
+There is then nothing to compare with, so `metrics`, the level figures, the baselines and the report raise an error that says so. The shell commands refuse such a run too, including `deconvolve plot`. Draw its other two figures from Python, with `dcv.load(run_dir).plot("losses")` and `.plot("selection")`.
 
 ---
 

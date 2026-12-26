@@ -290,6 +290,15 @@ def copy_run(source: Path, run_dir: Path | None = None, /) -> Path:
             raise FileExistsError(f"{run_dir} already holds this run")
         raise ValueError(f"{run_dir} is inside the run it would be a copy of")
     run_dir = _new_run_dir(explicit=run_dir)
-    _ = shutil.copytree(source, run_dir, dirs_exist_ok=True)
+    # `config.json` goes last, as in `write_run`: a copy that fails is not a run.
+    _ = shutil.copytree(
+        source,
+        run_dir,
+        dirs_exist_ok=True,
+        ignore=lambda folder, _: (
+            {RUN_CONFIG_FILE} if Path(folder) == source else set[str]()
+        ),
+    )
+    _ = shutil.copy2(source / RUN_CONFIG_FILE, run_dir)
     logger.info("Copied %s to %s", source, run_dir)
     return run_dir
