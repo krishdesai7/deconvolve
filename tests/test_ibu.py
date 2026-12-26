@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -19,7 +19,8 @@ from deconvolve.coretypes import (
     convert_config,
 )
 from deconvolve.data import ArrayDataset, DeconvolveDataset
-from deconvolve.evaluation import evaluate
+from deconvolve.evaluation import DeviceSamples, evaluate, joint_entry
+from deconvolve.evaluation.metrics import metric_entry, metrics_per_dim
 from deconvolve.instrumentation import timing
 from deconvolve.training.models import build_generator
 
@@ -328,25 +329,40 @@ def test_unfold_variable_reports_population_count_mismatch(
         )
 
 
-def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
-    record = ibu.evaluate_dimension(
-        reference=np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION),
-        comparison=np.array([0.0, 1.5, 3.0], dtype=STANDARD_PRECISION),
-        weights=np.ones(3, dtype=STANDARD_PRECISION),
-    )
+def test_ibu_marginals_match_independent_scores_and_joint_uses_product() -> None:
+    z = np.array([[0, 2], [1, 4], [3, 5], [4, 7]], dtype=STANDARD_PRECISION)
+    x = z + STANDARD_PRECISION(0.5)
+    test = Populations(mc=Events(z, x), data=z[:3], truth=x[1:])
+    # Different row sums exercise per-variable normalization.
+    weights = np.array([[1, 2, 4, 1], [3, 1, 1, 1]], dtype=STANDARD_PRECISION)
+    joint = ibu.joint_weights(weights)
+    names = ("a", "b")
+    scores = evaluate.score_populations(test, joint, names, marginal_weights=weights)
+    assert list(scores) == [
+        "detector_a",
+        "detector_b",
+        "particle_a",
+        "particle_b",
+        "joint",
+    ]
+    for level, ref, comp in (("detector", test.data, x), ("particle", test.truth, z)):
+        expected_joint = joint_entry(DeviceSamples.from_host(ref, comp, joint))
+        assert scores["joint"][level] == pytest.approx(expected_joint)
+        for i, name in enumerate(names):
+            samples = DeviceSamples.from_host(ref[:, i], comp[:, i], weights[i])
+            expected = metric_entry(
+                metrics_per_dim(samples.unweighted()), metrics_per_dim(samples), index=0
+            )
+            assert scores[f"{level}_{name}"] == pytest.approx(expected, abs=1e-5)
 
-    assert set(record) == {
-        "wasserstein_before",
-        "wasserstein_after",
-        "wasserstein_improvement_pct",
-        "jensenshannon_before",
-        "jensenshannon_after",
-        "jensenshannon_improvement_pct",
-        "triangular_before",
-        "triangular_after",
-        "triangular_improvement_pct",
-    }
-    assert all(np.isfinite(cast("float", value)) for value in record.values())
+
+def test_transposed_marginal_weights_are_rejected() -> None:
+    test = _splits().test.as_arrays().partition()
+    weights = np.ones(len(test.mc), dtype=STANDARD_PRECISION)
+    with pytest.raises(ValueError, match="marginal_weights shape"):
+        _ = evaluate.score_populations(
+            test, weights, ("a",), marginal_weights=weights[:, None]
+        )
 
 
 def test_run_and_evaluate_returns_named_aligned_result(

@@ -151,10 +151,10 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
     histograms of the same data are bit-identical.
     """
     n_bins: int = edges.shape[1] - 1
-    mean_weight: JaxArray = jnp.mean(a=weights)
-    residuals: JaxArray = weights - mean_weight
 
-    def one_column(col: JaxArray, col_edges: JaxArray) -> JaxArray:
+    def one_column(col: JaxArray, col_edges: JaxArray, w: JaxArray) -> JaxArray:
+        mean_weight: JaxArray = jnp.mean(a=w)
+        residuals: JaxArray = w - mean_weight
         index: JaxArray = jnp.clip(
             jnp.searchsorted(a=col_edges, v=col, side="right") - 1,
             min=0,
@@ -166,7 +166,10 @@ def _counts(x: JaxArray, edges: JaxArray, weights: JaxArray) -> JaxArray:
         return count * mean_weight + residual
 
     # arguments must be positional, not keyword, for vmap
-    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0))(x, edges)
+    weight_axis = None if weights.ndim == 1 else 0
+    counts: JaxArray = jax.vmap(one_column, in_axes=(1, 0, weight_axis))(
+        x, edges, weights
+    )
     return counts
 
 
@@ -188,19 +191,22 @@ def _cdf_gap_integral(ref: JaxArray, comp: JaxArray, weights: JaxArray) -> JaxAr
     than to 1 -- and costs one scan instead of two.
     """
     n: int = ref.shape[0]
+    # A shared weight column broadcasts across the sort orders. IBU has
+    # one column per observable, each with its own normalization.
+    w = weights[:, None] if weights.ndim == 1 else weights.T
     signed: JaxArray = jnp.concatenate(
         arrays=[
-            jnp.full(shape=(n,), fill_value=1.0 / n, dtype=STANDARD_PRECISION),
-            -weights / jnp.sum(a=weights),
+            jnp.full(
+                shape=(n, w.shape[1]), fill_value=1.0 / n, dtype=STANDARD_PRECISION
+            ),
+            -w / jnp.sum(a=w, axis=0),
         ]
     )
     pooled: JaxArray = jnp.concatenate([ref, comp], axis=0)
     order: JaxArray = jnp.argsort(a=pooled, axis=0)
     values: JaxArray = jnp.take_along_axis(arr=pooled, indices=order, axis=0)
     gap: JaxArray = jnp.cumsum(
-        a=jnp.take_along_axis(
-            arr=jnp.broadcast_to(signed[:, None], pooled.shape), indices=order, axis=0
-        ),
+        a=jnp.take_along_axis(arr=signed, indices=order, axis=0),
         axis=0,
     )
     return jnp.sum(a=jnp.abs(gap[:-1]) * jnp.diff(a=values, axis=0), axis=0)
@@ -360,8 +366,13 @@ class MetricSet(NamedTuple):
 def metrics_per_dim(
     samples: DeviceSamples,
     n_bins: int = 100,
+    *,
+    marginal_weights: JaxArray | None = None,
 ) -> MetricSet:
     """All three metrics in one device pass.
+
+    Optional (dim, n_mc) weights override the shared event weights for
+    these one-dimensional comparisons.
 
     The two divergences read the *same* pair of histograms. Called through
     `js_per_dim` and `triangular_per_dim` they would each build their own,
@@ -371,6 +382,8 @@ def metrics_per_dim(
     """
     ref, comp, weights = samples
     edges: JaxArray = jnp.asarray(_bin_edges(ref, comp, n_bins))
+    if marginal_weights is not None:
+        weights = marginal_weights
     distance, h_ref, h_comp = _metrics_kernel(ref, comp, weights, edges)
     p: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_ref)
     q: NDArray[EXTENDED_PRECISION] = _normalize(counts=h_comp)

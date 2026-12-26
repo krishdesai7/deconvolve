@@ -29,13 +29,7 @@ from ..coretypes import (
     artifacts_dir,
     load_run_config,
 )
-from ..evaluation import (
-    DeviceSamples,
-    apply_to_runs,
-    joint_entry,
-    render_metrics,
-)
-from ..evaluation.metrics import metric_entry, metrics_per_dim
+from ..evaluation import apply_to_runs, render_metrics, score_populations
 from ..instrumentation import timing
 from ..training import EPS
 from ._shared import cached_metrics, load_populations
@@ -49,8 +43,6 @@ if TYPE_CHECKING:
 
     from ..coretypes import (
         EventArray,
-        JointMetricRecord,
-        MetricRecord,
         Populations,
         RunConfig,
     )
@@ -423,37 +415,6 @@ def joint_weights(weights: EventArray) -> EventArray:
     )
 
 
-def evaluate_dimension(
-    reference: EventArray,
-    comparison: EventArray,
-    weights: EventArray,
-) -> MetricRecord:
-    """Score one dimension before and after reweighting `comparison`."""
-    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
-    return metric_entry(
-        before=metrics_per_dim(samples=after.unweighted()),
-        after=metrics_per_dim(samples=after),
-        index=0,
-    )
-
-
-def evaluate_joint(
-    test: Populations, weights: EventArray
-) -> dict[str, JointMetricRecord]:
-    """Both levels' joint (sliced Wasserstein) records, for `JOINT_METRICS_KEY`.
-
-    `weights` is one weight per test event, applied to every observable.
-    """
-    return {
-        "detector": joint_entry(
-            samples=DeviceSamples.from_host(test.data, test.mc.x, weights)
-        ),
-        "particle": joint_entry(
-            samples=DeviceSamples.from_host(test.require_truth(), test.mc.z, weights)
-        ),
-    }
-
-
 def _run_and_evaluate(
     config: RunConfig,
     purity_threshold: STANDARD_PRECISION,
@@ -472,15 +433,11 @@ def _run_and_evaluate(
     )
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
-    test_truth: EventArray = test.require_truth()
     weights: EventArray = np.empty(
         shape=(config.dim, len(test.mc)), dtype=STANDARD_PRECISION
     )
-    detector: dict[str, MetricRecord] = {}
-    particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
 
-    # Two loops so the unfolding and the scoring are timed apart
     with timing.phase("ibu", detail=f"niter={n_iterations}"):
         for dimension, variable_name in enumerate(iterable=config.variable_names):
             unfolding: VariableUnfolding = unfold_variable(
@@ -495,24 +452,13 @@ def _run_and_evaluate(
             outcomes.append(unfolding.outcome)
 
     with timing.phase("evaluate", detail=f"{config.dim} variables"):
-        for dimension, variable_name in enumerate(iterable=config.variable_names):
-            detector[f"detector_{variable_name}"] = evaluate_dimension(
-                test.data[:, dimension],
-                test.mc.x[:, dimension],
-                weights[dimension],
-            )
-            particle[f"particle_{variable_name}"] = evaluate_dimension(
-                test_truth[:, dimension],
-                test.mc.z[:, dimension],
-                weights[dimension],
-            )
-        joint: dict[str, JointMetricRecord] = evaluate_joint(
-            test, joint_weights(weights)
+        metrics = score_populations(
+            test,
+            joint_weights(weights),
+            config.variable_names,
+            marginal_weights=weights,
         )
-
-    # Every detector entry, then every particle entry, matching the key order
-    # `evaluation.evaluate_run` writes to metrics.json.
-    metrics: dict[str, MetricRecord] = detector | particle
+    joint = metrics.pop(JOINT_METRICS_KEY)
 
     return IBUResult(
         metrics,
