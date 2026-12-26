@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26
 **Branch:** `feat/api`, forked from `feat/n-samples` at 401a99d
-**Status:** revised after Krish's first review; awaiting approval
+**Status:** approved by Krish, 2026-12-26
 
 "Decided" marks what Krish chose. Everything else is a proposal.
 
@@ -189,12 +189,13 @@ are errors. Nested scopes restore what they found, also after an exception.
 | `latex` | `"auto"` | LaTeX in figures; auto uses it if it is installed |
 | `timing` | `True` | Record phase timings for `save()` |
 
-**Progress.** In a terminal, `rich.progress`. In Jupyter, a small HTML bar updated
-through `IPython.display`. Anywhere else, such as a batch log, nothing. Rich
-alone will not do: in Jupyter its live display imports `ipywidgets`, and without
-it shows a warning and no bar (checked in a real kernel, rich 15.0.0). The
-IPython route was checked in the same kernel, updating from a callback inside a
-compiled `lax.scan`, as training would. The CLI keeps its log lines.
+**Progress (Krish's approach).** One `rich.progress.Progress` in both places. A
+terminal uses it live. In Jupyter it is built with `auto_refresh=False`, shown
+once with `display(progress, display_id=True)`, and redrawn through the handle's
+`update`. That uses Rich's rendering without its live display, the part that
+needs `ipywidgets` (checked in a real kernel without it: 20 of 20 updates arrived
+from a callback inside a compiled `lax.scan`). Anywhere else, such as a batch
+log, nothing. The CLI keeps its log lines.
 
 **LaTeX.** It stays the default wherever it is installed, and the figures are
 unchanged there. Today a machine without it gets an error (checked). Simply
@@ -308,4 +309,3 @@ the structure, data model and run directory. The page's code is run by a test.
 ## Left to the builder
 
 - Names and layout inside `deconvolve/api/`.
-- The look of the HTML progress bar.
