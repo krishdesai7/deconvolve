@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 
     from jax.stages import Compiled
     from jaxtyping import PRNGKeyArray
+    from numpy.typing import NDArray
 
     from ..coretypes import (
         DatasetSplits,
@@ -100,6 +101,20 @@ or under `Objective.wasserstein` the negated critic gap (`_make_pass` negates
 generator's batch rather than the objective g descends). Validation measures
 it in exactly one place: `eval_step` runs once per epoch and both networks are
 scored by that number.
+"""
+
+_MIN_PER_CLASS: Final[int] = 2
+"""The fewest events of each class a split can hold.
+
+The unbiased MMD divides by `n * (n - 1)`. With a single nature event it is NaN,
+and `argmin` over NaN silently restores the first epoch.
+"""
+
+_SCARCE_PER_BATCH: Final[int] = 5
+"""Below this many events of a class per batch, on average, `train` warns.
+
+A batch with none of a class has nothing to balance the other class against. At
+a mean of 5 that is under 1% of batches, and it grows quickly below.
 """
 
 
@@ -351,6 +366,44 @@ def _use_compilation_cache() -> None:
     logger.debug("XLA compilation cache: %s", COMPILE_CACHE_DIR.resolve())
 
 
+def _check_class_counts(splits: DatasetSplits, /) -> None:
+    """Refuse a sample with too little of either class, and warn if it is scarce.
+
+    Read off the labels alone, and before anything is built, so a run that could
+    only end in a meaningless checkpoint does not spend its training time first.
+    """
+    counts: dict[str, tuple[int, int]] = {}
+    for name, split in (
+        ("train", splits.train),
+        ("val", splits.val),
+        ("test", splits.test),
+    ):
+        y: NDArray[np.ubyte] = split.data.y
+        n_nature = int(np.count_nonzero(a=y))
+        counts[name] = (n_nature, len(y) - n_nature)
+    if min(min(pair) for pair in counts.values()) < _MIN_PER_CLASS:
+        found: str = "; ".join(
+            f"{name}: {nature} nature, {mc} MC" for name, (nature, mc) in counts.items()
+        )
+        raise ValueError(
+            f"every split needs at least {_MIN_PER_CLASS} nature and "
+            f"{_MIN_PER_CLASS} MC events, but this sample has {found}. "
+            "Raise n_samples or adjust mc_ratio."
+        )
+    batch_size: int = splits.train.batch_size
+    for label, count in zip(("nature", "MC"), counts["train"], strict=True):
+        expected: float = batch_size * count / splits.train.size
+        if expected < _SCARCE_PER_BATCH:
+            logger.warning(
+                "a batch of %d holds about %.1f %s events on average; some batches "
+                "will have none, and the loss is then not balanced between the "
+                "classes",
+                batch_size,
+                expected,
+                label,
+            )
+
+
 @static_jaxtyping("epochs")
 def _unpack_history(history: Float[Array, "epochs 3"]) -> dict[str, list[float]]:
     rows: EventArray = np.asarray(a=history)
@@ -410,6 +463,7 @@ def train(
             same epoch; only the recorded `val_d` may differ, by float32
             rounding, since XLA can order that reduction differently.
     """
+    _check_class_counts(splits)
     _use_compilation_cache()
 
     if lambda_dispersion is None:

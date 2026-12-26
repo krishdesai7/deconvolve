@@ -26,7 +26,7 @@ from deconvolve.coretypes import (
     Objective,
     Split,
 )
-from deconvolve.data import DeconvolveDataset, DeviceSplits, train_indices
+from deconvolve.data import ArrayDataset, DeconvolveDataset, DeviceSplits, train_indices
 from deconvolve.training import engine
 from deconvolve.training.engine import _use_compilation_cache, train
 from deconvolve.training.models import (
@@ -426,6 +426,56 @@ class TestClassBalance:
         g_grad: Array = _grad(_toy_gen_loss, p, p, z, z, y)
         assert np.isfinite(float(loss))
         assert np.all(np.isfinite(np.asarray(g_grad)))
+
+
+class TestClassCounts:
+    @staticmethod
+    def _splits(counts: dict[str, tuple[int, int]], batch_size: int) -> DatasetSplits:
+        """Splits holding exactly `(nature, mc)` events each."""
+
+        def split(nature: int, mc: int) -> ArrayDataset:
+            z = np.zeros(shape=(nature + mc, 1), dtype=STANDARD_PRECISION)
+            y = np.repeat(np.array([1, 0], dtype=np.ubyte), [nature, mc])
+            return ArrayDataset(ZXY(Events(z, z), y), batch_size=batch_size)
+
+        return DatasetSplits(**{name: split(*c) for name, c in counts.items()})
+
+    @pytest.mark.parametrize("name", ["train", "val", "test"])
+    @pytest.mark.parametrize("bad", [(1, 50), (50, 1), (0, 50)])
+    def test_fewer_than_two_of_a_class_is_refused(
+        self, name: str, bad: tuple[int, int]
+    ) -> None:
+        counts = {"train": (50, 50), "val": (50, 50), "test": (50, 50), name: bad}
+        with pytest.raises(ValueError, match=rf"{name}: {bad[0]} nature, {bad[1]} MC"):
+            engine._check_class_counts(self._splits(counts, batch_size=10))
+
+    def test_a_scarce_class_per_batch_warns(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        counts = {"train": (10, 990), "val": (5, 50), "test": (5, 50)}
+        with caplog.at_level("WARNING"):
+            engine._check_class_counts(self._splits(counts, batch_size=100))
+        assert "1.0 nature events" in caplog.text
+
+    def test_an_ordinary_sample_is_silent(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        counts = {"train": (100, 500), "val": (10, 50), "test": (20, 100)}
+        with caplog.at_level("WARNING"):
+            engine._check_class_counts(self._splits(counts, batch_size=128))
+        assert caplog.text == ""
+
+    def test_train_refuses_before_it_trains(self) -> None:
+        counts = {"train": (50, 50), "val": (1, 50), "test": (50, 50)}
+        with pytest.raises(ValueError, match="val: 1 nature"):
+            _ = train(
+                self._splits(counts, batch_size=10),
+                dim=1,
+                hidden_units=4,
+                n_layers=1,
+                seed=0,
+                n_epochs=1,
+            )
 
 
 class TestTrainSteps:
