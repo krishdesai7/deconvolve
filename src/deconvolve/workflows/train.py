@@ -16,6 +16,7 @@ from ..coretypes import (
     load_run_config,
 )
 from ..data import (
+    check_truth,
     gaussian_sample,
     jet_sample,
     load_sample,
@@ -265,6 +266,9 @@ def run(
     and if it dies first the table on stderr is all there is.
     """
     _reject_conflicting_outputs(load_run, run_dir)
+    if load_run is not None:
+        # A reload redraws and rescores, and trains nothing.
+        check_truth(load_run_config(load_run), load_run)
 
     written_to: Path | None = load_run or run_dir
     try:

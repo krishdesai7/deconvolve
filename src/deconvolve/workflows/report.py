@@ -11,7 +11,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..coretypes import ARTIFACTS_DIR, DatasetName, load_run_config
-from ..data import missing_jet_caches
+from ..data import check_truth, missing_jet_caches
 from ..reporting import build_report
 from ..reporting.inputs import changes
 from .plot import plot_run
@@ -48,8 +48,9 @@ def report_run(
         FileNotFoundError: the figures are stale and the jet data needed to
             redraw them is not cached. A report should not start a download.
     """
+    config: RunConfig = load_run_config(run_dir)
+    check_truth(config, run_dir)
     if compile_pdf and (why := _stale_figures(run_dir)):
-        config: RunConfig = load_run_config(run_dir)
         if config.dataset == DatasetName.jets and missing_jet_caches(
             config.variable_names
         ):

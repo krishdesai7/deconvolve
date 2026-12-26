@@ -347,7 +347,7 @@ def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
     assert all(np.isfinite(cast("float", value)) for value in record.values())
 
 
-def test_run_and_evaluate_returns_named_aligned_result(
+def test_fit_ibu_returns_named_aligned_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
@@ -358,8 +358,11 @@ def test_run_and_evaluate_returns_named_aligned_result(
     )
     config = _config(dim=1)
 
-    result = ibu._run_and_evaluate(
-        config, Path(), purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
+    result = ibu.fit_ibu(
+        shared.load_populations(config, Path()),
+        config.variable_names,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
+        n_iterations=2,
     )
 
     assert isinstance(result, ibu.IBUResult)
@@ -386,7 +389,8 @@ def test_run_and_evaluate_returns_named_aligned_result(
         (1, STANDARD_PRECISION(1.1), "purity_threshold"),
     ],
 )
-def test_run_and_evaluate_validates_controls_before_loading_data(
+def test_ibu_validates_controls_before_loading_data(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     n_iterations: int,
     purity_threshold: STANDARD_PRECISION,
@@ -397,12 +401,12 @@ def test_run_and_evaluate_validates_controls_before_loading_data(
         "load_splits",
         lambda **_kwargs: pytest.fail("loaded data before validating controls"),
     )
-    config = _config()
+    _ = (tmp_path / "config.json").write_text(json.dumps(run_config_dict()))
 
     with pytest.raises(ValueError, match=message):
-        _ = ibu._run_and_evaluate(
-            config,
-            Path(),
+        _ = ibu.evaluate_single(
+            tmp_path,
+            force=False,
             n_iterations=n_iterations,
             purity_threshold=purity_threshold,
         )
@@ -656,3 +660,19 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
 
     assert outcomes_path.exists()
     assert json.loads(metrics_path.read_text(encoding="utf-8")) != {}
+
+
+def test_a_finished_pass_reads_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir: Path = _run_with_ibu(tmp_path, ("m", "w"), monkeypatch)
+    before = {p: p.read_bytes() for p in (run_dir / "artifacts").glob("*ibu*.json")}
+
+    result = ibu.read_ibu(run_dir, ("m", "w"))
+    assert result is not None
+    assert result.weights.shape[0] == 2
+    metrics = ibu.write_ibu(run_dir, result)
+
+    assert {p: p.read_bytes() for p in before} == before
+    assert list(metrics)[-1] == "joint"
+    assert ibu.read_ibu(tmp_path, ("m", "w")) is None

@@ -409,7 +409,7 @@ class TestLabelledAndPhysicsForms:
             mc=mc, data=np.ones((5, 2), dtype=STANDARD_PRECISION)
         )
 
-        with pytest.raises(ValueError, match="no particle-level truth"):
+        with pytest.raises(ValueError, match="needs `z_truth`"):
             _ = measured.require_truth()
 
     def test_require_truth_returns_real_answers(self) -> None:

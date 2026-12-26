@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
-    from deconvolve.coretypes import MetricRecord, RunConfig
+    from deconvolve.coretypes import MetricRecord
     from numpy import dtype, float64, ndarray
 
 
@@ -140,13 +140,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
         "triangular_improvement_pct": 200.0 / 3.0,
     }
 
-    def fake_run_and_evaluate(
-        config: RunConfig,
-        run_dir: Path,
-        purity_threshold: STANDARD_PRECISION,
-        n_iterations: int,
-    ) -> ibu.IBUResult:
-        del config, run_dir, purity_threshold, n_iterations
+    def fake_fit(*_args: object, **_kwargs: object) -> ibu.IBUResult:
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
@@ -168,9 +162,10 @@ def test_ibu_records_metric_and_weight_artifact_completion(
 
     monkeypatch.setattr(
         ibu,
-        "_run_and_evaluate",
-        fake_run_and_evaluate,
+        "fit_ibu",
+        fake_fit,
     )
+    monkeypatch.setattr(ibu, "load_populations", lambda *_args: None)
     monkeypatch.setattr(ibu, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.baselines.ibu"):

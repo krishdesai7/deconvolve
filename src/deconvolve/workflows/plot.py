@@ -23,7 +23,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..coretypes import load_run_config
-from ..data import load_sample
+from ..data import check_truth, load_sample
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
 from .train import _draw_figures, _load_artifacts
@@ -46,6 +46,7 @@ def plot_run(run_dir: Path, /) -> None:
     recording clean, so a directory of runs does not pile one run's phases
     into the next one's file.
     """
+    check_truth(load_run_config(run_dir), run_dir)
     timing.reset()
     try:
         _plot_run(run_dir)

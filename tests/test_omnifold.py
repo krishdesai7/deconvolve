@@ -411,6 +411,12 @@ class TestEvaluateSingle:
         )
         assert again == metrics
 
+        saved_pass = omnifold_host.read_omnifold(run_dir)
+        assert saved_pass is not None
+        assert saved_pass.metrics == metrics
+        np.testing.assert_allclose(saved_pass.weights, 1.0)
+        assert omnifold_host.read_omnifold(tmp_path) is None
+
 
 class TestNothingShadowsTheWorkersImports:
     """No module beside the worker may share a name with one it imports.

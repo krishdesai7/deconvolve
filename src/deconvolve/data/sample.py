@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from ..coretypes import ARTIFACTS_DIR, STANDARD_PRECISION, DatasetName, artifacts_dir
+from ..coretypes import (
+    ARTIFACTS_DIR,
+    STANDARD_PRECISION,
+    DatasetName,
+    MissingTruthError,
+    artifacts_dir,
+)
 from .arrays import RawEvents, standardize
 from .config import gaussian_config_from_params
 from .datasets import DeconvolveDataset, split_events
@@ -131,19 +137,35 @@ def save_events(run_dir: Path, raw: RawEvents, /) -> Path:
     return path
 
 
-def load_events(run_dir: Path, /) -> RawEvents:
-    """Read back what `save_events` wrote.
-
-    Raises:
-        FileNotFoundError: The run has no events of its own.
-    """
+def _events_path(run_dir: Path, /) -> Path:
     path: Path = run_dir / ARTIFACTS_DIR / EVENTS_FILE
     if not path.exists():
         raise FileNotFoundError(
             f"{path} is missing. This run was trained on its own arrays, so "
             "nothing else can rebuild them"
         )
-    with np.load(file=path, allow_pickle=False) as saved:
+    return path
+
+
+def check_truth(config: RunConfig, run_dir: Path) -> None:
+    """Raise `MissingTruthError` if a run has no truth, without loading it.
+
+    Only a user's own arrays can lack one.
+    """
+    if config.dataset != DatasetName.arrays:
+        return
+    with np.load(file=_events_path(run_dir), allow_pickle=False) as saved:
+        if "z_truth" not in saved.files:
+            raise MissingTruthError
+
+
+def load_events(run_dir: Path, /) -> RawEvents:
+    """Read back what `save_events` wrote.
+
+    Raises:
+        FileNotFoundError: The run has no events of its own.
+    """
+    with np.load(file=_events_path(run_dir), allow_pickle=False) as saved:
         return RawEvents(
             z_gen=saved["z_gen"],
             x_sim=saved["x_sim"],

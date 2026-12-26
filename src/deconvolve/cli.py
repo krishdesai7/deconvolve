@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, override
@@ -25,6 +26,7 @@ from .coretypes import (
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     LogLevel,
+    MissingTruthError,
     Objective,
     Resample,
     mc_sample_count,
@@ -35,6 +37,7 @@ from .uncertainty import DesignSpec, collect, freeze_design, load_frozen, run_ce
 from .workflows import plot_runs, report_run, run, run_leakage_check
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from logging import Logger
     from typing import Any, Final, LiteralString
 
@@ -224,6 +227,15 @@ _MC_RATIO: Any = typer.Option(
 )
 
 
+@contextmanager
+def _needs_truth() -> Generator[None]:
+    """Report a run without `z_truth` as a usage error, not a traceback."""
+    try:
+        yield
+    except MissingTruthError as error:
+        raise typer.BadParameter(str(object=error)) from error
+
+
 def _generated(dataset: DatasetName | None) -> DatasetName | None:
     """Refuse the one dataset a command cannot make for itself."""
     if dataset == DatasetName.arrays:
@@ -235,6 +247,7 @@ def _generated(dataset: DatasetName | None) -> DatasetName | None:
 
 
 @app.command(name="train")
+@_needs_truth()
 def train_command(
     batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 1024,
     n_samples: Annotated[
@@ -317,6 +330,7 @@ def train_command(
 
 
 @app.command(name="evaluate")
+@_needs_truth()
 def evaluate_command(
     run_dir: Annotated[
         Path,
@@ -328,6 +342,7 @@ def evaluate_command(
 
 
 @app.command(name="plot")
+@_needs_truth()
 def plot_command(
     run_dir: Annotated[
         Path,
@@ -344,6 +359,7 @@ def plot_command(
 
 
 @app.command(name="report")
+@_needs_truth()
 def report_command(
     run_dir: Annotated[Path, typer.Argument(help="Run directory to report on.")],
     force: Annotated[
@@ -370,6 +386,7 @@ def report_command(
 
 
 @baseline_app.command(name="ibu")
+@_needs_truth()
 def ibu_command(
     run_dir: Annotated[
         Path, typer.Argument(help="Run directory to add the IBU baseline to.")
@@ -387,6 +404,7 @@ def ibu_command(
 
 
 @baseline_app.command(name="omnifold")
+@_needs_truth()
 def omnifold_command(
     run_dir: Annotated[
         Path, typer.Argument(help="Run directory to add the OmniFold baseline to.")

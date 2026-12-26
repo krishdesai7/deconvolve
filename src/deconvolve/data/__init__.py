@@ -36,6 +36,7 @@ from .jets import load_jet_dataset, load_jet_events, missing_jet_caches
 from .sample import (
     EVENTS_FILE,
     Sample,
+    check_truth,
     gaussian_sample,
     jet_sample,
     load_events,
@@ -61,6 +62,7 @@ __all__: Final[Sequence[str]] = (
     "Scale",
     "TrainSplit",
     "arrays",
+    "check_truth",
     "coerce_events",
     "config",
     "datasets",

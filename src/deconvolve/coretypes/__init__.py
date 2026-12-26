@@ -52,7 +52,7 @@ from .constants import (
     figure_pages,
 )
 from .enums import DatasetName, LogLevel, Objective, Resample
-from .events import ZXY, DatasetSplits, Events, Populations, Split
+from .events import ZXY, DatasetSplits, Events, MissingTruthError, Populations, Split
 from .results import IBUResult, UnfoldingPopulations, VariableOutcome
 from .types import (
     DeconvolveModel,
@@ -122,6 +122,7 @@ __all__: Final[Sequence[str]] = (
     "KerasVariable",
     "LogLevel",
     "MetricRecord",
+    "MissingTruthError",
     "Nested",
     "Objective",
     "Populations",
