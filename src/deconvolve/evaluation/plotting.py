@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from contextlib import contextmanager
@@ -25,12 +26,13 @@ from ..coretypes import (
     display_order,
     latex_text,
 )
+from ..instrumentation.settings import current
 from .runs import get_weights
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
     from logging import Logger
-    from typing import Any, Final
+    from typing import Any, Final, Literal
 
     from matplotlib.axes import Axes
     from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
@@ -63,12 +65,6 @@ def _has_latex_package(name: str, /) -> bool:
 
 _STYLE: Final[dict[RcKeyType, Any]] = {
     "font.family": "serif",
-    # Real LaTeX rather than mathtext, which has no `\textsc` for the method
-    # names. LaTeX then draws every glyph, tick labels included, so whether
-    # Cochineal is installed as a system font is beside the point: what matters
-    # is whether TeX has the package, which `_style` asks. (NERSC's texlive
-    # module has it; the system has no font.)
-    "text.usetex": True,
     "font.size": 18,
     # TrueType rather than matplotlib's default Type 3. Both are vector, but
     # Type 3 embeds glyphs as bare charprocs with no dependable encoding, so
@@ -84,19 +80,80 @@ _STYLE: Final[dict[RcKeyType, Any]] = {
 }
 
 
-@contextmanager
-def _style() -> Generator[None]:
-    """Apply the package's figure style, restoring the caller's on the way out.
+# Mathtext has no `\textsc`, but these fonts ship with Matplotlib and set text and
+# math in one design, which its default pairing does not.
+_WITHOUT_LATEX: Final[dict[RcKeyType, Any]] = {
+    "text.usetex": False,
+    "font.serif": ["STIXGeneral"],
+    "mathtext.fontset": "stix",
+}
 
-    Goes on every public `plot_*` function, as `@_style()`. It has to cover the
-    save as well as the drawing: `pdf.fonttype` and the LaTeX preamble are read
-    when the file is written, not when an artist is made.
+
+def _with_latex() -> dict[RcKeyType, Any]:
+    """LaTeX draws every glyph, tick labels included.
+
+    So whether Cochineal is installed as a system font is beside the point: what
+    matters is whether TeX has the package. (NERSC's texlive module has it; the
+    system has no font.)
     """
-    style: dict[RcKeyType, Any] = dict(_STYLE)
+    style: dict[RcKeyType, Any] = {"text.usetex": True}
     if _has_latex_package("cochineal.sty"):
         style["text.latex.preamble"] = r"\usepackage{cochineal}"
-    with mpl.rc_context(rc=style):
+    return style
+
+
+def uses_latex(*, png: bool = False) -> bool:
+    """Whether the settings in force, and this machine, mean LaTeX.
+
+    `png` says the figure has to become an image, which takes `dvipng` as well.
+
+    Raises:
+        RuntimeError: The settings insist on LaTeX, and there is none.
+    """
+    wanted: bool | Literal["auto"] = current().latex
+    if wanted is False:
+        return False
+    found: bool = shutil.which("latex") is not None
+    if wanted is True:
+        if not found:
+            raise RuntimeError(
+                "The settings ask for LaTeX (latex=True), but `latex` is not on "
+                "the PATH. Install it, or use latex='auto'."
+            )
+        return True
+    return found and not (png and shutil.which("dvipng") is None)
+
+
+@contextmanager
+def figure_style(latex: bool | None = None) -> Generator[None]:
+    """Apply the package's figure style, restoring the caller's on the way out.
+
+    Goes on every public `plot_*` function, as `@figure_style()`, and around any
+    call of a `*_figure` function. It has to cover the save as well as the
+    drawing: `pdf.fonttype` and the LaTeX preamble are read when the file is
+    written, not when an artist is made.
+
+    `latex=None` asks `uses_latex`.
+    """
+    if latex is None:
+        latex = uses_latex()
+    fonts: dict[RcKeyType, Any] = _with_latex() if latex else _WITHOUT_LATEX
+    with mpl.rc_context(rc=_STYLE | fonts):
         yield
+
+
+def _method_name(label: str, /) -> str:
+    """A curve's label, in small capitals only if LaTeX is there to draw them."""
+    if mpl.rcParams["text.usetex"]:
+        return label
+    return re.sub(pattern=r"\\textsc\{(.*?)\}", repl=r"\1", string=label)
+
+
+def _plain_text(name: str, /) -> str:
+    """A variable's name, escaped for whichever of the two will draw it."""
+    if mpl.rcParams["text.usetex"]:
+        return latex_text(name)
+    return name.replace("$", r"\$")
 
 
 # One place for the figure's visual hierarchy, rather than seven literals
@@ -330,7 +387,7 @@ def _hist_ratio_panel(
             linestyle=style.linestyle,
             linewidth=style.linewidth,
             alpha=style.alpha,
-            label=style.label,
+            label=_method_name(style.label),
             zorder=style.zorder,
         )
         _ = ax_r.plot(
@@ -366,7 +423,7 @@ def _hist_ratio_panel(
     _ = ax_r.set_xlabel(xlabel)
 
 
-def _save_fig(figure: Figure, save_path: Path) -> None:
+def save_figure(figure: Figure, save_path: Path) -> None:
     """Save `figure`, trimmed to its rendered contents.
 
     Without `bbox_inches="tight"` the y-labels are clipped by the page edge:
@@ -380,14 +437,14 @@ def _save_fig(figure: Figure, save_path: Path) -> None:
     logger.info("Saved %s", save_path)
 
 
-def _save_pages(figures: Sequence[Figure], /, *, save_path: Path) -> None:
+def save_pages(figures: Sequence[Figure], /, *, save_path: Path) -> None:
     r"""Save `figures` as the successive pages of one PDF.
 
     One file rather than `detector_level_1.pdf`, `_2.pdf`, ...: the run
     directory keeps a single artifact per level, `\\includegraphics[page=k]`
     selects a page, and `coretypes.figure_pages` tells the report how many
     there are without opening the file. Each page is trimmed exactly as
-    `_save_fig` trims a single figure -- see that docstring for why the tight
+    `save_figure` trims a single figure -- see that docstring for why the tight
     bbox is not optional.
     """
     save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -442,7 +499,7 @@ def _described_panel(nature: EventArray, mc: EventArray, cfg: VarInfo) -> _Panel
         min(nature.min(), mc.min()),
         max(nature.max(), mc.max()),
     )
-    name: str = latex_text(cfg["name"])
+    name: str = _plain_text(cfg["name"])
     return _PanelSpec(
         nature=nature,
         mc=mc,
@@ -559,16 +616,13 @@ def _page_figure(
     return figure
 
 
-def _plot_level(
-    level: _Level,
-    save_path: Path,
-    variables: tuple[str, ...] | None = None,
-) -> None:
+def _level_pages(level: _Level, variables: Sequence[str] | None = None) -> list[Figure]:
     r"""Draw one stacked hist+ratio panel per dimension, paginated.
 
     Panels are ordered by `display_order` on `variables` (or the `dim_i`
     identity for a non-jet run) rather than by raw column index, and split
-    `PANELS_PER_PAGE` to a page across the pages of ONE multi-page PDF.
+    `PANELS_PER_PAGE` to a page across several figures, which are saved
+    as ONE multi-page PDF.
 
     Pagination keeps the panels legible: `\includegraphics` scales a figure
     to fit its text block and every font scales with it, so a twelve-panel
@@ -582,16 +636,36 @@ def _plot_level(
     chunks: list[Sequence[int]] = [
         order[i : i + PANELS_PER_PAGE] for i in range(0, len(order), PANELS_PER_PAGE)
     ]
-    _save_pages(
-        [
-            _page_figure(level, chunk, page, len(chunks))
-            for page, chunk in enumerate(iterable=chunks, start=1)
-        ],
-        save_path=save_path,
-    )
+    return [
+        _page_figure(level, chunk, page, len(chunks))
+        for page, chunk in enumerate(iterable=chunks, start=1)
+    ]
 
 
-@_style()
+def level_figures(
+    test: Populations,
+    weights: EventArray,
+    level: Literal["detector", "particle"],
+    *,
+    var_info: list[VarInfo] | None = None,
+    baselines: Sequence[BaselineOverlay] = (),
+    variables: Sequence[str] | None = None,
+) -> list[Figure]:
+    """One physics level, as one figure per page.
+
+    Raises:
+        MissingTruthError: `level` is the particle level, and there is no truth.
+    """
+    if level == "detector":
+        drawn = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
+    else:
+        drawn = _Level(
+            test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines
+        )
+    return _level_pages(drawn, variables)
+
+
+@figure_style()
 def plot_levels(
     test_dataset: ArrayDataset,
     g: DeconvolveModel,
@@ -604,23 +678,38 @@ def plot_levels(
     """Draw both physics levels from one partition and generator evaluation."""
     test: Populations = test_dataset.as_arrays().partition()
     weights: EventArray = get_weights(g, z_gen=test.mc.z)
-    detector = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
-    particle = _Level(
-        test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines
+    paths: tuple[tuple[Literal["detector", "particle"], Path], ...] = (
+        ("detector", detector_path),
+        ("particle", particle_path),
     )
-    _plot_level(detector, detector_path, variables)
-    _plot_level(particle, particle_path, variables)
+    for level, save_path in paths:
+        figures: list[Figure] = level_figures(
+            test,
+            weights,
+            level,
+            var_info=var_info,
+            baselines=baselines,
+            variables=variables,
+        )
+        save_pages(figures, save_path=save_path)
 
 
-@_style()
+@figure_style()
 def plot_losses(
     history: dict[str, list[float]],
     save_path: Path = Path("plots/losses.pdf"),
     objective: Objective = Objective.bce,
 ) -> None:
+    """Draw the training history to a file."""
+    save_figure(loss_figure(history, objective), save_path=Path(save_path))
+
+
+def loss_figure(
+    history: dict[str, list[float]], objective: Objective = Objective.bce
+) -> Figure:
+    """The training history: how close the two networks stay to equilibrium."""
     if objective == Objective.wasserstein:
-        _plot_critic_gap(history, save_path=save_path)
-        return
+        return _critic_gap_figure(history)
     epochs: NDArray[np.uintc] = np.arange(len(history["train_d"]), dtype=np.uintc)
 
     figure: Figure = Figure(figsize=(8, 5))
@@ -667,9 +756,7 @@ def plot_losses(
     deviation: Axes = ax.twinx()
     _ = deviation.set_ylim(*ax.get_ylim())
     _ = deviation.set_yticks(ticks=ticks)
-    _ = deviation.set_yticklabels(
-        labels=[f"{k * 2.0**-5 * 100:+.1f}%" for k in offsets]
-    )
+    _ = deviation.set_yticklabels(labels=_deviation_labels(offsets))
     _ = deviation.set_ylabel(ylabel=r"Deviation from $\ln 2$")
 
     _ = ax.set_xlabel(xlabel="Epoch")
@@ -678,10 +765,14 @@ def plot_losses(
     _ = ax.legend()
 
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure
 
 
-def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
+def _deviation_labels(offsets: Sequence[float], /) -> list[str]:
+    return [_plain_text(f"{k * 2.0**-5 * 100:+.1f}%") for k in offsets]
+
+
+def _critic_gap_figure(history: dict[str, list[float]]) -> Figure:
     """The Wasserstein history, sign-flipped back to the gap the critic ascends.
 
     The columns hold the critic's loss, `-(E_data f - E_sim,w f)`, so the
@@ -707,7 +798,7 @@ def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
     _ = ax.set_title(label="Training History")
     _ = ax.legend()
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure
 
 
 def _rolling_median(
@@ -898,12 +989,17 @@ def _selection_legend(legend_ax: Axes, mmd_ax: Axes) -> None:
     _ = legend_ax.legend(handles=handles, labels=labels, loc="center", frameon=True)
 
 
-@_style()
+@figure_style()
 def plot_selection(
     history: dict[str, list[float]],
     best_epoch: int,
     save_path: Path = Path("plots/selection.pdf"),
 ) -> None:
+    """Draw how the epoch was selected to a file."""
+    save_figure(selection_figure(history, best_epoch), save_path=Path(save_path))
+
+
+def selection_figure(history: dict[str, list[float]], best_epoch: int) -> Figure:
     """Two panels answering three separate questions: which epoch was
     selected and does the criterion justify it (top left); does the
     truth-free detector-level criterion track the particle-level one, shown
@@ -957,4 +1053,4 @@ def plot_selection(
         _mmd_scatter(scatter_ax, history, best_epoch)
 
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure

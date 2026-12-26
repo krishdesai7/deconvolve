@@ -16,7 +16,6 @@ import deconvolve  # ruff: ignore[unused-import]  -- imported for its backend bo
 import msgspec
 import pytest
 from deconvolve.coretypes import RunConfig, constants
-from deconvolve.evaluation import plotting
 
 from tests._run_config import run_config_dict
 
@@ -131,20 +130,6 @@ def _no_global_config_layer(
     monkeypatch.setenv(
         "XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("no-global-config"))
     )
-
-
-@pytest.fixture(autouse=True)
-def _mathtext_without_tex(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fall back to mathtext where there is no `latex` binary to shell out to.
-
-    `plotting._STYLE` sets `text.usetex` for every figure it draws, so each
-    draw needs TeX -- which CI deliberately does not install (see the
-    comment above `_NO_TEX` in `tests/test_report.py`). Almost none of these
-    tests are about glyph rendering, so mathtext is a faithful stand-in for
-    them; the ones that do need real TeX are skipped on `_NO_TEX`.
-    """
-    if shutil.which("latex") is None:
-        monkeypatch.setitem(plotting._STYLE, "text.usetex", False)
 
 
 _METRIC_NAMES = ("wasserstein", "jensenshannon", "triangular")

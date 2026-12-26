@@ -10,6 +10,7 @@ plot rather than only the shape of the data.
 from __future__ import annotations
 
 import math
+import shutil
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,13 +32,13 @@ from deconvolve.evaluation.plotting import (
     _DETECTOR,
     _hist_ratio_panel,
     _Level,
-    _plot_level,
-    _save_fig,
+    _level_pages,
     ibu_overlay,
     omnifold_overlay,
     plot_levels,
     plot_losses,
     plot_selection,
+    save_figure,
 )
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -53,6 +54,18 @@ if TYPE_CHECKING:
     from deconvolve.evaluation import BaselineOverlay, CurveStyle
 
 
+# Mathtext cannot draw small capitals, so without TeX the names are plain.
+_HAS_TEX = shutil.which("latex") is not None
+DECONVOLVE = r"\textsc{Deconvolve}" if _HAS_TEX else "Deconvolve"
+OMNIFOLD = r"\textsc{OmniFold}" if _HAS_TEX else "OmniFold"
+
+
+def _plot_level(
+    level: _Level, save_path: Path, variables: tuple[str, ...] | None = None
+) -> None:
+    plotting.save_pages(_level_pages(level, variables), save_path=save_path)
+
+
 @pytest.fixture(autouse=True)
 def _package_style() -> Iterator[None]:
     """Hold the figure style open for the whole test.
@@ -60,7 +73,7 @@ def _package_style() -> Iterator[None]:
     These tests draw panels directly, or capture a figure and measure it after
     `plot_levels` has returned and put the caller's style back.
     """
-    with plotting._style():
+    with plotting.figure_style():
         yield
 
 
@@ -132,7 +145,7 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
     assert ax.get_ylabel() == "Probability density"
     assert ax.get_title() == "Detector level"
     _, labels = ax.get_legend_handles_labels()
-    assert labels == ["Data", "Sim", r"\textsc{Deconvolve}"]
+    assert labels == ["Data", "Sim", DECONVOLVE]
 
 
 def _on_panel(overlay: BaselineOverlay) -> tuple[CurveStyle, EventArray]:
@@ -170,9 +183,9 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
     assert labels == [
         "Data",
         "Sim",
-        r"\textsc{Deconvolve}",
+        DECONVOLVE,
         "IBU",
-        r"\textsc{OmniFold}",
+        OMNIFOLD,
     ]
 
 
@@ -202,7 +215,7 @@ def test_saving_a_figure_trims_to_its_contents(
         target=figure, name="savefig", value=lambda **kw: seen.update(kw)
     )
 
-    _save_fig(figure, save_path=tmp_path / "f.pdf")
+    save_figure(figure, save_path=tmp_path / "f.pdf")
 
     assert seen["bbox_inches"] == "tight"
 
@@ -242,7 +255,7 @@ def test_multilevel_figure_keeps_rendered_content_inside_page(
         del save_path
         captured.extend(figures)
 
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", capture)
     values = np.array(
         [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=STANDARD_PRECISION
     )
@@ -336,7 +349,7 @@ def _plot_twelve_dim_level(save_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     baselines = [
         ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION) for _ in range(dim)])
     ]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(
             nature,
@@ -363,7 +376,7 @@ def _panel_titles_for(
     baselines = [
         ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION) for _ in range(dim)])
     ]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(
             nature,
@@ -391,7 +404,7 @@ def _one_dim_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Figure:
     mc = rng.normal(size=(64, 1)).astype(STANDARD_PRECISION)
     w = np.ones(64, dtype=STANDARD_PRECISION)
     baselines = [ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION)])]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(nature, mc, w, _DETECTOR, None, baselines), tmp_path / "levels.pdf"
     )
@@ -557,7 +570,7 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
     def generator(z: EventArray) -> EventArray:
         return np.ones((len(z), 1), dtype=STANDARD_PRECISION)
 
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", capture)
     plot_levels(
         dataset,
         cast("DeconvolveModel", generator),
@@ -974,8 +987,8 @@ class TestBaselineOverlays:
             label: artist
             for artist, label in zip(*ax.get_legend_handles_labels(), strict=True)
         }
-        deconvolve_z = by_label[r"\textsc{Deconvolve}"].get_zorder()
-        omnifold_z = by_label[r"\textsc{OmniFold}"].get_zorder()
+        deconvolve_z = by_label[DECONVOLVE].get_zorder()
+        omnifold_z = by_label[OMNIFOLD].get_zorder()
         assert deconvolve_z < omnifold_z < by_label["IBU"].get_zorder()
 
         ratio_z = {line.get_color(): line.get_zorder() for line in ax_r.lines}
@@ -986,7 +999,7 @@ class TestBaselineOverlays:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The overlays are indexed per panel; an off-by-one would drop one."""
-        monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+        monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
         rng = np.random.default_rng(0)
         dim = 3
         nature = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
@@ -1017,9 +1030,9 @@ class TestBaselineOverlays:
             assert labels == [
                 "Data",
                 "Sim",
-                r"\textsc{Deconvolve}",
+                DECONVOLVE,
                 "IBU",
-                r"\textsc{OmniFold}",
+                OMNIFOLD,
             ]
 
 
