@@ -41,6 +41,7 @@ import keras
 import numpy as np
 from jax import lax
 from jaxtyping import Array, Float, Int
+from shape_extensions import static_jaxtyping
 
 from ..coretypes import (
     COMPILE_CACHE_DIR,
@@ -48,7 +49,6 @@ from ..coretypes import (
     LAMBDA_GP,
     Objective,
 )
-from ..coretypes.shapes import static_jaxtyping
 from ..data import DeviceSplits, EvalSplit, gather, train_indices
 from ..instrumentation import is_enabled, phase
 from .models import backend, build_discriminator, build_generator, set_random_seed

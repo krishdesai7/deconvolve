@@ -8,11 +8,11 @@ import jax
 import jax.numpy as jnp
 from beartype import beartype
 from jaxtyping import Array, Float, jaxtyped
+from shape_extensions import static_jaxtyping
 
 # `Variables` and `TrainState` only annotate, but they annotate
 # `@jaxtyped(beartype)` functions and beartype resolves at decoration time
 from ..coretypes import Objective, Variables
-from ..coretypes.shapes import static_jaxtyping
 from .objectives import (
     OBJECTIVE_FNS,
     gradient_penalty,

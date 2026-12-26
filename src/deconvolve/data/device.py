@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
+from shape_extensions import static_jaxtyping
 
 from ..coretypes import STANDARD_PRECISION
-from ..coretypes.shapes import static_jaxtyping
 
 if TYPE_CHECKING:
     from typing import Final, Self
