@@ -120,18 +120,15 @@ def _constituents(
             f"{ptype}_particles has shape {particles.shape}; "
             "expected (jets, constituents, >=4)"
         )
-    # Validate before narrowing so negative or oversized IDs cannot wrap.
-    ids = particles[..., 3] * 10
-    _ = np.rint(ids, out=ids)
-    low, high = ids.min(), ids.max()
-    if not (low >= 0 and high < PID_CHARGE.size):
+    try:
+        ids = (particles[..., 3] * 10).astype(np.ubyte, casting="same_value")
+        charge = PID_CHARGE[ids]
+    except (ValueError, IndexError) as exc:
         raise ValueError(
-            f"{ptype}_particles carries pid indices in "
-            f"[{low}, {high}]; PID_CHARGE only encodes "
-            f"[0, {PID_CHARGE.size - 1}]"
-        )
-    pt = particles[..., 0].astype(STANDARD_PRECISION)
-    return pt, PID_CHARGE[ids.astype(np.uint8)]
+            f"{ptype}_particles contains an invalid PID. "
+            f"Expected an integer in [0, {PID_CHARGE.size - 1}] after scaling by 10."
+        ) from exc
+    return particles[..., 0].astype(STANDARD_PRECISION), charge
 
 
 def _safe_ratio(

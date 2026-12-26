@@ -189,10 +189,13 @@ class TestConstituentObservables:
     def test_charge_table_is_read_only(self) -> None:
         assert not download.PID_CHARGE.flags.writeable
 
-    def test_the_charge_table_decodes_to_signed_values(self) -> None:
+    @pytest.mark.parametrize(argnames="dtype", argvalues=[np.single, np.double])
+    def test_the_charge_table_decodes_to_signed_values(
+        self, dtype: type[np.floating]
+    ) -> None:
         """Check every signed charge, including the neutral neutron and antineutron."""
         expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0]
-        particles: NDArray[np.double] = np.zeros(shape=(1, 14, 4))
+        particles = np.zeros(shape=(1, 14, 4), dtype=dtype)
         particles[0, :, 0] = 1.0  # unit pt, so nothing is masked away
         particles[0, :, 3] = np.arange(14) / 10.0
         _, charge = _constituents({"gen_particles": particles}, "gen")
@@ -204,12 +207,13 @@ class TestConstituentObservables:
         argvalues=[
             (np.zeros(shape=(2, 4)), "expected"),
             (np.zeros(shape=(2, 5, 3)), "expected"),
-            (np.full((1, 2, 4), -0.1), "PID_CHARGE only encodes"),
-            (np.full((1, 2, 4), 1.4), "PID_CHARGE only encodes"),
-            (np.full((1, 2, 4), 1.5), "PID_CHARGE only encodes"),
-            (np.full((1, 2, 4), 1.6), "PID_CHARGE only encodes"),
-            (np.full((1, 2, 4), 25.6), "PID_CHARGE only encodes"),
-            (np.full((1, 2, 4), np.nan), "PID_CHARGE only encodes"),
+            (np.full((1, 2, 4), -0.1), "invalid PID"),
+            (np.full((1, 2, 4), 0.15), "invalid PID"),
+            (np.full((1, 2, 4), 1.4), "invalid PID"),
+            (np.full((1, 2, 4), 1.5), "invalid PID"),
+            (np.full((1, 2, 4), 1.6), "invalid PID"),
+            (np.full((1, 2, 4), 25.6), "invalid PID"),
+            (np.full((1, 2, 4), np.nan), "invalid PID"),
         ],
     )
     def test_malformed_particles_are_refused(
