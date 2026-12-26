@@ -42,6 +42,11 @@ The phases, nested ones indented under their parent:
 | `plots`        | `draw_figures`; near-zero under `--no-plots`. Written to `timings_shared.json`, not here: see below                                                                                                                                                                    |
 | `evaluate`     | `evaluate_run`                                                                                                                                                                                                   |
 
+From Python, each `Unfolding` keeps the `Recorder` of its own fit
+(`timing.isolated`), and `save` writes that, so two fits in one session never
+mix. `Config(timing=False)` turns it off there; `DECONVOLVE_TIMING` is for the
+command line only.
+
 `deconvolve baseline omnifold` writes its own `artifacts/timings_omnifold.json`
 rather than merging into `timings.json`, and that is not tidiness. **`write`
 merges by phase name alone, not by `(pass, name)`** — which is right for the

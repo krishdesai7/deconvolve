@@ -8,6 +8,10 @@ src/deconvolve/                      Python package
 ├── __main__.py                Fallback entry point (python -m deconvolve)
 ├── cli.py                    Unified Typer command tree; `deconvolve` script targets cli:app
 ├── py.typed                  PEP 561 marker
+├── api/                       What `import deconvolve` offers; everything else is internal
+│   ├── unfolding.py            `unfold`, `load`, `Unfolding`, `Baseline`
+│   ├── plots.py                `Plot`: figures a notebook can show
+│   └── datasets.py             Built-in samples in the form `unfold` takes
 ├── config/                    Layered CLI configuration (see configuration.md)
 │   ├── layers.py               Discovery and merge of TOML layers; stdlib-only leaf
 │   ├── spec.py                 Command tree introspected from the live Typer app
@@ -16,11 +20,15 @@ src/deconvolve/                      Python package
 │   ├── events.py              Split, Events, ZXY, Populations, DatasetSplits
 │   ├── configs.py             GaussianConfig, REQUIRED_KEYS, and RunConfig: config.json's only reader and writer
 │   ├── results.py             UnfoldingPopulations, VariableOutcome, IBUResult
+│   ├── observables.py         `Observable`: titles, symbols and axes; `latex_text`
+│   ├── descriptions.py        `observables.json`, and which `Observable` a variable gets
 │   ├── constants.py           Zenodo record, cache layout, JET_OBS
 │   ├── enums.py                LogLevel, DatasetName (CLI choice enums)
 │   ├── shapes.py               `static_jaxtyping`, or a no-op stand-in when it is not installed
 │   └── types.py                TypedDicts and array aliases (annotation-space only)
 ├── data/
+│   ├── arrays.py               `RawEvents`: any source in physical units; input checks, standardizing
+│   ├── sample.py               `Sample`: one run's events; `load_sample` rebuilds them from a run
 │   ├── config.py               YAML config parsing, sigma promotion, gaussian_config_from_params
 │   ├── datasets.py             ArrayDataset (host container), DatasetSplits, DeconvolveDataset, caching
 │   ├── jets.py                 Jet substructure loading, standardization (JET_OBS, load_jet_dataset)
@@ -50,6 +58,7 @@ src/deconvolve/                      Python package
 │   ├── evaluate.py             Scores a run's test set and writes metrics.json
 │   └── plotting.py             Detector-level, particle-level, and loss curve plots
 ├── workflows/
+│   ├── fitting.py              `fit` in memory and `write_run`, shared by the CLI and the API
 │   ├── train.py                Training and reload workflow behind `deconvolve train`
 │   ├── plot.py                 Redraw behind `deconvolve plot`
 │   ├── report.py               Redraw-if-stale, then compile, behind `deconvolve report`
@@ -60,6 +69,8 @@ src/deconvolve/                      Python package
 │   └── templates/
 │       └── report.tex          LaTeX skeleton `report.py` fills in; see reporting.md
 └── instrumentation/
+    ├── settings.py             `Config`, and `session`, which every API call runs inside
+    ├── progress.py             Progress bar: Rich in a terminal, a display handle in Jupyter
     ├── timing.py               Optional per-phase wall clock (see timing.md)
     └── logging_config.py       Rich structured application logging
 
@@ -89,6 +100,8 @@ runs/<timestamp>Z/             One run. Two files at the top, the rest below:
     ├── timings.json            Merged across passes (see timing.md)
     ├── timings_shared.json     Figure drawing, which belongs to every method (see timing.md)
     ├── detector_level.pdf, particle_level.pdf, losses.pdf, selection.pdf
+    ├── events.npz              Only for a user's own arrays, which nothing else can rebuild
+    ├── observables.json        Only if observables were described
     ├── inputs.json             Hashes of what the figures and report were made from
     └── report.tex               The filled-in template, kept for debugging
 .cache/                        Regenerable cache; relocatable via DECONVOLVE_CACHE_DIR (see caching.md)

@@ -32,9 +32,13 @@ runs/2026-09-19T164500Z/
     ├── omnifold_weights.npz
     ├── timings_omnifold.json
     ├── timings_shared.json      # drawing the figures, for every method
+    ├── events.npz               # your own events, if the run was made from Python
+    ├── observables.json         # how to present them, if you said
     ├── inputs.json              # hashes of what the figures and report were made from
     └── report.tex               # the report's LaTeX source
 ```
+
+[`result.save()`](python.md#saving-loading-and-the-shell) in Python writes the same directory. A run without `z_truth` has no `metrics.json` and no level figures, and cannot be reported on.
 
 The two timing files are written by default, unless `DECONVOLVE_TIMING=0` is exported (see [Configuration](configuration.md#environment-only-settings)).
 
@@ -50,7 +54,7 @@ The figures are drawn when training finishes, before any baseline exists. Once a
 deconvolve report runs/2026-09-19T164500Z
 ```
 
-This writes `report.pdf` at the top of the run directory. It requires `pdflatex` to be available on `PATH`; without a TeX installation, pass `--no-compile` to stop at `artifacts/report.tex`.
+This writes `report.pdf` at the top of the run directory. It requires `pdflatex` to be available on `PATH` (the figures by themselves do not: without LaTeX they use Matplotlib's STIX fonts); without a TeX installation, pass `--no-compile` to stop at `artifacts/report.tex`.
 
 !!! tip
     `pdflatex` can be loaded on many HPC systems through `module load texlive`.

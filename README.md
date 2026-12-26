@@ -55,6 +55,19 @@ The official macOS arm64 wheels for JAX do not provide GPU acceleration. Therefo
 
 ## Usage
 
+### Python
+
+```python
+import deconvolve as dcv
+
+result = dcv.unfold(z_gen, x_sim, x_data, z_truth=z_truth, variables=["m", "w"])
+result.weights    # one per MC event
+result.plot()     # shows in a notebook
+result.save()     # the run directory `deconvolve train` writes
+```
+
+`z_truth` is optional, and is only used for scoring. See [Python and Notebooks](docs/user-guide/python.md). The rest of this section is about the command line.
+
 ### Gaussian Datasets
 
 Gaussian datasets are configured via YAML files. Examples are provided in `params/`:

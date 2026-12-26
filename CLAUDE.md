@@ -52,7 +52,7 @@ Source files carry no pointers into `notes/`; this is the map. Line numbers drif
 | `coretypes/constants.py:36` `STANDARD_PRECISION`, `:43` `EXTENDED_PRECISION`     | [precision.md](notes/agent/precision.md)                                 |
 | `coretypes/constants.py:32` `CACHE_ENV_VAR`, `CACHE_DIR`                         | [caching.md](notes/agent/caching.md)                                     |
 | `coretypes/constants.py:98` `SUBSTRUCTURE_VARIABLES`, `:214` `JET_DISPLAY_ORDER` | [data-model.md](notes/agent/data-model.md)                               |
-| `evaluation/runs.py:77` recorded `variables`                                     | [data-model.md](notes/agent/data-model.md)                               |
+| `data/sample.py` `load_sample`, and its recorded `variables`                     | [data-model.md](notes/agent/data-model.md)                               |
 | `evaluation/metrics.py:122` `_counts` (scatter-add)                              | [precision.md](notes/agent/precision.md)                                 |
 | `instrumentation/timing.py:12` `compile_cache_warm`                              | [timing.md](notes/agent/timing.md), [caching.md](notes/agent/caching.md) |
 | `instrumentation/timing.py:356` `write`, `:252` `_ordered`                       | [timing.md](notes/agent/timing.md)                                       |
@@ -74,3 +74,7 @@ Keep this file to roughly 100 lines. It is the index, not the encyclopedia: new 
 recipes go through `just` (`just validate`, `just test-fast`). Everything else
 (flags, SLURM scripts, test markers) is in
 [notes/agent/cli-and-running.md](notes/agent/cli-and-running.md).
+
+`import deconvolve as dcv` is the Python interface (`src/deconvolve/api/`,
+[docs/user-guide/python.md](docs/user-guide/python.md)); it runs the same
+functions as the CLI.
