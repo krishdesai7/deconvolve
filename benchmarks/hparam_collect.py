@@ -62,9 +62,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
+    EXT_PREC,
     RUN_CONFIG_FILE,
-    STANDARD_PRECISION,
+    STD_PREC,
     artifacts_dir,
     config_to_builtins,
     load_run_config,
@@ -320,7 +320,7 @@ def summarize_arm(
             f"{pair_on} values, so it cannot index them -- pass --pair-on for the "
             f"axis this sweep replicated over"
         )
-    values = np.array(list(per_seed.values()), dtype=STANDARD_PRECISION)
+    values = np.array(list(per_seed.values()), dtype=STD_PREC)
     # ddof=1: these are a sample of the seed distribution, not the whole of it.
     sd = float(np.std(values, ddof=1)) if len(values) > 1 else float("nan")
     observables = sorted({name for record in records for name in record.particle})
@@ -401,9 +401,7 @@ def paired_delta(baseline: Mapping[int, float], arm: Mapping[int, float]) -> Pai
             f"paired comparison needs at least two shared seeds, found {len(shared)}"
         )
     # Widened to match `ttest_rel`, so that `delta / standard_error` is its t.
-    differences = np.array(
-        [arm[s] - baseline[s] for s in shared], dtype=EXTENDED_PRECISION
-    )
+    differences = np.array([arm[s] - baseline[s] for s in shared], dtype=EXT_PREC)
     result: Any = stats.ttest_rel(
         [arm[s] for s in shared], [baseline[s] for s in shared]
     )

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, override
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     ZXY,
     DatasetName,
     Events,
@@ -350,11 +350,11 @@ class TestParticleCurve:
         measurement's would be -- see `tests/test_datasets.py`.
         """
         rng: np.random.Generator = np.random.default_rng(seed=51)
-        z_gen: EventArray = rng.normal(size=(n, 1)).astype(dtype=STANDARD_PRECISION)
+        z_gen: EventArray = rng.normal(size=(n, 1)).astype(dtype=STD_PREC)
         x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, 1))).astype(
-            dtype=STANDARD_PRECISION
+            dtype=STD_PREC
         )
-        x_data: EventArray = rng.normal(size=(n, 1)).astype(dtype=STANDARD_PRECISION)
+        x_data: EventArray = rng.normal(size=(n, 1)).astype(dtype=STD_PREC)
         pops: Populations = Populations.create(mc=Events(z_gen, x_sim), data=x_data)
         assert not pops.has_truth
         return DeconvolveDataset(batch_size=32, seed=9).splits_from_data(
@@ -385,10 +385,8 @@ class TestParticleCurve:
         """
         rng: np.random.Generator = np.random.default_rng(seed=52)
         n = 384
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STANDARD_PRECISION)
-        x: EventArray = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(
-            dtype=STANDARD_PRECISION
-        )
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STD_PREC)
+        x: EventArray = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(dtype=STD_PREC)
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)]
         )
@@ -783,7 +781,7 @@ class TestBaselineDiscovery:
         """OmniFold without IBU must work; the two are independent."""
         np.savez(
             file=self._artifacts(tmp_path) / "omnifold_weights.npz",
-            weights=np.asarray([1.0, 2.0, 3.0], dtype=STANDARD_PRECISION),
+            weights=np.asarray([1.0, 2.0, 3.0], dtype=STD_PREC),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(
@@ -799,12 +797,12 @@ class TestBaselineDiscovery:
         artifacts: Path = self._artifacts(tmp_path)
         np.savez(
             file=artifacts / "ibu_weights.npz",
-            weights_0=np.asarray(a=[1.0, 1.0], dtype=STANDARD_PRECISION),
-            weights_1=np.asarray(a=[2.0, 2.0], dtype=STANDARD_PRECISION),
+            weights_0=np.asarray(a=[1.0, 1.0], dtype=STD_PREC),
+            weights_1=np.asarray(a=[2.0, 2.0], dtype=STD_PREC),
         )
         np.savez(
             file=artifacts / "omnifold_weights.npz",
-            weights=np.asarray(a=[3.0, 3.0], dtype=STANDARD_PRECISION),
+            weights=np.asarray(a=[3.0, 3.0], dtype=STD_PREC),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(

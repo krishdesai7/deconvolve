@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from typing import Any, Final, LiteralString
+    from typing import Any, Final
 
     from .spec import CommandSpec
 
-# `tool.deconvolve` in a pyproject; the whole document in a `deconvolve.toml`.
-_PYPROJECT_TABLE: Final[tuple[LiteralString, ...]] = ("tool", "deconvolve")
+# `tool.deconvolve` table in a pyproject or standalone document `deconvolve.toml`.
+_PYPROJECT_TABLE: Final = ("tool", "deconvolve")
 
 
 class ConfigError(Exception):
@@ -74,7 +74,7 @@ def _global_layer(environ: Mapping[str, str], /) -> Layer | None:
 
 
 def _project_layer_in(directory: Path, /) -> Layer | None:
-    """This directory's contribution, `deconvolve.toml` shadowing `pyproject.toml`."""
+    """Project directory's `deconvolve.toml` shadowing `pyproject.toml`."""
     standalone: Path = directory / "deconvolve.toml"
     if standalone.is_file():
         return Layer(origin=f"deconvolve.toml:{standalone}", data=_parse(standalone))
@@ -85,7 +85,7 @@ def _project_layer_in(directory: Path, /) -> Layer | None:
     table: dict[str, Any] | None = _table(_parse(pyproject), _PYPROJECT_TABLE)
     if table is None:
         # A pyproject with no `[tool.deconvolve]` is not a config file, so it does not
-        # stop the walk -- an outer directory may still hold the real one.
+        # stop the walk; an outer directory may still hold the real one.
         return None
     return Layer(origin=f"pyproject.toml:{pyproject}", data=table)
 
@@ -96,7 +96,7 @@ def _project_layer(cwd: Path, /) -> Layer | None:
         layer: Layer | None = _project_layer_in(directory)
         if layer is not None:
             return layer
-        # Checked *after* this directory's own files: the repository root is
+        # Checked *after* project directory's own files: the repository root is
         # allowed to hold the config, it is just the last place that may.
         if (directory / ".git").exists():
             return None
@@ -157,9 +157,8 @@ def _check_option(key: str, value: Any, spec: CommandSpec, where: str, /) -> Any
     name: str = _normalize(key)
     if name in spec.excluded:
         raise ConfigError(
-            f"{where}: `{_display(key)}` cannot be configured -- it names a "
-            f"specific run or a destructive action, so it must be given on the "
-            f"command line"
+            f"{where}: `{_display(key)}` cannot be configured. It names a specific run "
+            "or a destructive action, so it must be given on the command line"
         )
     if name not in spec.options:
         raise ConfigError(
@@ -185,11 +184,6 @@ def _walk(
         name: str = _normalize(key)
         if isinstance(value, dict):
             # Option keys always normalize `-` -> `_`; command names never do
-            # -- no registered command name contains an underscore standing in
-            # for a hyphen (e.g. `leakage-check`), so a table name is looked
-            # up literally, with no normalized fallback. `[leakage_check]` is
-            # therefore an unknown table, caught below with a `did you mean`
-            # suggestion, not silently resolved to `leakage-check`.
             child: CommandSpec | None = spec.children.get(key)
             if child is None:
                 raise ConfigError(
@@ -225,9 +219,9 @@ def default_map(resolved: Resolved) -> dict[str, Any]:
     return root
 
 
-# Click's own names for where a value came from. `DEFAULT_MAP` means a config
-# file, and `Resolved.origins` knows which one.
-_SOURCE_LABELS: Final[Mapping[str, str]] = {
+# Click's own names for where a value came from. `DEFAULT_MAP` means a config file, and
+# `Resolved.origins` knows which one.
+_SOURCE_LABELS: Final = {
     "COMMANDLINE": "command-line",
     "ENVIRONMENT": "environment",
     "PROMPT": "prompt",

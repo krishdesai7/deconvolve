@@ -1,12 +1,12 @@
 # Precision
 
 **Deconvolve is float32 end to end, and the pin lives in one place:**
-`STANDARD_PRECISION` in `src/deconvolve/coretypes/constants.py`. It is a bare
+`STD_PREC` in `src/deconvolve/coretypes/constants.py`. It is a bare
 assignment rather than a `Final`, which makes it a type alias as well as a
-value: `dtype=STANDARD_PRECISION`, `NDArray[STANDARD_PRECISION]`, `EventArray` in
+value: `dtype=STD_PREC`, `NDArray[STD_PREC]`, `EventArray` in
 `coretypes/types.py` and the layer dtypes in
 `src/deconvolve/training/models.py` all resolve to that one line. Write
-`STANDARD_PRECISION` or `EventArray`, never `np.single` or `np.float32`.
+`STD_PREC` or `EventArray`, never `np.single` or `np.float32`.
 The package `__init__` turns on JAX's and Keras's 64-bit modes when the pin is
 wider than float32; an explicit `JAX_ENABLE_X64` still wins. So changing the
 precision means editing that one line, and
@@ -17,8 +17,8 @@ generics (`Events[T]`, `Populations[T]`, …) whose only purpose was letting IBU
 carry float32 through a float64 pipeline, and with one dtype they were
 ceremony.
 
-**The wider type is a constant too:** `EXTENDED_PRECISION`, `np.double` as
-shipped, defined next to `STANDARD_PRECISION`. `STANDARD_PRECISION` is the
+**The wider type is a constant too:** `EXT_PREC`, `np.double` as
+shipped, defined next to `STD_PREC`. `STD_PREC` is the
 default, and a use of the wider type needs a reason, stated where it is made.
 NumPy defaulting to float64 is not one, so pass a dtype to `np.empty`,
 `np.full`, `np.zeros` and `np.linspace`. The uses in the package:
@@ -59,27 +59,27 @@ The evidence, because this is the kind of decision that gets re-litigated:
     different random numbers at each dtype. The comparison is unbiased, but
     pairing cancels less seed-to-seed variation than it could.
   - Between 2026-08-23 and 2026-12-22, `data/device.py` cast events to
-    `STANDARD_PRECISION` even in the float64 arm. A float64 run from that window that
+    `STD_PREC` even in the float64 arm. A float64 run from that window that
     completed had float64 weights but float32 events. When the 320 seeds ran
     is not recorded here, so check before citing them as float64 end to end.
 
 The pin is enforced twice. The type checkers enforce `EventArray` at author
 time, and `Populations.__post_init__` checks at run time that all four arrays
-are `STANDARD_PRECISION` and 2-D, with `truth` matching `mc.z` and `data` matching
+are `STD_PREC` and 2-D, with `truth` matching `mc.z` and `data` matching
 `mc.x` in feature count. That check is the one runtime boundary: every source
 builds a `Populations`, and each of the three (`_draw_gaussian`,
 `load_jet_dataset`, and the sample construction in `workflows/leakage.py`)
 narrows explicitly before doing so. It validates rather than coerces, so a
 source that forgot to narrow fails where it built its events instead of deep
 inside a jitted function. Test doubles are held to the same contract: a
-float64 fixture fails there too. `EventArray` stays `NDArray[STANDARD_PRECISION]`
+float64 fixture fails there too. `EventArray` stays `NDArray[STD_PREC]`
 rather than a jaxtyping `Float[Array, ...]`: it annotates host NumPy arrays
 of either rank (event matrices, single columns, weight vectors), and jaxtyping's
 `Float` admits any float dtype and is opaque to the static checkers.
 
 One thing the pin does **not** cover:
 
-- **`deconvolve.uncertainty.variance` is `EXTENDED_PRECISION` on purpose.** It measures small
+- **`deconvolve.uncertainty.variance` is `EXT_PREC` on purpose.** It measures small
   run-to-run differences between large sums, and `np.histogram` accumulates
   weights at their own precision: in float32 that error is as large as the
   spread being measured. The module docstring has the numbers.
@@ -87,7 +87,7 @@ One thing the pin does **not** cover:
 Five gotchas worth knowing:
 
 - **The divergences are not pinned.** JS and the triangular discriminator are
-  `EXTENDED_PRECISION`; the Wasserstein distances are the device's float32
+  `EXT_PREC`; the Wasserstein distances are the device's float32
   reductions and are not widened. The reductions over the full sample in `deconvolve.evaluation.metrics` — the
   sort-and-scan behind Wasserstein, the histogram scatter behind the other
   two — are necessarily float32, so each is arranged so its error is relative

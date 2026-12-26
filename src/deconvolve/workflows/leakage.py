@@ -17,7 +17,7 @@ import numpy as np
 from ..coretypes import (
     METRIC_DISPLAY_SCALE,
     POISON_SENTINEL,
-    STANDARD_PRECISION,
+    STD_PREC,
     TRUTH_SENTINEL,
     Events,
     Populations,
@@ -66,17 +66,13 @@ def run_leakage_check(poison: bool, sentinel: float, seed: int, init_seed: int) 
 
     # `Generator.normal` is float64 whatever the caller wants, so the check's
     # own sample narrows here, at the one boundary where it enters the pipeline.
-    z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(
-        STANDARD_PRECISION
-    )
-    z_gen: EventArray = rng.normal(loc=-0.5, scale=1.0, size=(n, 1)).astype(
-        STANDARD_PRECISION
-    )
+    z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(STD_PREC)
+    z_gen: EventArray = rng.normal(loc=-0.5, scale=1.0, size=(n, 1)).astype(STD_PREC)
     x_data: EventArray = (z_true + rng.normal(loc=0, scale=0.25, size=(n, 1))).astype(
-        STANDARD_PRECISION
+        STD_PREC
     )
     x_sim: EventArray = (z_gen + rng.normal(loc=0, scale=0.25, size=(n, 1))).astype(
-        STANDARD_PRECISION
+        STD_PREC
     )
 
     if poison:

@@ -6,7 +6,7 @@ Zenodo, and the XLA compilation cache. **`DECONVOLVE_CACHE_DIR` moves the whole 
 which is what a cluster needs — on Perlmutter `$HOME` is small, quota'd and
 shared across nodes:
 
-```bash
+```shell
 export DECONVOLVE_CACHE_DIR="$SCRATCH/deconvolve-cache"
 ```
 

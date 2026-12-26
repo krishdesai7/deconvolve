@@ -9,7 +9,7 @@ import msgspec
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
+    EXT_PREC,
     DatasetName,
     GaussianParams,
     JetData,
@@ -224,7 +224,7 @@ class TestGaussianParams:
             params.cov_detector,
         ):
             assert isinstance(array, np.ndarray)
-            assert array.dtype == EXTENDED_PRECISION
+            assert array.dtype == EXT_PREC
         saved = write_run_config(tmp_path, config)
         assert json.loads(saved.read_text()) == raw
         assert params == self._params()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-from deconvolve.coretypes import EXTENDED_PRECISION
+from deconvolve.coretypes import EXT_PREC
 from deconvolve.evaluation.metrics import DeviceSamples, improvement, wd_per_dim
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ def report_level(
     after = wd_per_dim(samples)
     percentages = np.fromiter(
         (improvement(before[i], after[i]) for i in range(len(before))),
-        dtype=EXTENDED_PRECISION,
+        dtype=EXT_PREC,
         count=len(before),
     )
     log.info("  %s level", name)

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, TypedDict
 
-# `Variables` is used as a runtime annotation by the `@jaxtyped(beartype)`
-# functions in `deconvolve.training.steps`, and beartype has to evaluate the
-# alias to check it -- so `JaxArray` cannot hide under TYPE_CHECKING.
+# `Variables` is used as a runtime annotation by the `@jaxtyped(beartype)` functions in
+# `deconvolve.training.steps`, and beartype has to evaluate the alias to check it.
 from jax import Array as JaxArray
 
 if TYPE_CHECKING:
@@ -17,7 +16,7 @@ if TYPE_CHECKING:
     from shape_extensions import IntVar
 
     from ..training import TrainState
-    from .constants import STANDARD_PRECISION
+    from .constants import STD_PREC
 
 # ---------------------------------
 # Plotting
@@ -46,7 +45,7 @@ class KerasVariable(Protocol):
 
 
 class DeconvolveModel(Protocol):
-    """Either network: a batch of events in, one number per event out.
+    """Either network. Input: a batch of events. Output: one number per event.
 
     The output keeps its trailing axis of one, so a caller that forgets to
     squeeze it gets an `(n, n)` broadcast, which the shapes here expose.
@@ -86,13 +85,12 @@ class StatelessOptimizer(Protocol):
     ) -> tuple[Variables, Variables]: ...
 
 
-# `jax.value_and_grad(..., has_aux=True)` reveals as `(...) -> tuple[Any, Any]`,
-# so naming the real shape here is a legal narrowing that types the
-# destructuring at the call sites instead of leaving it as `Any`.
-#: Both networks' aux carries a second array: the loss each is *scored* on,
-#: which is not the loss it is differentiated through once a penalty is on --
-#: the dispersion penalty for `g` (see `objectives.weight_dispersion`), the
-#: gradient penalty for a Wasserstein critic (`objectives.gradient_penalty`).
+# `jax.value_and_grad(..., has_aux=True)` is typed `(...) -> tuple[Any, Any]`, so naming
+# the real shape here is a legal narrowing that types the destructuring at call sites
+# instead of leaving it as `Any`.
+#: Both networks' aux also carries the loss each is *scored* on, which is not the loss
+#: it is differentiated through once a penalty is on e.g. dispersion penalty for `g`
+#: or the gradient penalty for a Wasserstein critic.
 type GradsAndAux = tuple[tuple[JaxArray, tuple[Variables, JaxArray]], Variables]
 type GenGradsAndAux = GradsAndAux
 
@@ -142,11 +140,10 @@ class TrainStep(Protocol):
 class EvalStep(Protocol):
     """A traced forward pass with no updates.
 
-    Returns the *unnormalized* masked sums the objective's validation number
-    is built from, stacked into one vector, so a scan over batches can
-    accumulate them and combine once --- a true mean over the split rather
-    than a mean of per-batch means. For BCE that is `(loss total, mask
-    total)`; for the critic gap it is the per-class sums `critic_sums` lists.
+    Returns the *unnormalized* masked sums the objective's validation number is built
+    from, stacked into one vector, so scans over batches can accumulate and combine once
+    to get a true mean over the split rather than a mean of per-batch means. For BCE it
+    is `(loss total, mask total)`; for the critic it is per-class sums in `critic_sums`.
     """
 
     def __call__[N: IntVar, D: IntVar](
@@ -200,6 +197,5 @@ class JointMetricRecord(TypedDict):
 # ---------------------------------
 type Nested[T] = T | list[Nested[T]]
 
-# Every event array in the pipeline, at the one dtype pinned in
-# `deconvolve.coretypes.constants`.
-type EventArray = NDArray[STANDARD_PRECISION]
+# Every event array in the pipeline, at the one dtype pinned in `.constants`.
+type EventArray = NDArray[STD_PREC]

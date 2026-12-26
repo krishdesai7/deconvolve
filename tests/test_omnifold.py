@@ -24,7 +24,7 @@ import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import omnifold_host
-from deconvolve.coretypes import STANDARD_PRECISION, ZXY, DatasetSplits, Events
+from deconvolve.coretypes import STD_PREC, ZXY, DatasetSplits, Events
 from deconvolve.data import ArrayDataset
 from deconvolve.instrumentation import timing
 
@@ -40,8 +40,8 @@ def _split(z: list[list[float]], x: list[list[float]], y: list[int]) -> ArrayDat
     return ArrayDataset(
         ZXY(
             Events(
-                np.asarray(z, dtype=STANDARD_PRECISION),
-                np.asarray(x, dtype=STANDARD_PRECISION),
+                np.asarray(z, dtype=STD_PREC),
+                np.asarray(x, dtype=STD_PREC),
             ),
             np.asarray(y, dtype=np.ubyte),
         ),
@@ -189,11 +189,9 @@ class TestInvocation:
         """Otherwise uv rewrites a stale lock and changes the baseline silently."""
         commands: list[list[str]] = []
 
-        def fake_run(
-            command: list[str], **_: object
-        ) -> subprocess.CompletedProcess[str]:
-            commands.append(command)
-            return subprocess.CompletedProcess(command, 0, "", "")
+        def fake_run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
 
         monkeypatch.setattr(omnifold_host.subprocess, "run", fake_run)
         omnifold_host._invoke(tmp_path / "w.py", tmp_path / "in", tmp_path / "out")
@@ -206,13 +204,11 @@ class TestUnfold:
     def test_it_returns_the_workers_weights(
         self, stub_worker: Path, tmp_path: Path
     ) -> None:
-        z_target: EventArray = np.linspace(
-            0.0, 1.0, 32, dtype=STANDARD_PRECISION
-        ).reshape(16, 2)
+        z_target: EventArray = np.linspace(0.0, 1.0, 32, dtype=STD_PREC).reshape(16, 2)
         weights: EventArray = omnifold_host.unfold(
-            x_data=np.zeros((8, 2), dtype=STANDARD_PRECISION),
-            x_sim=np.zeros((8, 2), dtype=STANDARD_PRECISION),
-            z_gen=np.zeros((8, 2), dtype=STANDARD_PRECISION),
+            x_data=np.zeros((8, 2), dtype=STD_PREC),
+            x_sim=np.zeros((8, 2), dtype=STD_PREC),
+            z_gen=np.zeros((8, 2), dtype=STD_PREC),
             z_target=z_target,
             out_dir=tmp_path / "artifacts",
             n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
@@ -246,10 +242,10 @@ class TestUnfold:
         # discards before any handler runs -- hence `at_level`, not a bare handler.
         with caplog.at_level(logging.INFO, logger=omnifold_host.logger.name):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_gen=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_target=np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                x_data=np.zeros((4, 1), dtype=STD_PREC),
+                x_sim=np.zeros((4, 1), dtype=STD_PREC),
+                z_gen=np.zeros((4, 1), dtype=STD_PREC),
+                z_target=np.zeros((4, 1), dtype=STD_PREC),
                 out_dir=tmp_path / "artifacts",
                 n_iterations=7,
                 n_epochs=11,
@@ -270,10 +266,10 @@ class TestUnfold:
         seen: list[dict[str, str]] = []
 
         def _record(
-            command: list[str], *, env: dict[str, str], **_kwargs: object
+            args: list[str], *, env: dict[str, str], **_kwargs: object
         ) -> subprocess.CompletedProcess[str]:
             seen.append(env)
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
         monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/local/cuda-13.2/lib64")
         monkeypatch.setenv("DECONVOLVE_TEST_SENTINEL", "kept")
@@ -294,10 +290,10 @@ class TestUnfold:
         )
         with pytest.raises(RuntimeError, match="the CUDA thing went wrong"):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_gen=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_target=np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                x_data=np.zeros((4, 1), dtype=STD_PREC),
+                x_sim=np.zeros((4, 1), dtype=STD_PREC),
+                z_gen=np.zeros((4, 1), dtype=STD_PREC),
+                z_target=np.zeros((4, 1), dtype=STD_PREC),
                 out_dir=tmp_path / "artifacts",
                 n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
                 n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
@@ -314,12 +310,12 @@ class TestUnfold:
             raise FileNotFoundError(2, "No such file or directory: 'uv'")
 
         monkeypatch.setattr(subprocess, "run", _no_uv)
-        with pytest.raises(RuntimeError, match="uv` was not found on PATH"):
+        with pytest.raises(RuntimeError, match="uv` not found on PATH"):
             _ = omnifold_host.unfold(
-                x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_gen=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                z_target=np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                x_data=np.zeros((4, 1), dtype=STD_PREC),
+                x_sim=np.zeros((4, 1), dtype=STD_PREC),
+                z_gen=np.zeros((4, 1), dtype=STD_PREC),
+                z_target=np.zeros((4, 1), dtype=STD_PREC),
                 out_dir=tmp_path / "artifacts",
                 n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
                 n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
@@ -368,12 +364,12 @@ class TestEvaluateSingle:
             json.dumps(run_config_dict(dim=dim, n_samples=n, batch_size=8))
         )
 
-        monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+        monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
 
         def _stub_unfold(**kwargs: object) -> EventArray:
             target = kwargs["z_target"]
             assert isinstance(target, np.ndarray)
-            return np.ones(len(target), dtype=STANDARD_PRECISION)
+            return np.ones(len(target), dtype=STD_PREC)
 
         monkeypatch.setattr(omnifold_host, "unfold", _stub_unfold)
         metrics = omnifold_host.evaluate_single(
@@ -470,10 +466,10 @@ class TestWorkerTimings:
         try:
             with timing.phase("omnifold"):
                 _ = omnifold_host.unfold(
-                    x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    z_gen=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    z_target=np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                    x_data=np.zeros((4, 1), dtype=STD_PREC),
+                    x_sim=np.zeros((4, 1), dtype=STD_PREC),
+                    z_gen=np.zeros((4, 1), dtype=STD_PREC),
+                    z_target=np.zeros((4, 1), dtype=STD_PREC),
                     out_dir=tmp_path / "artifacts",
                     n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
                     n_epochs=omnifold_host.DEFAULT_N_EPOCHS,
@@ -525,10 +521,10 @@ class TestWorkerTimings:
         try:
             with timing.phase("omnifold"):
                 _ = omnifold_host.unfold(
-                    x_data=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    x_sim=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    z_gen=np.zeros((4, 1), dtype=STANDARD_PRECISION),
-                    z_target=np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                    x_data=np.zeros((4, 1), dtype=STD_PREC),
+                    x_sim=np.zeros((4, 1), dtype=STD_PREC),
+                    z_gen=np.zeros((4, 1), dtype=STD_PREC),
+                    z_target=np.zeros((4, 1), dtype=STD_PREC),
                     out_dir=tmp_path / "artifacts",
                     n_iterations=omnifold_host.DEFAULT_N_ITERATIONS,
                     n_epochs=omnifold_host.DEFAULT_N_EPOCHS,

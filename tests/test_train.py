@@ -18,7 +18,7 @@ import pytest
 from deconvolve.coretypes import (
     COMPILE_CACHE_DIR,
     LOG2,
-    STANDARD_PRECISION,
+    STD_PREC,
     TRUTH_SENTINEL,
     ZXY,
     Events,
@@ -69,31 +69,29 @@ if TYPE_CHECKING:
 def test_backend_is_jax_at_the_pinned_precision() -> None:
     """The pin is a package-import side effect, so it needs a guard.
 
-    JAX's 64-bit mode has to follow `STANDARD_PRECISION`. With it off, a float64
+    JAX's 64-bit mode has to follow `STD_PREC`. With it off, a float64
     request is truncated rather than refused, which is exactly the kind of thing
     that goes unnoticed until a run's numbers drift.
     """
     import jax.numpy as jnp
 
     assert backend() == "jax"
-    assert jnp.zeros(shape=1).dtype == STANDARD_PRECISION
-    if np.finfo(STANDARD_PRECISION).bits > 32:
+    assert jnp.zeros(shape=1).dtype == STD_PREC
+    if np.finfo(STD_PREC).bits > 32:
         return
     with pytest.warns(expected_warning=UserWarning, match="float64"):
-        assert jnp.zeros(shape=1, dtype="float64").dtype == STANDARD_PRECISION
+        assert jnp.zeros(shape=1, dtype="float64").dtype == STD_PREC
 
 
 class TestNormalizeWeights:
     def test_data_events_are_pinned_to_one(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=0)
         raw: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=64), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.1, high=3.0, size=64), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=64) < 0.5, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=64) < 0.5, dtype=STD_PREC)
         w: EventArray = np.asarray(
-            a=normalize_weights(
-                raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-            )
+            a=normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
         )
         np.testing.assert_allclose(actual=w[y == 1], desired=1.0)
 
@@ -101,13 +99,11 @@ class TestNormalizeWeights:
         """Reweighted MC must keep the same total as unweighted MC."""
         rng: np.random.Generator = np.random.default_rng(seed=1)
         raw: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=256), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.1, high=3.0, size=256), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=256) < 0.5, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=256) < 0.5, dtype=STD_PREC)
         w: EventArray = np.asarray(
-            a=normalize_weights(
-                raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-            )
+            a=normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
         )
         np.testing.assert_allclose(
             actual=w[y == 0].sum(),
@@ -118,13 +114,11 @@ class TestNormalizeWeights:
     def test_mc_weights_stay_proportional_to_raw_output(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=2)
         raw: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=128), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.1, high=3.0, size=128), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=128) < 0.5, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=128) < 0.5, dtype=STD_PREC)
         w: EventArray = np.asarray(
-            a=normalize_weights(
-                raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-            )
+            a=normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
         )
         ratio: EventArray = w[y == 0] / raw[y == 0]
         np.testing.assert_allclose(actual=ratio, desired=ratio[0], rtol=1e-6)
@@ -137,19 +131,17 @@ class TestNormalizeWeights:
         """
         rng: np.random.Generator = np.random.default_rng(seed=3)
         raw: Array = jnp.asarray(
-            rng.uniform(low=0.1, high=3.0, size=128), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.1, high=3.0, size=128), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=128) < 0.5, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=128) < 0.5, dtype=STD_PREC)
         poisoned: Array = jnp.where(y == 1, -999.0, raw)
         np.testing.assert_allclose(
             actual=np.asarray(
-                a=normalize_weights(
-                    raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-                )
+                a=normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
             ),
             desired=np.asarray(
                 a=normalize_weights(
-                    poisoned, y, jnp.ones(shape=poisoned.size, dtype=STANDARD_PRECISION)
+                    poisoned, y, jnp.ones(shape=poisoned.size, dtype=STD_PREC)
                 )
             ),
         )
@@ -166,23 +158,21 @@ def test_a_missing_particle_level_cannot_poison_the_batch() -> None:
     instead reach every weight in the batch through the normalizing sum.
     """
     rng: np.random.Generator = np.random.default_rng(seed=6)
-    mc_z: EventArray = rng.normal(size=(6, 1)).astype(dtype=STANDARD_PRECISION)
-    y: Array = jnp.array(object=[1.0] * 4 + [0.0] * 6, dtype=STANDARD_PRECISION)
+    mc_z: EventArray = rng.normal(size=(6, 1)).astype(dtype=STD_PREC)
+    y: Array = jnp.array(object=[1.0] * 4 + [0.0] * 6, dtype=STD_PREC)
     g: DeconvolveModel = build_generator(dim=1)
 
     def weights(nature_fill: float) -> EventArray:
         z: EventArray = np.concatenate(
             [
-                np.full(shape=(4, 1), fill_value=nature_fill, dtype=STANDARD_PRECISION),
+                np.full(shape=(4, 1), fill_value=nature_fill, dtype=STD_PREC),
                 mc_z,
             ],
             axis=0,
         )
         raw: Array = jnp.squeeze(a=g(z), axis=-1)
         return np.asarray(
-            a=normalize_weights(
-                raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-            )
+            a=normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
         )
 
     np.testing.assert_allclose(
@@ -205,12 +195,10 @@ class TestWeightedBCE:
         """
         rng: np.random.Generator = np.random.default_rng(seed=4)
         d_out: Array = jnp.asarray(
-            rng.uniform(low=0.01, high=0.99, size=512), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.01, high=0.99, size=512), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=512) < 0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.5, high=1.5, size=512), dtype=STANDARD_PRECISION
-        )
+        y: Array = jnp.asarray(rng.random(size=512) < 0.5, dtype=STD_PREC)
+        w: Array = jnp.asarray(rng.uniform(low=0.5, high=1.5, size=512), dtype=STD_PREC)
 
         wide: tuple[NDArray[np.double], NDArray[np.double], NDArray[np.double]] = (
             np.asarray(d_out, dtype=np.double),
@@ -222,24 +210,22 @@ class TestWeightedBCE:
             + wide[2] * (1 - wide[1]) * np.log(1 - wide[0] + EPS)
         )
         got = float(
-            weighted_bce(
-                d_out, y, w, jnp.ones(shape=d_out.size, dtype=STANDARD_PRECISION)
-            )
+            weighted_bce(d_out, y, w, jnp.ones(shape=d_out.size, dtype=STD_PREC))
         )
         np.testing.assert_allclose(actual=got, desired=expected, rtol=1e-6)
 
     def test_perfect_classifier_scores_near_zero(self) -> None:
-        y: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STANDARD_PRECISION)
-        d_out: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STANDARD_PRECISION)
-        w: Array = jnp.ones(shape=4, dtype=STANDARD_PRECISION)
-        mask: Array = jnp.ones(shape=d_out.size, dtype=STANDARD_PRECISION)
+        y: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STD_PREC)
+        d_out: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STD_PREC)
+        w: Array = jnp.ones(shape=4, dtype=STD_PREC)
+        mask: Array = jnp.ones(shape=d_out.size, dtype=STD_PREC)
         assert float(weighted_bce(d_out, y, w, mask)) < 1e-6
 
     def test_uninformative_classifier_scores_log2(self) -> None:
-        y: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STANDARD_PRECISION)
-        d_out: Array = jnp.full(shape=4, fill_value=0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.ones(shape=4, dtype=STANDARD_PRECISION)
-        mask: Array = jnp.ones(shape=d_out.size, dtype=STANDARD_PRECISION)
+        y: Array = jnp.array(object=[1.0, 1.0, 0.0, 0.0], dtype=STD_PREC)
+        d_out: Array = jnp.full(shape=4, fill_value=0.5, dtype=STD_PREC)
+        w: Array = jnp.ones(shape=4, dtype=STD_PREC)
+        mask: Array = jnp.ones(shape=d_out.size, dtype=STD_PREC)
         np.testing.assert_allclose(
             actual=float(weighted_bce(d_out, y, w, mask)),
             desired=np.log(2),
@@ -255,13 +241,11 @@ class TestWeightedBCE:
         """
         rng: np.random.Generator = np.random.default_rng(seed=9)
         d_out: Array = jnp.asarray(
-            rng.uniform(low=0.01, high=0.99, size=8), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.01, high=0.99, size=8), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=8) < 0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.5, high=1.5, size=8), dtype=STANDARD_PRECISION
-        )
-        mask: Array = jnp.ones(shape=8, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=8) < 0.5, dtype=STD_PREC)
+        w: Array = jnp.asarray(rng.uniform(low=0.5, high=1.5, size=8), dtype=STD_PREC)
+        mask: Array = jnp.ones(shape=8, dtype=STD_PREC)
         mask = mask.at[-2:].set(0.0)
         np.testing.assert_allclose(
             actual=float(weighted_bce(d_out, y, w, mask)),
@@ -270,7 +254,7 @@ class TestWeightedBCE:
                     d_out[:-2],
                     y[:-2],
                     w[:-2],
-                    jnp.ones(shape=6, dtype=STANDARD_PRECISION),
+                    jnp.ones(shape=6, dtype=STD_PREC),
                 )
             ),
             rtol=1e-6,
@@ -280,13 +264,11 @@ class TestWeightedBCE:
         """`bce_sums` is the reduction split in two, so a scan can accumulate."""
         rng: np.random.Generator = np.random.default_rng(seed=10)
         d_out: Array = jnp.asarray(
-            rng.uniform(low=0.01, high=0.99, size=16), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.01, high=0.99, size=16), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=16) < 0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.5, high=1.5, size=16), dtype=STANDARD_PRECISION
-        )
-        mask: Array = jnp.ones(shape=16, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=16) < 0.5, dtype=STD_PREC)
+        w: Array = jnp.asarray(rng.uniform(low=0.5, high=1.5, size=16), dtype=STD_PREC)
+        mask: Array = jnp.ones(shape=16, dtype=STD_PREC)
         total, count = bce_sums(d_out, y, w, mask)
         assert int(count) == 16
         np.testing.assert_allclose(
@@ -300,18 +282,16 @@ class TestWeightedBCE:
         not the mean of per-batch means the old host loop computed."""
         rng: np.random.Generator = np.random.default_rng(seed=12)
         d_out: Array = jnp.asarray(
-            rng.uniform(low=0.01, high=0.99, size=10), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.01, high=0.99, size=10), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=10) < 0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(
-            rng.uniform(low=0.5, high=1.5, size=10), dtype=STANDARD_PRECISION
-        )
+        y: Array = jnp.asarray(rng.random(size=10) < 0.5, dtype=STD_PREC)
+        w: Array = jnp.asarray(rng.uniform(low=0.5, high=1.5, size=10), dtype=STD_PREC)
         halves: list[Array] = [
             bce_sums(
                 d_out[s],
                 y[s],
                 w[s],
-                jnp.ones(shape=len(y[s]), dtype=STANDARD_PRECISION),
+                jnp.ones(shape=len(y[s]), dtype=STD_PREC),
             )
             for s in (slice(0, 6), slice(6, 10))
         ]
@@ -321,7 +301,7 @@ class TestWeightedBCE:
         np.testing.assert_allclose(
             actual=combined,
             desired=float(
-                weighted_bce(d_out, y, w, jnp.ones(shape=10, dtype=STANDARD_PRECISION))
+                weighted_bce(d_out, y, w, jnp.ones(shape=10, dtype=STD_PREC))
             ),
             rtol=1e-6,
         )
@@ -329,15 +309,13 @@ class TestWeightedBCE:
     def test_zero_weight_events_are_ignored(self) -> None:
         rng: np.random.Generator = np.random.default_rng(seed=5)
         d_out: Array = jnp.asarray(
-            rng.uniform(low=0.01, high=0.99, size=8), dtype=STANDARD_PRECISION
+            rng.uniform(low=0.01, high=0.99, size=8), dtype=STD_PREC
         )
-        y: Array = jnp.asarray(rng.random(size=8) < 0.5, dtype=STANDARD_PRECISION)
-        w: Array = jnp.ones(shape=8, dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(rng.random(size=8) < 0.5, dtype=STD_PREC)
+        w: Array = jnp.ones(shape=8, dtype=STD_PREC)
         w_masked: Array = w.at[-2:].set(0.0)
         full: float = float(
-            weighted_bce(
-                d_out, y, w_masked, jnp.ones(shape=8, dtype=STANDARD_PRECISION)
-            )
+            weighted_bce(d_out, y, w_masked, jnp.ones(shape=8, dtype=STD_PREC))
         )
         trimmed: float = (
             float(
@@ -345,7 +323,7 @@ class TestWeightedBCE:
                     d_out[:-2],
                     y[:-2],
                     w[:-2],
-                    jnp.ones(shape=6, dtype=STANDARD_PRECISION),
+                    jnp.ones(shape=6, dtype=STD_PREC),
                 )
             )
             * 6
@@ -396,8 +374,8 @@ class TestTrainSteps:
         batch: tuple[Array, ...] = tuple(
             jnp.asarray(a)
             for a in (
-                rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION),
-                rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION),
+                rng.normal(size=(n, dim)).astype(dtype=STD_PREC),
+                rng.normal(size=(n, dim)).astype(dtype=STD_PREC),
                 (rng.random(size=n) < 0.5).astype(dtype=np.double),
                 # On the training path the mask is always all ones.
                 np.ones(shape=n),
@@ -469,11 +447,11 @@ class TestCriticLoss:
     @staticmethod
     def _batch() -> tuple[Array, ...]:
         """Two data rows, two MC rows, all real."""
-        y = jnp.array([1, 1, 0, 0], dtype=STANDARD_PRECISION)
-        f = jnp.array([2.0, 4.0, 1.0, 3.0], dtype=STANDARD_PRECISION)
+        y = jnp.array([1, 1, 0, 0], dtype=STD_PREC)
+        f = jnp.array([2.0, 4.0, 1.0, 3.0], dtype=STD_PREC)
         # Normalized as `normalize_weights` leaves them: data 1, MC summing to 2.
-        w = jnp.array([1.0, 1.0, 1.5, 0.5], dtype=STANDARD_PRECISION)
-        return f, y, w, jnp.ones(shape=4, dtype=STANDARD_PRECISION)
+        w = jnp.array([1.0, 1.0, 1.5, 0.5], dtype=STD_PREC)
+        return f, y, w, jnp.ones(shape=4, dtype=STD_PREC)
 
     def test_gap_is_data_mean_minus_weighted_mc_mean(self) -> None:
         f, y, w, mask = self._batch()
@@ -491,7 +469,7 @@ class TestCriticLoss:
         """The dual is defined up to a constant, and so is the gap built on it."""
         f, y, w, mask = self._batch()
         np.testing.assert_allclose(
-            actual=float(_gap(f + STANDARD_PRECISION(7.0), y, w, mask)),
+            actual=float(_gap(f + STD_PREC(7.0), y, w, mask)),
             desired=float(_gap(f, y, w, mask)),
             rtol=1e-6,
         )
@@ -530,7 +508,7 @@ class TestCriticLoss:
         unit = jnp.asarray([[0.6, 0.8], [1.0, 0.0]])
         flat = jnp.zeros(shape=(2, 2))
         double = jnp.asarray([[1.2, 1.6], [2.0, 0.0]])
-        ones = jnp.ones(shape=2, dtype=STANDARD_PRECISION)
+        ones = jnp.ones(shape=2, dtype=STD_PREC)
         assert float(gradient_penalty(unit, ones)) < 1e-6
         assert float(gradient_penalty(flat, ones)) < 1e-6
         np.testing.assert_allclose(
@@ -538,10 +516,7 @@ class TestCriticLoss:
         )
         # A masked row does not count, however steep.
         steep = jnp.asarray([[0.6, 0.8], [30.0, 40.0]])
-        assert (
-            float(gradient_penalty(steep, jnp.array([1, 0], dtype=STANDARD_PRECISION)))
-            < 1e-6
-        )
+        assert float(gradient_penalty(steep, jnp.array([1, 0], dtype=STD_PREC))) < 1e-6
 
 
 class TestWassersteinSteps:
@@ -616,17 +591,17 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     n = 512
     rng: np.random.Generator = np.random.default_rng(seed=7)
     z_true: EventArray = rng.normal(loc=0.0, scale=1.0, size=(n, 1)).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     z_gen: EventArray = rng.normal(loc=0.5, scale=1.0, size=(n, 1)).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     z: EventArray = np.concatenate([z_true, z_gen]) + rng.normal(
         loc=0.0, scale=0.5, size=(2 * n, 1)
-    ).astype(dtype=STANDARD_PRECISION)
+    ).astype(dtype=STD_PREC)
     x: EventArray = np.concatenate([z_true, z_gen]) + rng.normal(
         loc=0.0, scale=0.5, size=(2 * n, 1)
-    ).astype(dtype=STANDARD_PRECISION)
+    ).astype(dtype=STD_PREC)
     y: NDArray[np.ubyte] = np.concatenate(
         [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
     )
@@ -655,7 +630,7 @@ def test_train_runs_and_returns_usable_models(tmp_path: Path) -> None:
     # History values are only SupportsFloat, as the rest of the pipeline reads
     # them: `plot_losses` and `_save_run` both name a dtype to convert them.
     curves: dict[str, EventArray] = {
-        k: np.array(object=v, dtype=STANDARD_PRECISION) for k, v in history.items()
+        k: np.array(object=v, dtype=STD_PREC) for k, v in history.items()
     }
     assert all(len(v) == 3 for v in curves.values())
     assert all(np.isfinite(v).all() for v in curves.values())
@@ -677,9 +652,9 @@ def _smeared_splits(
 ) -> DatasetSplits:
     """`n` nature and `n` MC events from one Gaussian, smeared to detector level."""
     rng: np.random.Generator = np.random.default_rng(seed=rng_seed)
-    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STANDARD_PRECISION)
+    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STD_PREC)
     x: EventArray = z + rng.normal(loc=0, scale=noise, size=(2 * n, 1)).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     y: NDArray[np.ubyte] = np.concatenate(
         [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
@@ -761,9 +736,9 @@ class TestParameterHistory:
         """`scan` has a fixed trip count: no early stop, so no patience."""
         rng: np.random.Generator = np.random.default_rng(seed=32)
         n: int = 512
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STANDARD_PRECISION)
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STD_PREC)
         x: EventArray = rng.normal(size=(2 * n, 1)).astype(
-            dtype=STANDARD_PRECISION
+            dtype=STD_PREC
         )  # x carries nothing
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
@@ -845,9 +820,9 @@ def test_training_never_reads_the_truth_rows_of_z() -> None:
     """
     n = 512
     rng: np.random.Generator = np.random.default_rng(seed=42)
-    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STANDARD_PRECISION)
+    z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STD_PREC)
     x: EventArray = z + rng.normal(loc=0, scale=0.4, size=(2 * n, 1)).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     y: NDArray[np.ubyte] = np.concatenate(
         [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
@@ -913,8 +888,8 @@ class TestSeeding:
             actual=np.asarray(a=a.g(probe)), desired=np.asarray(a=b.g(probe))
         )
         np.testing.assert_allclose(
-            actual=np.array(object=a.history["train_d"], dtype=STANDARD_PRECISION),
-            desired=np.array(object=b.history["train_d"], dtype=STANDARD_PRECISION),
+            actual=np.array(object=a.history["train_d"], dtype=STD_PREC),
+            desired=np.array(object=b.history["train_d"], dtype=STD_PREC),
             rtol=0,
         )
 
@@ -1139,10 +1114,8 @@ class TestTrainingNeverSeesTheTestSplit:
     @staticmethod
     def _splits(n: int = 600) -> DatasetSplits:
         rng: np.random.Generator = np.random.default_rng(seed=0)
-        z: EventArray = rng.normal(size=(2 * n, 2)).astype(dtype=STANDARD_PRECISION)
-        x: EventArray = (z + 0.3 * rng.normal(size=z.shape)).astype(
-            dtype=STANDARD_PRECISION
-        )
+        z: EventArray = rng.normal(size=(2 * n, 2)).astype(dtype=STD_PREC)
+        x: EventArray = (z + 0.3 * rng.normal(size=z.shape)).astype(dtype=STD_PREC)
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]
         ).astype(dtype=np.ubyte)
@@ -1245,52 +1218,44 @@ class TestWeightDispersion:
     """
 
     def test_uniform_weights_have_no_dispersion(self) -> None:
-        y: Array = jnp.zeros(shape=4, dtype=STANDARD_PRECISION)
-        w: Array = jnp.ones(shape=4, dtype=STANDARD_PRECISION)
+        y: Array = jnp.zeros(shape=4, dtype=STD_PREC)
+        w: Array = jnp.ones(shape=4, dtype=STD_PREC)
 
         assert float(
-            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STANDARD_PRECISION))
+            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STD_PREC))
         ) == pytest.approx(expected=0.0)
 
     def test_matches_the_variance_of_the_mc_weights(self) -> None:
-        y: Array = jnp.zeros(shape=4, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(a=[0.5, 1.5, 0.5, 1.5], dtype=STANDARD_PRECISION)
+        y: Array = jnp.zeros(shape=4, dtype=STD_PREC)
+        w: Array = jnp.asarray(a=[0.5, 1.5, 0.5, 1.5], dtype=STD_PREC)
 
         assert float(
-            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STANDARD_PRECISION))
+            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STD_PREC))
         ) == pytest.approx(expected=0.25)
 
     def test_ignores_the_nature_rows(self) -> None:
         """Nature's weights are fixed at 1 and must not dilute the measure."""
-        y: Array = jnp.asarray(a=[1.0, 1.0, 0.0, 0.0], dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(a=[1.0, 1.0, 0.5, 1.5], dtype=STANDARD_PRECISION)
+        y: Array = jnp.asarray(a=[1.0, 1.0, 0.0, 0.0], dtype=STD_PREC)
+        w: Array = jnp.asarray(a=[1.0, 1.0, 0.5, 1.5], dtype=STD_PREC)
 
         assert float(
-            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STANDARD_PRECISION))
+            weight_dispersion(w, y, jnp.ones(shape=4, dtype=STD_PREC))
         ) == pytest.approx(expected=0.25)
 
     def test_ignores_padded_rows(self) -> None:
         """A padded batch must report what an unpadded one would."""
-        y: Array = jnp.zeros(shape=6, dtype=STANDARD_PRECISION)
-        w: Array = jnp.asarray(
-            a=[0.5, 1.5, 0.5, 1.5, 0.0, 0.0], dtype=STANDARD_PRECISION
-        )
-        mask: Array = jnp.asarray(
-            a=[1.0, 1.0, 1.0, 1.0, 0.0, 0.0], dtype=STANDARD_PRECISION
-        )
+        y: Array = jnp.zeros(shape=6, dtype=STD_PREC)
+        w: Array = jnp.asarray(a=[0.5, 1.5, 0.5, 1.5, 0.0, 0.0], dtype=STD_PREC)
+        mask: Array = jnp.asarray(a=[1.0, 1.0, 1.0, 1.0, 0.0, 0.0], dtype=STD_PREC)
 
         assert float(weight_dispersion(w, y, mask)) == pytest.approx(expected=0.25)
 
     def test_recovers_the_effective_sample_size(self) -> None:
         """The identity that makes the oracle's 80.1% a target for a coefficient."""
         rng: np.random.Generator = np.random.default_rng(seed=0)
-        raw: Array = jnp.asarray(
-            rng.lognormal(sigma=0.5, size=4096), dtype=STANDARD_PRECISION
-        )
-        y: Array = jnp.zeros(shape=raw.size, dtype=STANDARD_PRECISION)
-        w: Array = normalize_weights(
-            raw, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-        )
+        raw: Array = jnp.asarray(rng.lognormal(sigma=0.5, size=4096), dtype=STD_PREC)
+        y: Array = jnp.zeros(shape=raw.size, dtype=STD_PREC)
+        w: Array = normalize_weights(raw, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
 
         ess_fraction = float(np.sum(a=w) ** 2 / (raw.size * np.sum(a=np.square(w))))
 
@@ -1299,9 +1264,7 @@ class TestWeightDispersion:
             / (
                 1.0
                 + float(
-                    weight_dispersion(
-                        w, y, jnp.ones(shape=raw.size, dtype=STANDARD_PRECISION)
-                    )
+                    weight_dispersion(w, y, jnp.ones(shape=raw.size, dtype=STD_PREC))
                 )
             ),
             rel=1e-5,
@@ -1328,9 +1291,9 @@ class TestDispersionPenalty:
                 rng.normal(loc=0.6, scale=1.0, size=(n, 1)),
                 rng.normal(loc=0.0, scale=1.0, size=(n, 1)),
             ]
-        ).astype(dtype=STANDARD_PRECISION)
+        ).astype(dtype=STD_PREC)
         x: EventArray = z + rng.normal(loc=0.0, scale=0.4, size=(2 * n, 1)).astype(
-            dtype=STANDARD_PRECISION
+            dtype=STD_PREC
         )
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(shape=n, dtype=np.ubyte), np.zeros(shape=n, dtype=np.ubyte)]

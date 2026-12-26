@@ -7,7 +7,7 @@ manager, so a boundary costs no `perf_counter` call and no allocation. That
 matters because the timers sit inside `workflows.train.run` and `engine.train`, which a
 sweep crosses a few hundred times.
 
-```bash
+```shell
 DECONVOLVE_TIMING=1 deconvolve train --dataset jets -e 100
 ```
 

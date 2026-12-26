@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import STD_PREC
 
 from benchmarks.mmd_floor import FloorEstimate, null_floor
 
 
 def _one_population(n: int, dim: int = 3, seed: int = 0) -> np.ndarray:
-    return np.random.default_rng(seed).normal(size=(n, dim)).astype(STANDARD_PRECISION)
+    return np.random.default_rng(seed).normal(size=(n, dim)).astype(STD_PREC)
 
 
 class TestNullFloor:

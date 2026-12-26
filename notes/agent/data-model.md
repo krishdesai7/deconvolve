@@ -86,7 +86,7 @@ write one with `write_run_config(run_dir, config)`; nothing else, in `src/` or
   makes existing run directories unreadable. That is accepted, but it is a
   breaking change: say so in the pull request and label it `breaking`.
 - `GaussianParams` holds means and covariances as NumPy arrays in
-  `EXTENDED_PRECISION`. Only YAML input promotes sigmas. The run JSON stores
+  `EXT_PREC`. Only YAML input promotes sigmas. The run JSON stores
   covariances as nested numeric arrays. Use `config_to_builtins` and
   `convert_config` for the same representation in design metadata and reports.
 - `gaussian_params` is present exactly for Gaussian runs, and `variables` exactly

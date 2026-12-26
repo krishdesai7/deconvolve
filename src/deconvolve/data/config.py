@@ -1,7 +1,6 @@
 """Gaussian dataset configuration.
 
-Configuration files for Gaussian datasets are YAML files with the following
-structure:
+Configuration files for Gaussian datasets are YAML files with the following structure:
 
 ```yaml
 mu_gen: float | list[float]
@@ -19,7 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import yaml
 
-from ..coretypes import EXTENDED_PRECISION, REQUIRED_KEYS, GaussianParams
+from ..coretypes import EXT_PREC, REQUIRED_KEYS, GaussianParams
 from ..coretypes.configs import validate_covariance
 
 if TYPE_CHECKING:
@@ -30,19 +29,13 @@ if TYPE_CHECKING:
 
 
 def _check_dim(dim: int, /) -> None:
-    """A covariance is square and non-degenerate, so there is no 0-dimensional one.
-
-    numpy will not catch this on its own: `np.identity(-1)` raises, but
-    `np.identity(0)` and `np.diag([])` both hand back a legal `(0, 0)` array.
-    Negative is a numpy error; degenerate is only a physics one.
-    """
+    """numpy will not catch 0 dimensional arrays: `np.identity(-1)` raises but
+    `np.identity(0)` and `np.diag([])` both hand back a legal `(0, 0)` array."""
     if dim < 1:
         raise ValueError(f"dim must be at least 1, got {dim}")
 
 
-def _diagonal_covariance(
-    arr: NDArray[EXTENDED_PRECISION], dim: int
-) -> NDArray[EXTENDED_PRECISION]:
+def _diagonal_covariance(arr: NDArray[EXT_PREC], dim: int) -> NDArray[EXT_PREC]:
     """Cov = diag(σ²) from a shared or per-dimension standard deviation."""
     sigmas = arr.ravel()
     if sigmas.size not in (1, dim):
@@ -58,17 +51,14 @@ def sigma_to_covariance(
     sigma: ArrayLike,
     dim: int,
     /,
-) -> NDArray[EXTENDED_PRECISION]:
+) -> NDArray[EXT_PREC]:
     """Promote a sigma in any of its three spellings to a covariance matrix.
 
-    A single element is one sigma at any nesting depth (`σ²·I`), a 1-D array of
-    `dim` of them is per-dimension (`diag(σ²)`), and a `dim x dim` array is an
-    already-formed covariance. An empty sigma needs no branch of its own: it is
-    caught by the length check on the vector branch, or the shape check on the
-    matrix branch, once `dim` is known to be at least 1.
+    A single element is one sigma at any nesting depth (`σ²·I`), a 1-D array of `dim` is
+    per-dimension (`diag(σ²)`), and a `dim × dim` array is an already-formed covariance.
     """
     _check_dim(dim)
-    arr: NDArray[EXTENDED_PRECISION] = np.asarray(a=sigma, dtype=EXTENDED_PRECISION)
+    arr: NDArray[EXT_PREC] = np.asarray(a=sigma, dtype=EXT_PREC)
     if not np.all(np.isfinite(arr)):
         raise ValueError("sigma values must be finite")
     if arr.size == 1 or arr.ndim == 1:
@@ -90,22 +80,16 @@ def parse_gaussian_config(config_path: Path) -> GaussianParams:
     if missing:
         raise ValueError(f"Config missing required keys: {set(missing)}")
 
-    mu_gen: NDArray[EXTENDED_PRECISION] = np.asarray(
-        a=raw["mu_gen"], dtype=EXTENDED_PRECISION
-    ).ravel()
-    mu_true: NDArray[EXTENDED_PRECISION] = np.asarray(
-        a=raw["mu_true"], dtype=EXTENDED_PRECISION
-    ).ravel()
+    mu_gen: NDArray[EXT_PREC] = np.asarray(a=raw["mu_gen"], dtype=EXT_PREC).ravel()
+    mu_true: NDArray[EXT_PREC] = np.asarray(a=raw["mu_true"], dtype=EXT_PREC).ravel()
 
     dim: int = mu_gen.shape[0]
     if mu_true.shape[0] != dim:
         raise ValueError(f"mu_true has dim {mu_true.shape[0]}, mu_gen has {dim=}")
 
-    cov_gen: NDArray[EXTENDED_PRECISION] = sigma_to_covariance(raw["sigma_gen"], dim)
-    cov_true: NDArray[EXTENDED_PRECISION] = sigma_to_covariance(raw["sigma_true"], dim)
-    cov_detector: NDArray[EXTENDED_PRECISION] = sigma_to_covariance(
-        raw["sigma_detector"], dim
-    )
+    cov_gen: NDArray[EXT_PREC] = sigma_to_covariance(raw["sigma_gen"], dim)
+    cov_true: NDArray[EXT_PREC] = sigma_to_covariance(raw["sigma_true"], dim)
+    cov_detector: NDArray[EXT_PREC] = sigma_to_covariance(raw["sigma_detector"], dim)
 
     return GaussianParams(
         dim=dim,

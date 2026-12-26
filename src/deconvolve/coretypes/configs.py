@@ -23,15 +23,15 @@ import msgspec
 import numpy as np
 from numpy.typing import NDArray
 
-from .constants import EXTENDED_PRECISION
+from .constants import EXT_PREC
 from .enums import DatasetName, Objective
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import Any, Final, LiteralString
+    from typing import Any, Final
 
 
-REQUIRED_KEYS: Final[frozenset[LiteralString]] = frozenset(
+REQUIRED_KEYS: Final = frozenset(
     (
         "mu_gen",
         "mu_true",
@@ -41,12 +41,10 @@ REQUIRED_KEYS: Final[frozenset[LiteralString]] = frozenset(
     )
 )
 
-RUN_CONFIG_FILE: Final[LiteralString] = "config.json"
+RUN_CONFIG_FILE: Final = "config.json"
 
 
-def validate_covariance(
-    matrix: NDArray[EXTENDED_PRECISION], dim: int, name: str
-) -> None:
+def validate_covariance(matrix: NDArray[EXT_PREC], dim: int, name: str) -> None:
     """Validate an already squared covariance, including full YAML matrices."""
     if matrix.shape != (dim, dim):
         raise ValueError(f"{name} has shape {matrix.shape}, expected {dim = }")
@@ -98,11 +96,11 @@ class GaussianParams(
 
     name: ClassVar[Literal[DatasetName.gaussian]] = DatasetName.gaussian
     dim: int
-    mu_gen: NDArray[EXTENDED_PRECISION]
-    mu_true: NDArray[EXTENDED_PRECISION]
-    cov_gen: NDArray[EXTENDED_PRECISION]
-    cov_true: NDArray[EXTENDED_PRECISION]
-    cov_detector: NDArray[EXTENDED_PRECISION]
+    mu_gen: NDArray[EXT_PREC]
+    mu_true: NDArray[EXT_PREC]
+    cov_gen: NDArray[EXT_PREC]
+    cov_true: NDArray[EXT_PREC]
+    cov_detector: NDArray[EXT_PREC]
 
     __hash__: ClassVar[None] = None
 
@@ -110,8 +108,8 @@ class GaussianParams(
         if self.dim < 1:
             raise ValueError(f"dim must be at least 1, got {self.dim}")
         for name in ("mu_gen", "mu_true", "cov_gen", "cov_true", "cov_detector"):
-            values: NDArray[EXTENDED_PRECISION] = getattr(self, name)
-            if not isinstance(values, np.ndarray) or values.dtype != EXTENDED_PRECISION:
+            values: NDArray[EXT_PREC] = getattr(self, name)
+            if not isinstance(values, np.ndarray) or values.dtype != EXT_PREC:
                 raise TypeError(f"{name} must be an extended-precision array")
             if name.startswith("cov_"):
                 validate_covariance(values, self.dim, name)
@@ -143,7 +141,7 @@ class GaussianParams(
 
 type Dataset = JetData | GaussianParams
 
-_Positive = Annotated[int, msgspec.Meta(gt=0)]
+type _Positive = Annotated[int, msgspec.Meta(gt=0)]
 
 
 class RunConfig(
@@ -153,18 +151,12 @@ class RunConfig(
     forbid_unknown_fields=True,
     omit_defaults=True,
 ):
-    """A run's `config.json`: every setting that distinguishes it from another.
-
-    `deconvolve train` writes this file and nobody else does, so a field has no
-    default unless it can legitimately not apply. A missing key means the file
-    is not one this version wrote, and guessing its value would silently
-    describe a different run.
+    """A run's `config.json`, written by `deconvolve train`.
 
     Attributes:
-        seed: The resolved weight-init seed, so a run drawn from entropy can
-            still be repeated with `--seed`.
-        mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a
-            number.
+        seed: The resolved weight-init seed, so a run drawn from entropy can still be
+            repeated with `--seed`.
+        mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a number.
         best_epoch: Zero-indexed, into the history arrays.
         dataset: Jet observables or Gaussian parameters in column order.
         origins: Which config layer supplied each option. Metadata about the
@@ -207,7 +199,7 @@ def _encode_array(value: object) -> object:
     raise NotImplementedError
 
 
-def _decode_array(target: type, value: object) -> NDArray[EXTENDED_PRECISION]:
+def _decode_array(target: type, value: object) -> NDArray[EXT_PREC]:
     """Only Gaussian parameters use arrays in the run schema.
 
     Validate numeric JSON leaves before NumPy can coerce booleans, strings
@@ -215,7 +207,7 @@ def _decode_array(target: type, value: object) -> NDArray[EXTENDED_PRECISION]:
     """
     if (
         get_origin(target) is not np.ndarray
-        or get_args(target)[1] != np.dtype[EXTENDED_PRECISION]
+        or get_args(target)[1] != np.dtype[EXT_PREC]
     ):
         raise NotImplementedError
     try:
@@ -226,7 +218,7 @@ def _decode_array(target: type, value: object) -> NDArray[EXTENDED_PRECISION]:
     except msgspec.ValidationError as error:
         # Reattach the enclosing JSON field path when the hook returns to msgspec.
         raise ValueError(str(error)) from error
-    return np.asarray(numbers, dtype=EXTENDED_PRECISION)
+    return np.asarray(numbers, dtype=EXT_PREC)
 
 
 def convert_config[T: (RunConfig, GaussianParams)](value: object, target: type[T]) -> T:
@@ -240,8 +232,8 @@ def config_to_builtins(config: RunConfig | GaussianParams) -> dict[str, Any]:
     return result
 
 
-# `msgspec.json.format` has no way to keep one array inline, and a twelve-name
-# variable list costs fourteen lines of a config a person is meant to read.
+# `msgspec.json.format` has no way to keep one array inline, and a twelve-name variable
+# list costs fourteen lines of a config a person is meant to read.
 _VARIABLES_ARRAY: re.Pattern[str] = re.compile(
     pattern=r'("variables": )\[[^\]]*\]', flags=re.DOTALL
 )
@@ -262,8 +254,8 @@ def load_run_config(run_dir: Path, /) -> RunConfig:
 
     Raises:
         FileNotFoundError: `run_dir` holds no `config.json`.
-        ValueError: The file does not describe a run this version could have
-            written. The message names the file and the offending field.
+        ValueError: The file does not describe a valid run. The message names the file
+            and the invalid field.
     """
     path: Path = run_dir / RUN_CONFIG_FILE
     try:

@@ -192,7 +192,7 @@ redundant filesystem walk.
 
 ## `deconvolve config show`
 
-```bash
+```shell
 deconvolve config show            # every file-supplied setting
 deconvolve config show train      # scoped to one command
 deconvolve config show --json     # same content, for scripting
@@ -253,7 +253,7 @@ FROZEN_COMMANDS` excludes `("uncertainty", "run")` from the command tree
 `build_spec` walks, which means no discovered file can populate its
 `default_map` even by accident. Instead:
 
-```bash
+```shell
 deconvolve uncertainty freeze DIR [options]   # once, on the login node
 deconvolve uncertainty run N DIR              # once per cell, in the array
 ```

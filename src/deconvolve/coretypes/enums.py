@@ -1,9 +1,7 @@
 """CLI choice enums.
 
-They live here rather than beside the code they select for so that a choice
-type is not tied to the module that consumes it -- `DatasetName` names an
-option `deconvolve.data` implements, and `LogLevel` one that
-`deconvolve.instrumentation.logging_config` does.
+`DatasetName` names an option `deconvolve.data` implements, and `LogLevel` one that
+`deconvolve.instrumentation.logging_config` implements.
 """
 
 from __future__ import annotations
@@ -25,12 +23,12 @@ class DatasetName(StrEnum):
 
 
 class Objective(StrEnum):
-    """Which divergence the adversarial game minimizes at detector level.
+    """The divergence the adversarial game minimizes at detector-level.
 
-    `bce` is the weighted BCE against a sigmoid discriminator: Jensen-Shannon at
-    the optimum. `wasserstein` is the Kantorovich-Rubinstein dual against an
-    unbounded, gradient-penalized critic: Wasserstein-1 at the optimum. Either
-    way `g` only reweights, so the critic's input gradient never reaches `g`.
+    `bce` is the weighted BCE against a sigmoid discriminator: Jensen-Shannon at optimum
+    `wasserstein` is the Kantorovich-Rubinstein dual against an unbounded, gradient-
+    penalized critic: Wasserstein-1 at optimum. Either way `g` only reweights, so the
+    critic's input gradient never reaches `g`.
     """
 
     bce = auto()
@@ -38,11 +36,11 @@ class Objective(StrEnum):
 
 
 class Resample(StrEnum):
-    """Which samples an uncertainty design's bootstrap resamples.
+    """Bootstrap resamples for uncertainties.
 
-    `both` gives the combined statistical uncertainty. `data` and `mc` resample
-    one side and leave the other as collected, so separate designs can report
-    the data and simulation statistics apart, as analyses usually quote them.
+    `both` gives the combined statistical uncertainty. `data` and `mc` resample one side
+    and leave the other as collected, so separate designs can report the nature and
+    simulation statistics separately, as analyses often quote them.
     """
 
     both = auto()

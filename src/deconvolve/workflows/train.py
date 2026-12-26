@@ -12,7 +12,7 @@ from ..coretypes import (
     JET_OBS,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
-    STANDARD_PRECISION,
+    STD_PREC,
     DatasetName,
     GaussianParams,
     JetData,
@@ -98,7 +98,7 @@ def _prepare_data(
         ), None
 
     variables = dataset.variables
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
+    std_params: dict[str, tuple[STD_PREC, STD_PREC]]
     splits, _, std_params = load_jet_dataset(
         n_samples=n_samples,
         batch_size=batch_size,

@@ -1,13 +1,8 @@
-"""Render what the config *files* said, and where each such value came from.
+"""Render config and where each value came from; `rich` with an injectable `Console`
 
-This answers "what did the config files say", not "what is every option's
-effective value": `resolved.values` only ever holds keys a file actually
-supplied, so an option left at its code default, or set only through a
-`DECONVOLVE_*` environment variable, never appears here. See `render`'s docstring
-for the fully-resolved alternatives.
-
-`rich` with an injectable `Console`, matching `uncertainty/report.py`; `print`
-is banned in `src/` by `tests/test_source_hygiene.py`.
+`resolved.values` only ever holds keys a file actually supplied, so an option left at
+its code default or set only through a `DECONVOLVE_*` environment variable never appears
+here. See `render` for the fully-resolved alternatives.
 """
 
 from __future__ import annotations
@@ -22,12 +17,13 @@ from ..coretypes.constants import CACHE_ENV_VAR
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from typing import Final
 
     from .layers import Layer, Resolved
 
-# Resolved at import in their own modules, so they cannot join the layered
-# stack. See the spec's "Deferred" section.
-_ENV_ONLY: tuple[tuple[str, str], ...] = (
+# Resolved at import in their own modules, so they cannot join the layered stack. See
+# the spec's "Deferred" section.
+_ENV_ONLY: Final = (
     (CACHE_ENV_VAR, ".cache"),
     ("DECONVOLVE_TIMING", "on"),
 )
@@ -51,21 +47,24 @@ def _scoped(
     source: Mapping[tuple[str, ...], Mapping[str, object]], command: str | None, /
 ) -> Mapping[tuple[str, ...], Mapping[str, object]]:
     """The same per-path scoping `_values_table` applies, before nesting."""
-    if command is None:
-        return source
-    return {
-        path: entries for path, entries in source.items() if path and path[0] == command
-    }
+    return (
+        {
+            path: entries
+            for path, entries in source.items()
+            if path and path[0] == command
+        }
+        if command
+        else source
+    )
 
 
 def _payload(
     resolved: Resolved, command: str | None, /
 ) -> dict[str, dict[str, dict[str, object]]]:
-    """The same content as the table, shaped for `--json` -- and scoped like it.
+    """The same content as the table, shaped for `--json`.
 
-    `command` narrows this the same way it narrows `_values_table`: without
-    it, `config show train --json` silently ignored the scope argument and
-    emitted every command's values.
+    `command` narrows this the same way it narrows `_values_table`. Without it,
+    `config show train --json` silently ignores scope and emits every command's values.
     """
     return {
         "values": _nest(_scoped(resolved.values, command)),
@@ -76,17 +75,16 @@ def _payload(
 def _roles(layers: tuple[Layer, ...], /) -> tuple[str | None, ...]:
     """The role of each layer, when position alone determines it.
 
-    `discover()` has a fixed order -- global layer, then project layer -- so
-    two layers are unambiguously (global, project). One layer could be
-    either, so its role is unknown from the tuple alone.
+    `discover()` has a fixed order so two layers are unambiguously (global, project).
+    One layer could be either, so its role is unknown from the tuple alone.
     """
     return ("global", "project") if len(layers) == 2 else (None,) * len(layers)
 
 
 def _layers_table(resolved: Resolved, /) -> Table:
     table = Table(
-        Column("path", overflow="fold"),
-        Column("role"),
+        Column(header="path", overflow="fold"),
+        Column(header="role"),
         title="Layers (nearest last)",
         show_header=False,
         box=None,
@@ -100,13 +98,7 @@ def _layers_table(resolved: Resolved, /) -> Table:
 
 
 def _short_origins(layers: tuple[Layer, ...], /) -> dict[str, str]:
-    """Map each layer's full origin to a short label for the values table.
-
-    Usually just the filename (`deconvolve.toml`), but `discover()` walks the global
-    layer before the project one, and both are commonly named `deconvolve.toml` --
-    the exact case that made two different files render identically before
-    this fix. When a filename repeats, the role disambiguates it.
-    """
+    """Map each layer's full origin to a short label for the values table."""
     names: list[str] = [layer.origin.partition(":")[0] for layer in layers]
     roles: tuple[str | None, ...] = _roles(layers)
     labels: dict[str, str] = {}
@@ -121,9 +113,9 @@ def _short_origins(layers: tuple[Layer, ...], /) -> dict[str, str]:
 def _values_table(resolved: Resolved, command: str | None, /) -> Table:
     short: dict[str, str] = _short_origins(resolved.layers)
     table = Table(show_header=True, box=None)
-    table.add_column("setting")
-    table.add_column("value")
-    table.add_column("origin")
+    table.add_column(header="setting")
+    table.add_column(header="value")
+    table.add_column(header="origin")
     for path in sorted(resolved.values):
         if command is not None and (not path or path[0] != command):
             continue
@@ -150,19 +142,13 @@ def render(
     command: str | None = None,
     as_json: bool = False,
 ) -> None:
-    """Print what the config files said, as a table or as JSON.
+    """Print the config as a table or as JSON.
 
-    Not a full accounting of every option's effective value: a value at its
-    code default, or set only through a `DECONVOLVE_*` environment variable, is
-    absent from `resolved.values` and so absent here too. For that, use
-    `deconvolve <command> --help` (which renders the effective default Click would
-    apply) or a run's `config.json` `_origin` block, which records where
-    every value that actually reached that run came from.
+    Code defaults and values set with `DECONVOLVE_*` environment variables are absent.
+    For that, use `deconvolve <command> --help` or a run's `config.json._origin` block.
     """
     active: Console = console or Console()
     if as_json:
-        # Unhighlighted: `--json` is for pipes, and a forced terminal
-        # (`FORCE_COLOR`, CI) would otherwise wrap every token in ANSI codes.
         active.print_json(
             json=json.dumps(obj=_payload(resolved, command), default=str),
             highlight=False,

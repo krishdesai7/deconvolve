@@ -20,42 +20,33 @@ from typing import (
 from typer.models import ArgumentInfo
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from typing import Any, Final, LiteralString
+    from collections.abc import Callable
+    from typing import Any, Final
 
     import typer
 
-# Per-invocation identity and destructive toggles. Keyed by command path; the
-# empty tuple is the root. `force` is listed per command rather than globally
-# so that the error message can say which command it was rejected for.
-NOT_LAYERABLE: Final[Mapping[tuple[str, ...], frozenset[str]]] = {
+# Per-invocation identity and destructive toggles. Keyed by command path.
+NOT_LAYERABLE: Final = {
     ("train",): frozenset({"load_run"}),
     ("evaluate",): frozenset({"force"}),
     ("report",): frozenset({"force"}),
     ("baseline", "ibu"): frozenset({"force"}),
     ("baseline", "omnifold"): frozenset({"force"}),
-    # `n_datasets`, `n_seeds`, `data_seed` and `init_seed` shape the design's
-    # grid, and `design.json` is their single authority once `freeze` has run
-    # -- an ambient file must not be able to reach them either. `n_bins` stays
-    # layerable: it is a presentation choice for `collect`'s figure, not part
-    # of the grid.
+    # `n_datasets`, `n_seeds`, `data_seed` and `init_seed` shape the design's grid, and
+    # `design.json` is their single authority once `freeze` has run. An ambient file
+    # must not be able to reach them. `n_bins` is for figures and stays layerable.
     ("uncertainty", "collect"): frozenset(
         {"n_datasets", "n_seeds", "data_seed", "init_seed"}
     ),
     ("uncertainty", "freeze"): frozenset({"force"}),
-    # None of `show`'s own options are layerable: `command` is positional
-    # already, and `as_json` is a per-invocation output-format toggle, not a
-    # preference worth inheriting from a file.
+    # None of `show`'s own options are layerable.
     ("config", "show"): frozenset({"as_json"}),
 }
 
-# Resolved from `design.json`, never from a config file. See the spec's
-# "uncertainty freeze path".
-FROZEN_COMMANDS: Final[frozenset[tuple[LiteralString, ...]]] = frozenset(
-    {("uncertainty", "run")}
-)
+# Resolved from design.json not a config file. See the spec's "uncertainty freeze path".
+FROZEN_COMMANDS: Final = frozenset({("uncertainty", "run")})
 
-_CONTEXT_PARAMS: Final[frozenset[LiteralString]] = frozenset({"ctx", "context"})
+_CONTEXT_PARAMS: Final = frozenset({"ctx", "context"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +79,7 @@ def _options_of(
 ) -> tuple[dict[str, Any], frozenset[str]]:
     """Split one command's parameters into layerable and excluded."""
     hints: dict[str, Any] = get_type_hints(obj=callback, include_extras=True)
-    denied: frozenset[str] = NOT_LAYERABLE.get(path, frozenset())
+    denied: frozenset[str] = NOT_LAYERABLE.get(path, frozenset())  # pyrefly: ignore[no-matching-overload]
 
     options: dict[str, Any] = {}
     excluded: set[str] = set(denied)
@@ -119,7 +110,7 @@ def _command_children(
         if child_path in FROZEN_COMMANDS:
             continue
         options, excluded = _options_of(callback, child_path)
-        children[name] = CommandSpec(options=options, excluded=excluded)
+        children[name] = CommandSpec(options, excluded)
     return children
 
 
@@ -148,4 +139,4 @@ def build_spec(app: typer.Typer, path: tuple[str, ...] = ()) -> CommandSpec:
         **_command_children(app, path),
         **_group_children(app, path),
     }
-    return CommandSpec(options=options, excluded=excluded, children=children)
+    return CommandSpec(options, excluded, children)

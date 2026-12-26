@@ -1,23 +1,21 @@
 """Load jet substructure data for Deconvolve training.
 
-Checks `CACHE_DIR` (`.cache/`, or wherever `DECONVOLVE_CACHE_DIR` points) for
-per-variable `.npz` files. If missing, invokes `download_jet_data` to fetch
-from Zenodo. Loads, subsamples, z-score standardizes (using MC gen-level
-statistics only), and builds the train/val/test splits via
-`DeconvolveDataset`.
+Checks `CACHE_DIR` for per-variable `.npz`. If missing, invokes `download_jet_data` to
+fetch from Zenodo. Loads, subsamples, z-score standardizes using MC gen statistics only,
+and builds the train/val/test splits via `DeconvolveDataset`.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..coretypes import (
     CACHE_DIR,
     CACHE_FILENAMES,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     ZXY,
     DatasetSplits,
@@ -29,11 +27,9 @@ from .datasets import DeconvolveDataset
 from .download import download_jet_data
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
     from logging import Logger
     from pathlib import Path
-
-    from numpy.typing import NDArray
 
     from ..coretypes import EventArray
 
@@ -66,9 +62,7 @@ def load_jet_dataset(
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
-) -> tuple[
-    DatasetSplits, int, dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
-]:
+) -> tuple[DatasetSplits, int, dict[str, tuple[STD_PREC, STD_PREC]]]:
     """Build jet splits with column `i` taken from `variables[i]`.
 
     Training and evaluation must use the same column order recorded in
@@ -84,20 +78,15 @@ def load_jet_dataset(
         batch_size: Batch size for the returned splits.
         cache_dir: Directory containing per-variable `.npz` files.
         variables: Which substructure variables to use, **in column order**.
-        seed: Dataset seed, controlling the shuffle, the train/val/test split
-            and the per-epoch batch order. Independent of the weight-init
-            seed passed to `train`.
+        seed: Dataset seed, controlling the shuffle, train/val/test split and per-epoch
+            batch order. Independent of the weight-init seed passed to `train`.
 
     Returns:
         The splits, the feature dimensionality, and the standardization
             parameters `{var_name: (mu, sigma)}`.
     """
     _validate_variables(variables)
-    # A cache downloaded before the observables were computed in
-    # STANDARD_PRECISION holds float64. It is narrowed here on every load, so it
-    # still works. The standardization statistics below are float32 reductions
-    # (pairwise summation keeps them accurate).
-    scalar: np.dtype[STANDARD_PRECISION] = np.dtype(STANDARD_PRECISION)
+    scalar: np.dtype[STD_PREC] = np.dtype(dtype=STD_PREC)
 
     if missing_jet_caches(variables, cache_dir):
         note("downloaded from Zenodo", to="data")
@@ -109,32 +98,26 @@ def load_jet_dataset(
     n_features: int = len(variables)
 
     with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
-        n_avail: int = min(
-            len(cast(typ="NDArray[np.floating]", val=f["z_true"])),
-            len(cast(typ="NDArray[np.floating]", val=f["z_gen"])),
-        )
+        n_avail: int = min(len(f["z_true"]), len(f["z_gen"]))
     if n_samples > n_avail:
-        raise ValueError(f"Requested {n_samples} samples but only {n_avail} available")
+        raise ValueError(f"Requested {n_samples} samples but only {n_avail} available.")
 
     z_true: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_data: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
 
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = {}
+    std_params: dict[str, tuple[STD_PREC, STD_PREC]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
-            col: Mapping[str, NDArray[np.floating]] = cast(
-                typ="Mapping[str, NDArray[np.floating]]", val=f
-            )
-            z_true[:, i] = col["z_true"][:n_samples]
-            x_data[:, i] = col["x_data"][:n_samples]
-            z_gen[:, i] = col["z_gen"][:n_samples]
-            x_sim[:, i] = col["x_sim"][:n_samples]
+            z_true[:, i] = f["z_true"][:n_samples]
+            x_data[:, i] = f["x_data"][:n_samples]
+            z_gen[:, i] = f["z_gen"][:n_samples]
+            x_sim[:, i] = f["x_sim"][:n_samples]
 
-        # Standardize using MC gen-level statistics only
-        mu: STANDARD_PRECISION = z_gen[:, i].mean()
-        sigma: STANDARD_PRECISION = z_gen[:, i].std()
+        # Standardize using MC Gen. statistics only
+        mu: STD_PREC = z_gen[:, i].mean()
+        sigma: STD_PREC = z_gen[:, i].std()
         std_params[var] = (mu, sigma)
 
         z_true[:, i] = (z_true[:, i] - mu) / sigma
