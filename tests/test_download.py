@@ -11,7 +11,12 @@ from deconvolve.coretypes import (
     SUBSTRUCTURE_VARIABLES,
 )
 from deconvolve.data import download
-from deconvolve.data.download import _constituents, _get_var
+from deconvolve.data.download import (
+    _constituent_vars,
+    _constituents,
+    _get_var,
+    _level_observables,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,7 +72,7 @@ def _raw(
 
 @pytest.mark.parametrize(argnames="var", argvalues=SUBSTRUCTURE_VARIABLES)
 def test_every_variable_is_finite_and_standard(var: str) -> None:
-    got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), var, "gen")
+    got = _level_observables(_raw(), "gen")[var]
     assert got.dtype == STANDARD_PRECISION
     assert np.isfinite(got).all()
 
@@ -135,24 +140,28 @@ class TestConstituentObservables:
         )
         root: NDArray[np.double] = np.sqrt([10.0, 20.0, 30.0, 40.0])
         expected: NDArray[np.double] = (root[0] - root[1] + root[3]) / root.sum()
-        np.testing.assert_allclose(actual=_get_var(raw, "q", "gen"), desired=[expected])
+        np.testing.assert_allclose(
+            actual=_constituent_vars(raw, "gen")["q"], desired=[expected]
+        )
 
     def test_charged_fraction_is_pt_weighted(self) -> None:
         raw: dict[str, NDArray[np.double]] = self._one_jet(
             [10, 20, 30, 40], [1, 2, 0, 1]
         )
         np.testing.assert_allclose(
-            actual=_get_var(raw, "f_ch", "gen"), desired=[(10 + 20 + 40) / 100]
+            actual=_constituent_vars(raw, "gen")["f_ch"], desired=[(10 + 20 + 40) / 100]
         )
 
     def test_dispersion_is_one_for_a_single_constituent(self) -> None:
         """p_T^D runs from 1/sqrt(n) for n equal constituents up to 1."""
         np.testing.assert_allclose(
-            actual=_get_var(self._one_jet(pt=[25.0], pid=[0]), "ptd", "gen"),
+            actual=_constituent_vars(self._one_jet(pt=[25.0], pid=[0]), "gen")["ptd"],
             desired=[1.0],
         )
         np.testing.assert_allclose(
-            actual=_get_var(self._one_jet(pt=[5.0] * 4, pid=[0] * 4), "ptd", "gen"),
+            actual=_constituent_vars(self._one_jet(pt=[5.0] * 4, pid=[0] * 4), "gen")[
+                "ptd"
+            ],
             desired=[0.5],
         )
 
@@ -168,27 +177,17 @@ class TestConstituentObservables:
         )
         raw["gen_particles"][0, 3:, 3] = self.POSITIVE / 10.0  # charged, pt still 0
         np.testing.assert_array_equal(
-            actual=_get_var(raw, "n_ch", "gen"), desired=[2.0]
+            actual=_constituent_vars(raw, "gen")["n_ch"], desired=[2.0]
         )
 
     def test_an_empty_jet_yields_zero_rather_than_nan(self) -> None:
         empty: dict[str, NDArray[np.double]] = {"gen_particles": np.zeros((1, 5, 4))}
-        for var in ("q", "f_ch", "ptd", "n_ch"):
-            got: NDArray[STANDARD_PRECISION] = _get_var(empty, var, "gen")
+        for var, got in _constituent_vars(empty, "gen").items():
             assert np.isfinite(got).all(), var
             np.testing.assert_array_equal(actual=got, desired=[0.0])
 
     def test_the_charge_table_decodes_to_signed_values(self) -> None:
-        """`PID_CHARGE` packs a 2-bit field per particle index; 0 means -1.
-
-        Two separate things keep that subtraction signed: a `intp` index (so
-        the shift promotes to int64) and the final `astype(int8)`. With a
-        `uint8` index and no cast -- as this started out -- the whole
-        expression stays `uint32` and every *negatively* charged constituent
-        comes back as 2**32 - 1, which `f_ch` then weights by. Either guard
-        alone is sufficient, so this pins the decoded values rather than
-        either mechanism.
-        """
+        """Check every signed charge, including the two highest indices."""
         expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0, -1, -1]
         particles: NDArray[np.double] = np.zeros(shape=(1, 16, 4))
         particles[0, :, 0] = 1.0  # unit pt, so nothing is masked away
@@ -202,7 +201,10 @@ class TestConstituentObservables:
         argvalues=[
             (np.zeros(shape=(2, 4)), "expected"),
             (np.zeros(shape=(2, 5, 3)), "expected"),
-            (np.full(shape=(1, 2, 4), fill_value=1.6), "PID_CHARGE only encodes"),
+            (np.full((1, 2, 4), -0.1), "PID_CHARGE only encodes"),
+            (np.full((1, 2, 4), 1.6), "PID_CHARGE only encodes"),
+            (np.full((1, 2, 4), 25.6), "PID_CHARGE only encodes"),
+            (np.full((1, 2, 4), np.nan), "PID_CHARGE only encodes"),
         ],
     )
     def test_malformed_particles_are_refused(

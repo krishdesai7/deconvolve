@@ -106,46 +106,34 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
 _ONE_PRONG_TAU21: Final[float] = 0.0
 
 
-# `PID_CHARGE` packs one 2-bit charge field per particle-type index into a
-# 32-bit word, so only indices 0..15 are addressable. A larger index shifts by
-# 32 or more, which is undefined rather than merely wrong, and would hand back
-# a plausible-looking charge for a particle type this table does not cover.
-_MAX_PID_INDEX: Final[int] = 15
+# Decode the 16 two-bit fields once. Each field stores charge + 1.
+_CHARGE_BY_PID: Final[NDArray[np.int8]] = (
+    (PID_CHARGE >> np.arange(0, 32, 2, dtype=np.uintc)) & 3
+).astype(np.int8) - 1
 
 
 def _constituents(
     data: Mapping[str, NDArray[np.floating]], ptype: str, /
 ) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.int8]]:
-    """Per-constituent `(pt, charge)` for every jet.
-
-    `particles` is `(jets, constituents, 4)` with columns `(pt, y, phi, pid/10)`
-    and the constituent axis zero-padded. Indexing it as `[:, 0]` selects one
-    *constituent's* four features rather than every constituent's pt, which is
-    a silent axis error whenever a jet happens to have four constituents and a
-    broadcast failure otherwise.
-    """
+    """Read pt and signed charge from zero-padded (pt, y, phi, pid/10) rows."""
     particles: NDArray[np.floating] = data[f"{ptype}_particles"]
     if particles.ndim != 3 or particles.shape[2] < 4:
         raise ValueError(
             f"{ptype}_particles has shape {particles.shape}; "
             "expected (jets, constituents, >=4)"
         )
-    pt: NDArray[STANDARD_PRECISION] = particles[:, :, 0].astype(
-        dtype=STANDARD_PRECISION
-    )
-    # Widened before the shift: `ubyte * 2` wraps at 128, and the index feeds a
-    # shift distance rather than a value, so a wrap is silent corruption.
-    ids: NDArray[np.intp] = np.round(a=particles[:, :, 3] * 10).astype(dtype=np.intp)
-    if ids.min() < 0 or ids.max() > _MAX_PID_INDEX:
+    # Validate before narrowing so negative or oversized IDs cannot wrap.
+    ids = particles[..., 3] * 10
+    _ = np.rint(ids, out=ids)
+    low, high = ids.min(), ids.max()
+    if not (low >= 0 and high < _CHARGE_BY_PID.size):
         raise ValueError(
             f"{ptype}_particles carries pid indices in "
-            f"[{ids.min()}, {ids.max()}]; PID_CHARGE only encodes "
-            f"[0, {_MAX_PID_INDEX}]"
+            f"[{low}, {high}]; PID_CHARGE only encodes "
+            f"[0, {_CHARGE_BY_PID.size - 1}]"
         )
-    charge: NDArray[np.int8] = (((PID_CHARGE >> (ids * 2)) & 3) - 1).astype(
-        dtype=np.int8
-    )
-    return pt, charge
+    pt = particles[..., 0].astype(STANDARD_PRECISION)
+    return pt, _CHARGE_BY_PID[ids.astype(np.uint8)]
 
 
 def _safe_ratio(
@@ -165,16 +153,10 @@ def _safe_ratio(
     )
 
 
-# Derived from the per-constituent `particles` array rather than read from a
-# stored per-jet array. Kept as a set so `_get_var` dispatches once instead of
-# falling through one branch per observable.
-_CONSTITUENT_VARS: Final[frozenset[str]] = frozenset({"q", "f_ch", "n_ch", "ptd"})
-
-
-def _stored_var(
+def _get_var(
     data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
 ) -> NDArray[STANDARD_PRECISION]:
-    """Observables the Zenodo release already carries, one value per jet."""
+    """Per-jet observables from the stored arrays, including tau21 and log rho."""
     match var:
         case "m":
             return data[f"{ptype}_jets"][:, 3].astype(dtype=STANDARD_PRECISION)
@@ -226,52 +208,23 @@ def _stored_var(
             raise ValueError(f"Unknown variable '{var}'")
 
 
-def _constituent_var(
-    data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[STANDARD_PRECISION]:
-    """Observables computed from the jet's constituents."""
+def _constituent_vars(
+    data: Mapping[str, NDArray[np.floating]], ptype: str, /
+) -> dict[str, NDArray[STANDARD_PRECISION]]:
+    """Compute all four observables from a single decode of the particles."""
     pt, charge = _constituents(data, ptype)
-    match var:
-        case "q":
-            # Jet charge, pT^kappa-weighted at kappa = 1/2.
-            root_pt: NDArray[STANDARD_PRECISION] = np.sqrt(pt)
-            return _safe_ratio((charge * root_pt).sum(axis=1), root_pt.sum(axis=1))
-        case "f_ch":
-            return _safe_ratio((np.abs(charge) * pt).sum(axis=1), pt.sum(axis=1))
-        case "n_ch":
-            # Masked on pt, not on charge alone. The constituent axis is
-            # zero-padded to the longest jet in the file, and a count is the
-            # one observable here that a padded row could enter -- every other
-            # one weights by pt, which is zero on padding.
-            populated: NDArray[np.bool] = cast(
-                "NDArray[np.bool]", (charge != 0) & (pt > 0.0)
-            )
-            return np.asarray(
-                a=np.count_nonzero(populated, axis=1), dtype=STANDARD_PRECISION
-            )
-        case "ptd":
-            # sqrt(sum pt^2) / sum pt: 1 for a one-particle jet, 1/sqrt(n) for
-            # n equal ones. Padding contributes zero to both sums.
-            return _safe_ratio(np.sqrt(np.square(pt).sum(axis=1)), pt.sum(axis=1))
-        case _:
-            raise ValueError(f"Unknown variable '{var}'")
-
-
-def _get_var(
-    data: Mapping[str, NDArray[np.floating]], var: str, ptype: str, /
-) -> NDArray[STANDARD_PRECISION]:
-    r"""Extract a substructure variable from raw arrays.
-
-    Two of them are undefined for a jet the detector or the groomer has left
-    with nothing to measure: $\tau_{21}$ is $\frac00$ when the jet has one
-    constituent, and $\ln\rho = -\infty$ when soft drop leaves no groomed mass.
-    Both are handled by computing the observable only where it exists and
-    filling the rest with a declared value, `_ONE_PRONG_TAU21` and
-    `LOG_RHO_FLOOR`.
-    """
-    if var in _CONSTITUENT_VARS:
-        return _constituent_var(data, var, ptype)
-    return _stored_var(data, var, ptype)
+    total_pt = pt.sum(axis=1)
+    root_pt: NDArray[STANDARD_PRECISION] = np.sqrt(pt)  # Jet charge uses kappa = 1/2.
+    # Only the count needs an explicit mask for zero-pt padding.
+    populated = cast("NDArray[np.bool]", (charge != 0) & (pt > 0))
+    return {
+        "q": _safe_ratio((charge * root_pt).sum(axis=1), root_pt.sum(axis=1)),
+        "f_ch": _safe_ratio((np.abs(charge) * pt).sum(axis=1), total_pt),
+        "n_ch": np.asarray(
+            np.count_nonzero(populated, axis=1), dtype=STANDARD_PRECISION
+        ),
+        "ptd": _safe_ratio(np.sqrt(np.square(pt).sum(axis=1)), total_pt),
+    }
 
 
 def _ensure_shard(dest: Path, gen: str, idx: int, progress: Progress, /) -> None:
@@ -289,18 +242,28 @@ _COLUMN_KEYS: Final[tuple[str, ...]] = tuple(
 )
 
 
+def _level_observables(
+    data: Mapping[str, NDArray[np.floating]], ptype: str, /
+) -> dict[str, NDArray[STANDARD_PRECISION]]:
+    """Combine constituent and stored observables for one level."""
+    derived = _constituent_vars(data, ptype)
+    return {
+        var: derived[var] if var in derived else _get_var(data, var, ptype)
+        for var in SUBSTRUCTURE_VARIABLES
+    }
+
+
 def _shard_observables(path: Path, /) -> dict[str, NDArray[STANDARD_PRECISION]]:
     """Every observable, both levels, for one downloaded shard."""
-    # Materialized once: an `NpzFile` decompresses on every member access, and
-    # four observables read `particles`.
+    # An NpzFile decompresses on every access. Load each member once.
     with np.load(file=path) as handle:
         shard: dict[str, NDArray[np.floating]] = {
             key: handle[key] for key in handle.files
         }
     return {
-        f"{ptype}_{var}": _get_var(shard, var, ptype)
-        for var in SUBSTRUCTURE_VARIABLES
+        f"{ptype}_{var}": values
         for ptype in ("gen", "sim")
+        for var, values in _level_observables(shard, ptype).items()
     }
 
 
