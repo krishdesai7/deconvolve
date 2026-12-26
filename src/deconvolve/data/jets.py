@@ -1,10 +1,8 @@
 """Load jet substructure data for Deconvolve training.
 
-Checks `CACHE_DIR` (`.cache/`, or wherever `DECONVOLVE_CACHE_DIR` points) for
-per-variable `.npz` files. If missing, invokes `download_jet_data` to fetch
-from Zenodo. Loads, subsamples, z-score standardizes (using MC gen-level
-statistics only), and builds the train/val/test splits via
-`DeconvolveDataset`.
+Checks `CACHE_DIR` for per-variable `.npz`. If missing, invokes `download_jet_data` to
+fetch from Zenodo. Loads, subsamples, z-score standardizes using MC gen statistics only,
+and builds the train/val/test splits via `DeconvolveDataset`.
 """
 
 from __future__ import annotations
@@ -41,12 +39,12 @@ logger: Logger = logging.getLogger(name=__name__)
 
 
 def _reject_unordered(variables: Sequence[str], /) -> None:
-    """Refuse the containers that silently lose the column order.
+    """Refuse containers that silently lose column order.
 
-    A `set` costs nothing to iterate and everything to reproduce; a duplicate
-    name would quietly give two columns the same data under one label; an
-    unknown name would only surface as a `KeyError` deep in the load. All three
-    are cheap to catch here and expensive to debug from a metrics table.
+    A `set` costs nothing to iterate and everything to reproduce; a duplicate name would
+    quietly give two columns the same data under one label; an unknown name would only
+    surface as a `KeyError` deep in the load. All three are cheap to catch here and
+    expensive to debug from a metrics table.
     """
     if isinstance(variables, (set, frozenset)):
         raise TypeError(
@@ -82,21 +80,11 @@ def load_jet_dataset(
 ) -> tuple[
     DatasetSplits, int, dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
 ]:
-    """Build jet splits with column `i` taken from `variables[i]`.
+    """Build jet splits from `variables`.
 
-    `variables` is a `Sequence` and the order is load-bearing: it is the column
-    order of every array downstream, `_save_run` records it, and a later
-    `deconvolve evaluate` or `deconvolve baseline ibu` must reproduce it exactly
-    to label those columns --- or to feed a trained generator its own features.
-    Passing a `set` or `frozenset` here is a bug, not a convenience: its
-    iteration order depends on per-process randomized string hashes and so
-    cannot survive into the second process. A set is refused outright, and
-    duplicate and unknown names are refused too.
-
-    Each selected substructure variable is z-score standardized using the MC
-    gen-level (`z_gen`) mean and std. The same parameters are applied to all
-    four arrays (`z_true`, `x_data`, `z_gen`, `x_sim`) to avoid information
-    leakage and preserve correlations.
+    Each substructure variable is z-scored standardized using the mean and std of
+    `z_gen`. The same parameters are applied to all four arrays to avoid leaking
+    information leakage and preserve correlations.
 
     Args:
         n_samples: Number of events to use per class (data and MC).
