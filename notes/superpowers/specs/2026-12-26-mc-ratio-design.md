@@ -110,6 +110,10 @@ near 5, off the panel. `_hist_ratio_panel` therefore scales every MC histogram
 (prior, Deconvolve and the baselines) by `len(nature) / len(mc)`, the usual
 luminosity scaling. At 1:1 the factor is within a fraction of a percent of 1.
 
+Superseded the same day, after the plan was done: the panels now draw
+probability densities, each histogram divided by its sample's size and the bin
+width. The ratios are the same as with the scaling above.
+
 ## Loss
 
 `bce_sums` returns four sums, laid out like `critic_sums`: nature loss, nature

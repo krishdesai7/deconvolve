@@ -129,7 +129,7 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
         title="Detector level",
     )
 
-    assert ax.get_ylabel() == "Events"
+    assert ax.get_ylabel() == "Probability density"
     assert ax.get_title() == "Detector level"
     _, labels = ax.get_legend_handles_labels()
     assert labels == ["Data", "Sim", r"\textsc{Deconvolve}"]
@@ -306,7 +306,10 @@ def _last_drawn_figure() -> Figure:
 def _drawn_panels() -> list[Axes]:
     """Every histogram panel across every page, in drawn order."""
     return [
-        a for page in _drawn_pages() for a in page.axes if a.get_ylabel() == "Events"
+        a
+        for page in _drawn_pages()
+        for a in page.axes
+        if a.get_ylabel() == "Probability density"
     ]
 
 
@@ -414,7 +417,7 @@ def test_twelve_observables_are_paginated_six_to_a_page(
     assert len(_drawn_panels()) == 12
 
     for page in pages:
-        hist_axes = [a for a in page.axes if a.get_ylabel() == "Events"]
+        hist_axes = [a for a in page.axes if a.get_ylabel() == "Probability density"]
         assert len(hist_axes) == PANELS_PER_PAGE
         columns = {round(a.get_position().x0, 3) for a in hist_axes}
         rows = {round(a.get_position().y0, 3) for a in hist_axes}
@@ -465,7 +468,7 @@ def test_adjacent_panel_titles_do_not_overlap(
     canvas.draw()
     renderer = canvas.get_renderer()
 
-    hist_axes = [a for a in figure.axes if a.get_ylabel() == "Events"]
+    hist_axes = [a for a in figure.axes if a.get_ylabel() == "Probability density"]
     rows: dict[float, list[Axes]] = {}
     for ax in hist_axes:
         rows.setdefault(round(ax.get_position().y0, 3), []).append(ax)
@@ -495,7 +498,7 @@ def test_a_single_dimension_still_draws_one_panel(
 ) -> None:
     """The 1D Gaussian config must be unaffected."""
     figure: Figure = _one_dim_level(tmp_path, monkeypatch)
-    assert len([a for a in figure.axes if a.get_ylabel() == "Events"]) == 1
+    assert len([a for a in figure.axes if a.get_ylabel() == "Probability density"]) == 1
 
 
 def test_a_variable_subset_stays_in_physics_order(
@@ -1021,7 +1024,38 @@ class TestBaselineOverlays:
             ]
 
 
-def test_extra_mc_is_scaled_to_the_nature_count() -> None:
+def test_the_histograms_are_densities_over_the_whole_sample() -> None:
+    """Per event and per unit of x, with the events outside the range counted.
+
+    Normalising to the plotted events alone would hide how much of a sample
+    falls outside the panel, and move the ratios of two samples that differ there.
+    """
+    # Bins of width 0.5 and 1.0, and one of the four events beyond both.
+    nature = np.array([0.25, 0.25, 0.75, 5.0], dtype=STANDARD_PRECISION)
+    mc = np.array([0.25, 0.75, 0.75, 0.75], dtype=STANDARD_PRECISION)
+    ax, ax_r = Figure().subplots(nrows=2)
+    _hist_ratio_panel(
+        ax,
+        ax_r,
+        nature,
+        mc,
+        np.array([2.0, 1.0, 0.5, 0.5], dtype=STANDARD_PRECISION),
+        [0.0, 0.5, 1.5],
+        nature_label="Data",
+        mc_label="Sim",
+        xlabel="x",
+        title="t",
+    )
+    drawn = [
+        sorted({float(y) for _, y in np.asarray(patch.get_path().vertices)} - {0.0})
+        for patch in ax.patches
+    ]
+    np.testing.assert_allclose(drawn[0], [0.25, 1.0])  # 1/4/1.0 and 2/4/0.5
+    np.testing.assert_allclose(drawn[1], [0.5, 0.75])  # 1/4/0.5 and 3/4/1.0
+    np.testing.assert_allclose(drawn[2], [0.5, 1.0])  # 2/4/1.0 and 2/4/0.5
+
+
+def test_extra_mc_does_not_change_the_ratios() -> None:
     """Five times the MC is five times the statistics, not five times the yield."""
     nature = np.repeat(np.array([0.25, 0.75], dtype=STANDARD_PRECISION), 10)
     mc = np.tile(nature, 5)

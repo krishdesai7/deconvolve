@@ -3,11 +3,10 @@ from __future__ import annotations
 import logging
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
-from collections.abc import Sequence
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import matplotlib as mpl
 import numpy as np
@@ -16,6 +15,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..coretypes import (
+    EXTENDED_PRECISION,
     LOG2,
     PANEL_COLUMNS,
     PANEL_WIDTH_INCHES,
@@ -27,25 +27,17 @@ from ..coretypes import (
 from .runs import get_weights
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Sequence
     from logging import Logger
     from typing import Any, Final
 
     from matplotlib.axes import Axes
-    from matplotlib.container import BarContainer
     from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
-    from matplotlib.patches import Polygon
     from matplotlib.typing import RcKeyType
     from numpy.typing import NDArray
 
     from ..coretypes import DeconvolveModel, EventArray, Populations, VarInfo
     from ..data import ArrayDataset
-
-type AxesHist = tuple[
-    NDArray[np.floating],
-    NDArray[np.floating],
-    BarContainer | Polygon | list[BarContainer | Polygon],
-]
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -245,6 +237,24 @@ def omnifold_overlay(weights: EventArray, dim: int) -> BaselineOverlay:
     return BaselineOverlay(_OMNIFOLD, [weights] * dim)
 
 
+def _density(
+    x: EventArray,
+    edges: NDArray[np.floating],
+    weights: EventArray | None = None,
+    /,
+) -> NDArray[EXTENDED_PRECISION]:
+    """Events per unit of `x` in each bin, as a fraction of all `len(x)` events.
+
+    `weights` must have mean 1, as every method's here do.
+    """
+    counts: NDArray[EXTENDED_PRECISION] = np.histogram(
+        x,
+        bins=edges,
+        weights=None if weights is None else weights.astype(EXTENDED_PRECISION),
+    )[0].astype(EXTENDED_PRECISION)
+    return counts / (len(x) * np.diff(edges))
+
+
 def _hist_ratio_panel(
     ax: Axes,
     ax_r: Axes,
@@ -258,78 +268,64 @@ def _hist_ratio_panel(
     title: str,
     overlays: Sequence[tuple[CurveStyle, EventArray]] = (),
 ) -> None:
-    """Draw one observable's histograms, and their ratios to nature below.
+    """Draw one observable's densities, and their ratios to nature below.
 
-    MC is scaled to nature's event count, as a simulation is to the data's
-    luminosity: how many events were generated sets the statistics of the MC
-    curves, not their height. Every MC weight vector has mean 1, so one factor
-    puts them all on nature's scale.
+    Every curve is events per unit of `x`, divided by its sample's whole size:
+    the method unfolds a shape, and neither the number of events in the test
+    split nor how much MC was generated should set a height. The size counts
+    events outside the plotted range too, which `hist(density=True)` would not.
     """
-    scale: float = len(x_nature) / len(x_mc)
-    h_nature: AxesHist = cast(
-        typ=AxesHist,
-        val=ax.hist(
-            x_nature,
-            bins=bins,
-            histtype="stepfilled",
+    bin_edges: NDArray[np.floating] = np.histogram_bin_edges(x_nature, bins=bins)
+    nature: NDArray[EXTENDED_PRECISION] = _density(x_nature, bin_edges)
+    mc: NDArray[EXTENDED_PRECISION] = _density(x_mc, bin_edges)
+    for density, color, label in (
+        (nature, COLOR_NATURE, nature_label),
+        (mc, COLOR_MC, mc_label),
+    ):
+        _ = ax.stairs(
+            density,
+            edges=bin_edges,
+            fill=True,
             alpha=ALPHA_FILL,
-            color=COLOR_NATURE,
-            label=nature_label,
-        ),
-    )
-    h_mc: AxesHist = cast(
-        typ=AxesHist,
-        val=ax.hist(
-            x_mc,
-            bins=cast(typ=Sequence[float], val=h_nature[1]),
-            weights=np.full(shape=len(x_mc), fill_value=scale),
-            histtype="stepfilled",
-            alpha=ALPHA_FILL,
-            color=COLOR_MC,
-            label=mc_label,
-        ),
-    )
-    bin_edges: NDArray[np.floating] = h_nature[1]
+            color=color,
+            label=label,
+        )
     centres: NDArray[np.floating] = (bin_edges[:-1] + bin_edges[1:]) / 2
-    safe: NDArray[np.bool] = h_nature[0] > 0
+    safe: NDArray[np.bool] = nature > 0
 
     def ratio_to_nature(
-        counts: NDArray[np.floating],
+        density: NDArray[np.floating],
     ) -> NDArray[STANDARD_PRECISION]:
         """Per-bin ratio, NaN (so not drawn) where nature has no events."""
         ratio: NDArray[STANDARD_PRECISION] = np.full_like(
-            a=counts, fill_value=np.nan, dtype=STANDARD_PRECISION
+            a=density, fill_value=np.nan, dtype=STANDARD_PRECISION
         )
-        ratio[safe] = counts[safe] / h_nature[0][safe]
+        ratio[safe] = density[safe] / nature[safe]
         return ratio
 
     _ = ax_r.plot(
         centres,
-        ratio_to_nature(h_mc[0]),
+        ratio_to_nature(mc),
         color=COLOR_MC,
         marker="d",
         linestyle="--",
         alpha=ALPHA_FILL,
     )
     for style, weights in ((_DECONVOLVE, w_ran), *overlays):
-        h_curve: AxesHist = cast(
-            typ=AxesHist,
-            val=ax.hist(
-                x_mc,
-                bins=cast(typ=Sequence[float], val=h_nature[1]),
-                weights=scale * weights,
-                histtype="step",
-                color=style.color,
-                linestyle=style.linestyle,
-                linewidth=style.linewidth,
-                alpha=style.alpha,
-                label=style.label,
-                zorder=style.zorder,
-            ),
+        curve: NDArray[EXTENDED_PRECISION] = _density(x_mc, bin_edges, weights)
+        _ = ax.stairs(
+            curve,
+            edges=bin_edges,
+            color=style.color,
+            linestyle=style.linestyle,
+            linewidth=style.linewidth,
+            alpha=style.alpha,
+            label=style.label,
+            zorder=style.zorder,
         )
         _ = ax_r.plot(
             centres,
-            ratio_to_nature(h_curve[0]),
+            ratio_to_nature(curve),
             color=style.color,
             marker=style.marker,
             linestyle="--",
@@ -339,7 +335,7 @@ def _hist_ratio_panel(
     # Every panel gets a label, a title and a legend, whether or not a
     # baseline overlay was drawn: `ax.legend()` runs once here, after the
     # overlay loop, and picks up whichever handles that loop created.
-    _ = ax.set_ylabel(ylabel="Events")
+    _ = ax.set_ylabel(ylabel="Probability density")
     _ = ax.set_title(label=title)
     # Smaller than the other text, or five entries cover the rising edge.
     _ = ax.legend(fontsize=13, handlelength=1.5, handletextpad=0.6, labelspacing=0.35)
@@ -352,12 +348,11 @@ def _hist_ratio_panel(
     # drops the lowest label only when it sits at the axis edge, which is
     # exactly the collision and nothing else.
     ax.yaxis.set_major_locator(locator=MaxNLocator(prune="lower"))
-    # Event counts run to five and six digits, and a column of "64000" labels
-    # costs more panel width than the numbers are worth. Scientific notation
-    # factors the magnitude out into a single `x10^4` above the axis and
-    # leaves one- or two-digit ticks. Counts axis only: the ratio panel sits
-    # around 1, where an offset would be absurd.
-    ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 3), useMathText=True)
+    # A wide observable's density is a small number, and a column of "0.0125"
+    # labels costs more panel width than it is worth. Scientific notation
+    # factors the magnitude out above the axis. Density axis only: the ratio
+    # panel sits around 1, where an offset would be absurd.
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3), useMathText=True)
     _ = ax_r.set_xlabel(xlabel)
 
 
@@ -365,7 +360,7 @@ def _save_fig(figure: Figure, save_path: Path) -> None:
     """Save `figure`, trimmed to its rendered contents.
 
     Without `bbox_inches="tight"` the y-labels are clipped by the page edge:
-    wide tick labels (e.g. five-digit event counts) can push a y-label
+    wide tick labels can push a y-label
     further left than a fixed `GridSpec` margin reserves for it. Every save
     path goes through here rather than calling `figure.savefig` directly, so
     the bbox handling cannot drift out of sync between figures.
