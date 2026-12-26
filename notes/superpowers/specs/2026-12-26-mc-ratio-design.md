@@ -1,4 +1,4 @@
-# Separate MC and nature sample counts
+# MC-to-nature ratio
 
 Status: awaiting approval. Branch: `feat/n-samples`.
 
@@ -6,13 +6,14 @@ Status: awaiting approval. Branch: `feat/n-samples`.
 
 A user usually has a fixed number of nature events and chooses how many MC
 events to generate, often several times more. `n_samples` forces the two to be
-equal. Replace it with two settings, and make sure that generating more MC
-never makes the unfolding worse.
+equal. Add an optional ratio between them, and make sure that generating more
+MC does not bias the unfolding.
 
 ## Goals
 
-- `train` and `uncertainty` take the MC and nature counts separately, through
-  flags, config files and environment variables.
+- `train` and `uncertainty` accept an MC:nature ratio, through flags, config
+  files and environment variables.
+- Someone who wants equal counts still passes one argument, or none.
 - The MC:nature ratio does not change what is being optimised. In particular
   `lambda_dispersion` means the same thing at every ratio.
 - Runs at 1:1 stay statistically equivalent to today's.
@@ -54,7 +55,7 @@ how many are used.
 
 ## Approaches
 
-1. **Plumbing only.** Two counts, same loss. Smallest change, but lambda would
+1. **Plumbing only.** Add the ratio, same loss. Smallest change, but lambda would
    need retuning per ratio and more MC would mean more bias.
 2. **Balance the loss, keep pooled batches (chosen).** Each class contributes
    half the BCE. Batches at 5:1 hold about 170 nature events in 1024, so
@@ -66,29 +67,36 @@ how many are used.
 
 ## Settings
 
-| Flag                 | Config key         | Default |
-| -------------------- | ------------------ | ------- |
-| `--n-samples-mc`     | `n-samples-mc`     | 500,000 |
-| `--n-samples-nature` | `n-samples-nature` | 500,000 |
+| Flag                 | Config key  | Default | Meaning                             |
+| -------------------- | ----------- | ------- | ----------------------------------- |
+| `--n-samples` / `-n` | `n-samples` | 500,000 | Nature events                       |
+| `--mc-ratio`         | `mc-ratio`  | 1.0     | MC events per nature event, a float |
 
-They apply to `train`, `uncertainty freeze` and `uncertainty run`. Environment
-variables follow the existing scheme, e.g. `DECONVOLVE_TRAIN_N_SAMPLES_MC`.
+`-n 100000 --mc-ratio 5` is 100k nature and 500k MC. At the default ratio
+`n_samples` means what it does today, events per class, so existing commands
+and config files keep working unchanged.
 
-`--n-samples`/`-n` is **removed**, not kept as a shorthand for both. A shorthand
-raises precedence questions across the config layers (a project file's
-`n-samples` against the environment's `N_SAMPLES_MC`) that no rule makes
-obvious. An old flag or config key is an error. An old environment variable is
-ignored silently, as for any unknown `DECONVOLVE_*` name, so the changelog says so.
+Both apply to `train`, `uncertainty freeze` and `uncertainty run`. The
+environment variable follows the existing scheme: `DECONVOLVE_TRAIN_MC_RATIO`.
+
+The MC count is `round(n_samples * mc_ratio)`, computed by one helper that every
+caller uses. The ratio must be finite and positive; below 1 is allowed.
+
+Two separate counts (`--n-samples-mc`, `--n-samples-nature`) were considered and
+rejected by Krish: they make everyone pass two arguments, including those who
+want one. The cost of a ratio is that an exact MC count may need an awkward
+number, so the log and `--help` make the resulting count easy to see.
 
 ## Data
 
-- `load_jet_dataset`, `generate_gaussian_dataset`, `_draw_gaussian` and
-  `base_populations` take `n_samples_mc` and `n_samples_nature`. They are
-  **keyword-only** everywhere: two adjacent integers are too easy to swap.
+- `load_jet_dataset`, `generate_gaussian_dataset` and `base_populations` gain a
+  keyword-only `mc_ratio: float = 1.0` beside `n_samples`, so callers that want
+  equal counts do not change. They log both resulting counts.
 - Jets check availability per side: `z_true` against nature, `z_gen` against MC.
-  The error names the side. Standardisation still uses `z_gen` only.
+  The error names the side and, for MC, both settings that produced the count.
+  Standardisation still uses `z_gen` only.
 - Gaussian: the four draws already use independent keys, so 1:1 samples are
-  unchanged for a given seed. The cache key holds both counts, so existing
+  unchanged for a given seed. The cache key gains the MC count, so existing
   cached Gaussian files are regenerated once.
 - `Populations`, `ZXY`, the splits, the metrics and MMD selection already accept
   unequal classes. The pooled shuffle stays, so class counts per split vary a
@@ -132,11 +140,11 @@ Anything else is the user's decision.
 
 ## Records
 
-- `RunConfig` replaces `n_samples` with the two fields. By the existing policy
-  there is no support for older files, so **run directories written before this,
+- `RunConfig` keeps `n_samples` and gains a required `mc_ratio`. By the existing
+  policy there is no support for older files, so **run directories written before this,
   including those committed under `runs/`, can no longer be read** by
   `evaluate`, `plot`, `report` or the baselines. Label the PR `breaking`.
-- `design.json` and the cell metadata record both counts. Both join
+- `design.json` and the cell metadata record `mc_ratio` too. It and `n_samples` join
   `_SHARED_SETTINGS_KEYS`, so `collect` refuses a grid whose cells used
   different counts. An old `design.json` is refused by the existing
   completeness check.
@@ -153,12 +161,13 @@ Anything else is the user's decision.
 
 ## Scripts, benchmarks, docs
 
-- `submit.zsh` clamps each side to what is on disk; `submit_hparam.zsh` and
-  `submit_uncertainty.zsh` pass both flags. Defaults stay 1:1.
-- `benchmarks/ceiling.py` must match a run, so it takes both counts, and it
+- The submit scripts do not change. `submit.zsh` asks for every jet on disk, so
+  adding `--mc-ratio` above 1 there also needs a smaller `-n`; the loader's
+  error says so. `scripts/README.md` gets a line about it.
+- `benchmarks/ceiling.py` must match a run, so it gains `--mc-ratio`, and it
   applies the same class balance to its Keras fit (`sample_weight` factors
   `N / (2 N_class)`), since it compares its BCE with the run's `val_d`. The
-  other benchmarks keep one count and pass it for both.
+  other benchmarks do not change.
 - Update the README, `docs/user-guide/{cli,configuration}.md`,
   `notes/agent/{cli-and-running,training-loop}.md`, `benchmarks/README.md` and
   the loss line in `CLAUDE.md`.
@@ -171,14 +180,14 @@ Anything else is the user's decision.
 - `ln 2` for a constant `d` at an unequal ratio; a batch missing one class gives
   a finite loss and gradient; padded and summed batches match one pass.
 - Existing BCE tests that pin the pooled mean are rewritten to the new formula.
-- Unequal counts through both loaders, `config.json`, reload, and one small
+- The count helper (rounding, and refusing zero, negative, NaN and infinity),
+  and ratios above and below 1 through both loaders, `config.json`, reload, and one small
   uncertainty cell; the count error and the warning.
 - No full training runs locally.
 
 ## Follow-up measurement (not required to merge)
 
-On the cluster, submitted by Krish: nature fixed at 100k, MC at 100k, 200k and
-500k, several init seeds each, compared on the particle-level metrics. Expected:
+On the cluster, submitted by Krish: `-n 100000` with `--mc-ratio` 1, 2 and 5, several init seeds each, compared on the particle-level metrics. Expected:
 no loss of accuracy as MC grows, with most of the gain by 5:1. A decline would
 be the reason to revisit approach 3.
 
