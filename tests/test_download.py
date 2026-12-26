@@ -186,6 +186,9 @@ class TestConstituentObservables:
             assert np.isfinite(got).all(), var
             np.testing.assert_array_equal(actual=got, desired=[0.0])
 
+    def test_charge_table_is_read_only(self) -> None:
+        assert not download.PID_CHARGE.flags.writeable
+
     def test_the_charge_table_decodes_to_signed_values(self) -> None:
         """Check every signed charge, including the neutral neutron and antineutron."""
         expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0]

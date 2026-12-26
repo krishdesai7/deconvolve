@@ -73,7 +73,11 @@ if TYPE_CHECKING:
 
 logger: Logger = logging.getLogger(name=__name__)
 
-PID_CHARGE: Final[np.uintc] = np.uintc(0x5228849)
+# In PID order: photon, π⁺, π⁻, K⁰_L, e⁻, e⁺, μ⁻, μ⁺, K⁺, K⁻, p⁺, p̄⁻, n⁰, n̄⁰.
+PID_CHARGE: Final[NDArray[np.int8]] = np.array(
+    [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0], dtype=np.int8
+)
+PID_CHARGE.flags.writeable = False
 
 
 def _download_url(generator: str, file_idx: int) -> str:
@@ -106,13 +110,6 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
 _ONE_PRONG_TAU21: Final[float] = 0.0
 
 
-# Only the low 28 bits encode particle types, with two bits per charge + 1.
-_MAX_PID_INDEX: Final[int] = 13
-_CHARGE_BY_PID: Final[NDArray[np.int8]] = (
-    (PID_CHARGE >> (2 * np.arange(_MAX_PID_INDEX + 1, dtype=np.uintc))) & 3
-).astype(np.int8) - 1
-
-
 def _constituents(
     data: Mapping[str, NDArray[np.floating]], ptype: str, /
 ) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.int8]]:
@@ -127,14 +124,14 @@ def _constituents(
     ids = particles[..., 3] * 10
     _ = np.rint(ids, out=ids)
     low, high = ids.min(), ids.max()
-    if not (low >= 0 and high <= _MAX_PID_INDEX):
+    if not (low >= 0 and high < PID_CHARGE.size):
         raise ValueError(
             f"{ptype}_particles carries pid indices in "
             f"[{low}, {high}]; PID_CHARGE only encodes "
-            f"[0, {_MAX_PID_INDEX}]"
+            f"[0, {PID_CHARGE.size - 1}]"
         )
     pt = particles[..., 0].astype(STANDARD_PRECISION)
-    return pt, _CHARGE_BY_PID[ids.astype(np.uint8)]
+    return pt, PID_CHARGE[ids.astype(np.uint8)]
 
 
 def _safe_ratio(
