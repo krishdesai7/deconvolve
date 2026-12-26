@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from functools import cache
 from pathlib import Path
@@ -208,10 +209,27 @@ def _canonical_variables(chosen: list[str] | None, /) -> tuple[str, ...]:
     )
 
 
+def _check_mc_ratio(value: float | None) -> float | None:
+    """Reject a ratio that is not finite and positive, from any config layer."""
+    if value is not None and not (math.isfinite(value) and value > 0):
+        raise typer.BadParameter("must be a finite number above 0")
+    return value
+
+
+_MC_RATIO: Any = typer.Option(
+    "--mc-ratio",
+    callback=_check_mc_ratio,
+    help="MC events per nature event. The MC count is n-samples times this, rounded.",
+)
+
+
 @app.command(name="train")
 def train_command(
     batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 1024,
-    n_samples: Annotated[int, typer.Option("--n-samples", "-n", min=1)] = 500_000,
+    n_samples: Annotated[
+        int, typer.Option("--n-samples", "-n", min=1, help="Number of nature events.")
+    ] = 500_000,
+    mc_ratio: Annotated[float, _MC_RATIO] = 1.0,
     config: Annotated[Path | None, typer.Option()] = None,
     dataset: Annotated[
         DatasetName, typer.Option("--dataset", "-D")
@@ -264,6 +282,7 @@ def train_command(
         n_layers,
         seed,
         data_seed,
+        mc_ratio=mc_ratio,
         n_epochs=n_epochs,
         n_disc_steps=n_disc_steps,
         lr_g=lr_g,

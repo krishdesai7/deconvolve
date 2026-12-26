@@ -75,6 +75,7 @@ def _plot_run(run_dir: Path, /) -> None:
                 config.batch_size,
                 config.variable_names,
                 config.data_seed,
+                mc_ratio=config.mc_ratio,
             )
         else:
             splits, _, _ = _prepare_gaussian(
@@ -83,6 +84,7 @@ def _plot_run(run_dir: Path, /) -> None:
                 config.batch_size,
                 config.n_samples,
                 config.data_seed,
+                mc_ratio=config.mc_ratio,
             )
 
     with timing.phase("load"):

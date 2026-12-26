@@ -70,7 +70,8 @@ deconvolve train [-D{gaussian|jets}]
 | :--- | :--- | :--- | :--- | :--- |
 | `--dataset` | `-D` | `Dataset` | `gaussian` | Dataset to train on. Options: `gaussian`, `jets`. |
 | `--config` | | `Path` | `None` | YAML config file (Gaussian datasets only). |
-| `--n-samples` | `-n` | `int` | `500000` | Number of events to generate/load. |
+| `--n-samples` | `-n` | `int` | `500000` | Number of nature events. |
+| `--mc-ratio` | | `float` | `1.0` | MC events per nature event. The MC count is `n-samples` times this, rounded. |
 | `--var` | `-v` | `str`, repeatable | all | Jet substructure variable(s) to train on, e.g. `-vm -vw`. Ignored for `gaussian`. |
 | `--data-seed` | | `int` | `42` | Seed for dataset sampling and the train/val/test split. |
 | `--load-run` | `-r` | `Path` | `None` | Reload a previously saved run directory instead of starting fresh. |

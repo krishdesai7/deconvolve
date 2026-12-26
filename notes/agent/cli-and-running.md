@@ -164,12 +164,20 @@ allocation on an immediate `ValueError`. The script reads the real count off
 the cache and clamps, reporting when it does; a cold cache falls through to
 the requested number.
 
+`--n-samples` counts nature events, and the optional `--mc-ratio` (1.0) sets how
+many MC events go with each: `round(n_samples * mc_ratio)`, computed only in
+`mc_sample_count`. The statistical error goes roughly as
+`1/N_nature + 1/N_mc`, so extra MC helps until nature's own term dominates. It
+does not change the objective, because the loss averages each class on its own
+(see [training-loop.md](training-loop.md)). The clamp above looks at
+`n_samples` alone, so a ratio above 1 needs a smaller `-n`.
+
 There is no `--patience` flag: `n_epochs` (100 by default) is a fixed `scan`
 trip count, and the best state is restored **always**, selected on the host
 after the run rather than during it (see [training-loop.md](training-loop.md)).
 At the shipped 1.6M samples and 100 epochs that is ~21.8k generator and ~109k
-discriminator updates (the train split is 70% of `n_samples`, batched at 1024
-and grouped by `-k`).
+discriminator updates (the train split is 70% of the nature and MC events
+together, batched at 1024 and grouped by `-k`).
 
 The job asks for **`--qos=shared --time=01:15:00`** on a quarter node
 (`--gpus=1 --cpus-per-task=32`, and deliberately no `--mem`): nothing shards

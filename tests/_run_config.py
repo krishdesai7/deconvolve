@@ -15,6 +15,7 @@ def run_config_dict(**overrides: Any) -> dict[str, Any]:
     config: dict[str, Any] = {
         "batch_size": 64,
         "n_samples": 400,
+        "mc_ratio": 1.0,
         "dim": 2,
         "dataset": "gaussian",
         "seed": 0,

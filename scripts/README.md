@@ -14,7 +14,7 @@ These scripts are convenience helpers, designed for use on Perlmutter at NERSC. 
 
 ## submit.zsh
 
-End-to-end unfolding run: train -> IBU baseline -> OmniFold baseline -> report, which draws the figures with both baselines overlaid. Defaults to all twelve jet observables at `-n1600000 -l3 -u128`; those sizes apply only to jet runs, so a Gaussian run keeps `deconvolve train`'s own defaults. `train` runs with `--no-plots`, since `report` draws every figure once both baselines exist. Every stage runs in one sequential job on one GPU.
+End-to-end unfolding run: train -> IBU baseline -> OmniFold baseline -> report, which draws the figures with both baselines overlaid. Defaults to all twelve jet observables at `-n1600000 -l3 -u128`; those sizes apply only to jet runs, so a Gaussian run keeps `deconvolve train`'s own defaults. That `-n` already asks for every jet on disk, so `--mc-ratio` above 1 also needs a smaller one, for example `submit.zsh -n 300000 --mc-ratio 5`. `train` runs with `--no-plots`, since `report` draws every figure once both baselines exist. Every stage runs in one sequential job on one GPU.
 
 ### Examples
 

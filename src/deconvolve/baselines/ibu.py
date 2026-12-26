@@ -466,7 +466,10 @@ def _run_and_evaluate(
 
     fit: Populations
     test: Populations
-    detail: str = f"{config.dataset.value} (n={config.n_samples}, dim={config.dim})"
+    detail: str = (
+        f"{config.dataset.value} (n={config.n_samples} nature + "
+        f"{config.n_samples_mc} MC, dim={config.dim})"
+    )
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
     test_truth: EventArray = test.require_truth()

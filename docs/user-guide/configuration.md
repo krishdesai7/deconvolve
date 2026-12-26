@@ -66,6 +66,7 @@ Default:
 | `dataset` | `"gaussian"` or `"jets"` |
 | `config` | path |
 | `n-samples` | integer ≥ 1 |
+| `mc-ratio` | float > 0 |
 | `variable` | array of strings |
 | `data-seed` | integer |
 | `batch-size` | integer ≥ 1 |
@@ -96,6 +97,7 @@ Default:
     dataset = "gaussian"
     config = None
     n-samples = 500000
+    mc-ratio = 1.0
     variable = None # all observables
     data-seed = 42
     batch-size = 1024
@@ -120,6 +122,7 @@ Default:
     dataset = "gaussian"
     config = None
     n-samples = 500000
+    mc-ratio = 1.0
     variable = None # all observables
     data-seed = 42
     batch-size = 1024

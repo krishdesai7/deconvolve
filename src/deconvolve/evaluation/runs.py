@@ -69,6 +69,7 @@ def load_splits(config: RunConfig) -> DatasetSplits:
         ).generate_gaussian_dataset(
             params=gaussian_config_from_params(config.require_gaussian_params()),
             n_samples=config.n_samples,
+            mc_ratio=config.mc_ratio,
         )
     splits, _, _ = load_jet_dataset(
         config.n_samples,
@@ -76,6 +77,7 @@ def load_splits(config: RunConfig) -> DatasetSplits:
         # In the recorded order: a permuted list is a different dataset.
         variables=config.variable_names,
         seed=config.data_seed,
+        mc_ratio=config.mc_ratio,
     )
     return splits
 

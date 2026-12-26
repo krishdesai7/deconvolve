@@ -132,7 +132,8 @@ sbatch scripts/submit.zsh -Djets
 | `--n-disc-steps`      | `-k`         | `int`         | `5`            | Discriminator updates per generator update                                          |
 | `--n-epochs`          | `-e`         | `int`         | `100`          | Epochs to train (best checkpoint is always restored)                                |
 | `--n-layers`          | `-l`         | `int`         | `2`            | Number of hidden layers                                                             |
-| `--n-samples`         | `-n`         | `int`         | `500_000`      | Number of events per class (data + MC)                                              |
+| `--n-samples`         | `-n`         | `int`         | `500_000`      | Number of nature events.                                                            |
+| `--mc-ratio`          |              | `float`       | `1.0`          | MC events per nature event. The MC count is `n-samples` times this, rounded.        |
 | `--plots/--no-plots`  |              | `bool`        | `True`         | Useful to disable for hyperparameter sweeps, bootstrapping, etc. Metrics still run. |
 | `--run-dir`           |              | `Path`        | `None`         | Where to save this run. Default: timestamp under runs/.                             |
 | `--seed`              | `-s`         | `int`         | system entropy | Weight-initialization seed (see [Seeding](#seeding))                                |

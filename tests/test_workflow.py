@@ -28,8 +28,12 @@ from deconvolve.coretypes import (
     Events,
     Objective,
     Populations,
+    Split,
+    load_run_config,
 )
 from deconvolve.data import DeconvolveDataset, parse_gaussian_config
+from deconvolve.evaluation.evaluate import evaluate_run
+from deconvolve.evaluation.runs import load_splits
 from deconvolve.training.engine import train
 from deconvolve.training.state import TrainResult
 from deconvolve.workflows import train as workflow
@@ -119,6 +123,7 @@ def _reload(run_dir: Path) -> None:
         batch_size=8,
         n_samples=32,
         config=None,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=run_dir,
@@ -172,8 +177,8 @@ def test_load_run_forwards_recorded_seed_and_size(
 ) -> None:
     """A reload must rebuild the split the run trained on, not a fresh one.
 
-    `data_seed` and `n_samples` come from config.json, so the events the plots
-    and metrics see are the ones the generator was fitted against.
+    `data_seed`, `n_samples` and `mc_ratio` come from config.json, so the events
+    the plots and metrics see are the ones the generator was fitted against.
     """
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
@@ -183,6 +188,7 @@ def test_load_run_forwards_recorded_seed_and_size(
         gaussian_params=msgspec.to_builtins(params.to_params()),
         data_seed=7,
         n_samples=600,
+        mc_ratio=2.0,
     )
 
     seen: dict[str, object] = {}
@@ -203,6 +209,7 @@ def test_load_run_forwards_recorded_seed_and_size(
             mc_ratio: float = 1.0,
         ) -> DatasetSplits:
             seen["n_samples"] = n_samples
+            seen["mc_ratio"] = mc_ratio
             return super().generate_gaussian_dataset(
                 config_path, params=params, n_samples=n_samples, mc_ratio=mc_ratio
             )
@@ -210,7 +217,7 @@ def test_load_run_forwards_recorded_seed_and_size(
     monkeypatch.setattr(target=workflow, name="DeconvolveDataset", value=Recording)
     _reload(run_dir)
 
-    assert seen == {"seed": 7, "n_samples": 600}
+    assert seen == {"seed": 7, "n_samples": 600, "mc_ratio": 2.0}
 
 
 _GAUSSIAN_CONFIG = """\
@@ -238,6 +245,7 @@ def test_particle_curve_is_recorded_when_truth_exists(
         128,
         2000,
         config_path,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -287,6 +295,7 @@ def test_a_completed_run_keeps_only_two_files_at_its_root(
         32,
         200,
         config_path,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -415,8 +424,10 @@ def test_run_omits_val_mmd_particle_without_truth(
         batch_size: int,
         n_samples: int,
         data_seed: int,
+        *,
+        mc_ratio: float,
     ) -> tuple[DatasetSplits, int, GaussianConfig]:
-        del config, saved_config, batch_size, n_samples, data_seed
+        del config, saved_config, batch_size, n_samples, data_seed, mc_ratio
         return splits, 1, params
 
     monkeypatch.setattr(
@@ -427,6 +438,7 @@ def test_run_omits_val_mmd_particle_without_truth(
         batch_size=32,
         n_samples=200,
         config=None,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -682,6 +694,7 @@ def test_run_rejects_an_output_directory_on_the_reload_path(tmp_path: Path) -> N
             batch_size=8,
             n_samples=32,
             config=None,
+            mc_ratio=1.0,
             dataset=DatasetName.gaussian,
             variables=(),
             load_run=tmp_path / "saved",
@@ -817,3 +830,40 @@ class TestBaselineDiscovery:
         assert [o.style.label for o in overlays] == ["IBU", r"\textsc{OmniFold}"]
         # IBU's per-observable vectors must stay distinct, not be collapsed.
         assert not np.array_equal(a1=overlays[0].weights[0], a2=overlays[0].weights[1])
+
+
+@pytest.mark.writes_default_cache
+def test_a_run_with_extra_mc_trains_and_rebuilds_its_own_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "gaussian.yaml"
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
+    workflow.run(
+        128,
+        1000,
+        config_path,
+        mc_ratio=3.0,
+        dataset=DatasetName.gaussian,
+        variables=(),
+        load_run=None,
+        hidden_units=8,
+        n_layers=1,
+        seed=3,
+        data_seed=42,
+        n_epochs=2,
+        n_disc_steps=2,
+        lr_g=1e-4,
+        lr_d=1e-3,
+        lambda_dispersion=0.01,
+        log_every=1,
+        plots=False,
+        run_dir=None,
+    )
+    run_dir = next((tmp_path / "runs").iterdir())
+    config = load_run_config(run_dir)
+    assert (config.n_samples, config.mc_ratio) == (1000, 3.0)
+    pops = load_splits(config).select(Split.ALL).partition()
+    assert (len(pops.data), len(pops.mc)) == (1000, 3000)
+    # `run` logs a failed evaluation instead of raising, so ask for it directly.
+    assert "detector_dim_0" in evaluate_run(run_dir, force=True)

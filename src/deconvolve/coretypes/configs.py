@@ -114,6 +114,8 @@ class RunConfig(
     describe a different run.
 
     Attributes:
+        n_samples: How many nature events the run used.
+        mc_ratio: MC events per nature event; `n_samples_mc` is the count.
         seed: The resolved weight-init seed, so a run drawn from entropy can
             still be repeated with `--seed`.
         mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a
@@ -128,6 +130,7 @@ class RunConfig(
 
     batch_size: _Positive
     n_samples: _Positive
+    mc_ratio: Annotated[float, msgspec.Meta(gt=0)]
     dim: _Positive
     dataset: DatasetName
     seed: int
@@ -165,6 +168,11 @@ class RunConfig(
             raise ValueError(
                 f"the dataset describes {described} columns, but dim is {self.dim}"
             )
+
+    @property
+    def n_samples_mc(self) -> int:
+        """How many MC events the run used."""
+        return mc_sample_count(self.n_samples, self.mc_ratio)
 
     @property
     def variable_names(self) -> tuple[str, ...]:

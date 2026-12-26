@@ -676,3 +676,43 @@ def test_ambient_config_cannot_reach_the_collect_grid_shape(project: Path) -> No
 
     assert result.exit_code != 0
     assert "n-seeds" in result.output
+
+
+def _train_kwargs(monkeypatch: pytest.MonkeyPatch, *args: str) -> dict[str, object]:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(*positional: object, **kwargs: object) -> None:
+        del positional
+        calls.append(kwargs)
+
+    monkeypatch.setattr(cli, "run", fake_run)
+    result = runner.invoke(app, ["train", *args])
+    assert result.exit_code == 0, result.output
+    return calls[0]
+
+
+def test_the_mc_ratio_defaults_to_one(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = project
+    assert _train_kwargs(monkeypatch, "-n", "100")["mc_ratio"] == pytest.approx(1.0)
+
+
+def test_the_mc_ratio_follows_the_config_layers(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A bare integer, as a person would write it.
+    _ = (project / "deconvolve.toml").write_text("[train]\nmc-ratio = 5\n")
+    assert _train_kwargs(monkeypatch)["mc_ratio"] == pytest.approx(5.0)
+    monkeypatch.setenv("DECONVOLVE_TRAIN_MC_RATIO", "3")
+    assert _train_kwargs(monkeypatch)["mc_ratio"] == pytest.approx(3.0)
+    flagged: dict[str, Any] = _train_kwargs(monkeypatch, "--mc-ratio", "2")
+    assert flagged["mc_ratio"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf"])
+def test_an_unusable_mc_ratio_is_a_usage_error(project: Path, bad: str) -> None:
+    _ = project
+    result = runner.invoke(app, ["train", f"--mc-ratio={bad}"])
+    assert result.exit_code == 2
+    assert "--mc-ratio" in result.output

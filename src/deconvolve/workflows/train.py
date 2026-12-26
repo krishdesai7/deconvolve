@@ -80,6 +80,8 @@ def _prepare_gaussian(
     batch_size: int,
     n_samples: int,
     data_seed: int,
+    *,
+    mc_ratio: float,
 ) -> tuple[DatasetSplits, int, GaussianConfig]:
     """Build Gaussian splits from a reloaded run's config, or from a YAML file.
 
@@ -93,14 +95,14 @@ def _prepare_gaussian(
     if saved_config is not None:
         gaussian_params: GaussianConfig = saved_config
         splits: DatasetSplits = builder.generate_gaussian_dataset(
-            params=saved_config, n_samples=n_samples
+            params=saved_config, n_samples=n_samples, mc_ratio=mc_ratio
         )
     else:
         if config is None:
             raise ValueError("Gaussian mode requires --config path/to/config.yaml")
         gaussian_params = parse_gaussian_config(config)
         splits = builder.generate_gaussian_dataset(
-            config_path=config, n_samples=n_samples
+            config_path=config, n_samples=n_samples, mc_ratio=mc_ratio
         )
     return splits, gaussian_params.dim, gaussian_params
 
@@ -110,6 +112,8 @@ def _prepare_jets(
     batch_size: int,
     variables: tuple[str, ...],
     data_seed: int,
+    *,
+    mc_ratio: float,
 ) -> tuple[DatasetSplits, int, list[VarInfo]]:
     """Build jet splits plus the per-variable metadata the plots need."""
     std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
@@ -118,6 +122,7 @@ def _prepare_jets(
         batch_size=batch_size,
         variables=variables,
         seed=data_seed,
+        mc_ratio=mc_ratio,
     )
     var_info: list[VarInfo] = [
         VarInfo(
@@ -408,6 +413,7 @@ def run(
     seed: int | None,
     data_seed: int,
     *,
+    mc_ratio: float,
     n_epochs: int,
     n_disc_steps: int,
     lr_g: float,
@@ -445,6 +451,7 @@ def run(
             n_layers,
             seed,
             data_seed,
+            mc_ratio=mc_ratio,
             n_epochs=n_epochs,
             n_disc_steps=n_disc_steps,
             lr_g=lr_g,
@@ -487,6 +494,7 @@ def _pipeline(
     seed: int | None,
     data_seed: int,
     *,
+    mc_ratio: float,
     n_epochs: int,
     n_disc_steps: int,
     lr_g: float,
@@ -517,6 +525,7 @@ def _pipeline(
         saved_config: RunConfig = load_run_config(run_dir)
         dataset: DatasetName = saved_config.dataset
         n_samples: int = saved_config.n_samples
+        mc_ratio: float = saved_config.mc_ratio
         batch_size: int = saved_config.batch_size
         dim: int = saved_config.dim
         data_seed: int = saved_config.data_seed
@@ -539,11 +548,12 @@ def _pipeline(
                 batch_size,
                 n_samples,
                 data_seed,
+                mc_ratio=mc_ratio,
             )
             gaussian_params = parsed.to_params()
         elif dataset == DatasetName.jets:
             splits, dim, var_info = _prepare_jets(
-                n_samples, batch_size, variables, data_seed
+                n_samples, batch_size, variables, data_seed, mc_ratio=mc_ratio
             )
             recorded_variables = variables
         else:
@@ -580,6 +590,7 @@ def _pipeline(
             RunConfig(
                 batch_size=batch_size,
                 n_samples=n_samples,
+                mc_ratio=mc_ratio,
                 dim=dim,
                 dataset=dataset,
                 seed=result.seed,

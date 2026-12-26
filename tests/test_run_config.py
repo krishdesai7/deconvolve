@@ -57,7 +57,7 @@ class TestLoading:
         with pytest.raises(ValueError, match=rf"config\.json.*`{field}`"):
             _ = _load(tmp_path, raw)
 
-    @pytest.mark.parametrize("field", ["dim", "n_samples", "batch_size"])
+    @pytest.mark.parametrize("field", ["dim", "n_samples", "mc_ratio", "batch_size"])
     def test_sizes_must_be_positive(self, tmp_path: Path, field: str) -> None:
         raw = run_config_dict() | {field: 0}
 
@@ -206,3 +206,8 @@ def test_a_ratio_that_is_not_finite_and_positive_is_refused(ratio: float) -> Non
 def test_a_ratio_that_leaves_no_mc_is_refused() -> None:
     with pytest.raises(ValueError, match="no MC events"):
         _ = mc_sample_count(10, 0.01)
+
+
+def test_a_run_knows_its_mc_count(tmp_path: Path) -> None:
+    config = _load(tmp_path, run_config_dict(n_samples=400, mc_ratio=2.5))
+    assert config.n_samples_mc == 1000
