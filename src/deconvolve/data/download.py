@@ -1,46 +1,39 @@
 r"""One-time download of jet substructure data from Zenodo (record 3548091).
 
-Downloads Pythia26 and Herwig Z+jets Delphes datasets (17 `.npz` files each),
-extracts the substructure variables, saves per-variable `.npz` files to
-`CACHE_DIR` (`.cache/`, or wherever `DECONVOLVE_CACHE_DIR` points), and deletes
-the raw downloads.
+Downloads Pythia26 and Herwig Z+jets Delphes datasets (17 `.npz` files each), extracts
+substructure variables, saves `.npz` files to `CACHE_DIR` and deletes the raw downloads.
 
 ## Degenerate jets
 
-Two of the observables are undefined for a small number of jets. For
-$\beta = 1$ the jet width is $\tau_1$, so $\tau_{21} = \frac{\tau_2}{\tau_1}$;
-a jet of one constituent has neither, both vanish and the ratio is
-$\frac00$. This is the case for around 100-300 jets per array. A jet that soft
-drop grooms down to a single prong has $m_{\text{sd}} = 0$, so
-$\ln \rho = \ln \left( \frac{m_{\text{sd}}^2}{p_T^2} \right) = -\infty$. This is
-the case for a few hundred more jets per array.
+Two of the observables are undefined for a small number of jets. For $\beta = 1$ the jet
+width is $\tau_1$, so $\tau_{21} = \frac{\tau_2}{\tau_1}$; a jet of one constituent has
+neither, both vanish and the ratio is $\frac00$. This is the case for around 100-300
+jets per array. A jet that soft drop grooms to a single prong has $m_{\text{sd}} = 0$,
+so $\ln \rho = \ln \left( \frac{m_{\text{sd}}^2}{p_T^2} \right) = -\infty$. This is the
+case for a few hundred more jets per array.
 
-`_get_var` computes each observable only where it is defined and fills the
-rest with a stated value: `_ONE_PRONG_TAU21` and `LOG_RHO_FLOOR`.
+`_get_var` computes each observable only where it is defined and fills the rest with a
+stated value: `_ONE_PRONG_TAU21` and `LOG_RHO_FLOOR`.
 
-The usual alternative is to nudge the denominator or the log argument by an
-epsilon, and it is worse in three ways.
+The usual alternative is to nudge the denominator or the log argument by an epsilon, and
+it is worse in three ways.
 
-1. It hides the convention inside a number that reads like a rounding
-   allowance.
-2. It depends on the dtype the raw arrays happen to arrive in. For example
-   $10^{-50}$ (used in OmniFold) is below the smallest `float32` denormal, so
-   if arrays were stored as `float32`, it would round away and hand back `NaN`
-   for exactly the jets it was meant to protect.
-3. An epsilon scaled to the data, such as $10^{-12} \times \text{mean}(p_T^2)$
-   (used in OmniFold), is a *different* epsilon for each of the four arrays,
-   which puts the floor of $\ln\rho$ in a different place for nature than for
-   MC. Several hundred jets per array sit on that floor and thousands more are
-   compressed against it, so the discriminator gets handed a spike whose
-   position differs between the classes for reasons that have nothing to do
-   with physics. The four arrays are two samples that get compared to each
-   other; an observable that means something slightly different in each is
-   not a comparison.
+1. It hides the convention inside a number that reads like a rounding allowance.
+2. It depends on the dtype the raw arrays happen to arrive in. For example $10^{-50}$
+   (used in OmniFold) is below the smallest `float32` denormal, so if arrays were stored
+   as `float32`, it would round away to `NaN` for the jets it was meant to protect.
+3. An epsilon scaled to the data, such as $10^{-12} \times \text{mean}(p_T^2)$ (used in
+   OmniFold), is a *different* epsilon for each of the four arrays, which puts the floor
+   of $\ln\rho$ in a different place for nature than for MC. Several hundred jets per
+   array sit on that floor and thousands more are compressed against it, so the
+   discriminator gets handed a spike whose position differs between the classes for
+   reasons that have nothing to do with physics. The four arrays are two samples that
+   get compared to each other; an observable that means something slightly different in
+   each is not a comparison.
 
-The one-prong $\tau_{21}$ is assigned zero, matching OmniFold's published
-convention, though it is a convention rather than a measurement -- and not
-obviously the right limit, since zero is what a cleanly two-pronged jet
-approaches, which a one-constituent jet is not.
+The one-prong $\tau_{21}$ is assigned zero, matching OmniFold's published convention,
+though it is a convention rather than a measurement, and not obviously the right limit,
+a cleanly two-pronged jet approaches zero, which a one-constituent jet is decidedly not.
 """
 
 from __future__ import annotations
@@ -50,6 +43,7 @@ import urllib.request
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
+from numpy.typing import NDArray
 from rich.progress import Progress, TaskID
 
 from ..coretypes import (
@@ -69,11 +63,9 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Final
 
-    from numpy.typing import NDArray
-
 logger: Logger = logging.getLogger(name=__name__)
 
-PID_CHARGE: Final[np.uintc] = np.uintc(0x5228849)
+PID_CHARGE: Final = np.uintc(0x5228849)
 
 
 def _download_url(generator: str, file_idx: int) -> str:
@@ -92,10 +84,6 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
                 completed=min(block_num * block_size, total_size),
             )
 
-    # urlretrieve honours file:// and any other scheme urllib knows, so pin it to
-    # https before opening. Callers only ever pass _download_url output, which is
-    # built from a hardcoded https://zenodo.org prefix; this keeps that true if
-    # the helper ever grows another caller.
     if not url.startswith("https://"):
         raise ValueError(f"refusing to fetch non-https URL: {url!r}")
     # ruff: ignore[suspicious-url-open-usage]
@@ -103,47 +91,40 @@ def _download_file(url: str, dest: Path, progress: Progress, task_id: TaskID) ->
     logger.info("Downloaded %s", dest)
 
 
-_ONE_PRONG_TAU21: Final[float] = 0.0
+_ONE_PRONG_TAU21: Final = 0.0
 
 
-# `PID_CHARGE` packs one 2-bit charge field per particle-type index into a
-# 32-bit word, so only indices 0..15 are addressable. A larger index shifts by
-# 32 or more, which is undefined rather than merely wrong, and would hand back
-# a plausible-looking charge for a particle type this table does not cover.
-_MAX_PID_INDEX: Final[int] = 15
+# `PID_CHARGE` packs a 2-bit charge field per particle-type index into a 32-bit word, so
+# only indices 0..15 are addressable. A larger index shifts by 32 or more, which is
+# undefined rather than merely wrong, and would hand back a plausible-looking charge for
+# a particle type this table does not cover.
+_MAX_PID_INDEX: Final = 13
 
 
 def _constituents(
     data: Mapping[str, NDArray[np.floating]], ptype: str, /
-) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.int8]]:
-    """Per-constituent `(pt, charge)` for every jet.
-
-    `particles` is `(jets, constituents, 4)` with columns `(pt, y, phi, pid/10)`
-    and the constituent axis zero-padded. Indexing it as `[:, 0]` selects one
-    *constituent's* four features rather than every constituent's pt, which is
-    a silent axis error whenever a jet happens to have four constituents and a
-    broadcast failure otherwise.
+) -> tuple[NDArray[STANDARD_PRECISION], NDArray[np.byte]]:
+    """Per-constituent `(pt, charge)` for jets. `particles` is `(jets, constituents, 4)`
+    with columns `(pt, y, phi, pid/10)` and the constituent axis zero-padded.
     """
     particles: NDArray[np.floating] = data[f"{ptype}_particles"]
     if particles.ndim != 3 or particles.shape[2] < 4:
         raise ValueError(
-            f"{ptype}_particles has shape {particles.shape}; "
-            "expected (jets, constituents, >=4)"
+            f"{ptype}_particles.shape={particles.shape}; need (jets, constituents, >=4)"
         )
     pt: NDArray[STANDARD_PRECISION] = particles[:, :, 0].astype(
         dtype=STANDARD_PRECISION
     )
-    # Widened before the shift: `ubyte * 2` wraps at 128, and the index feeds a
-    # shift distance rather than a value, so a wrap is silent corruption.
+    # Widened before the shift: `ubyte * 2` wraps at 128, and the index feeds a shift
+    # distance rather than a value, so a wrap is silent corruption.
     ids: NDArray[np.intp] = np.round(a=particles[:, :, 3] * 10).astype(dtype=np.intp)
     if ids.min() < 0 or ids.max() > _MAX_PID_INDEX:
         raise ValueError(
-            f"{ptype}_particles carries pid indices in "
-            f"[{ids.min()}, {ids.max()}]; PID_CHARGE only encodes "
-            f"[0, {_MAX_PID_INDEX}]"
+            f"{ptype}_particles carries pid indices in [{ids.min()}, {ids.max()}]; "
+            f"PID_CHARGE only encodes [0, {_MAX_PID_INDEX}]"
         )
-    charge: NDArray[np.int8] = (((PID_CHARGE >> (ids * 2)) & 3) - 1).astype(
-        dtype=np.int8
+    charge: NDArray[np.byte] = (((PID_CHARGE >> (ids << 1)) & 3) - 1).astype(
+        dtype=np.byte
     )
     return pt, charge
 
@@ -239,19 +220,16 @@ def _constituent_var(
         case "f_ch":
             return _safe_ratio((np.abs(charge) * pt).sum(axis=1), pt.sum(axis=1))
         case "n_ch":
-            # Masked on pt, not on charge alone. The constituent axis is
-            # zero-padded to the longest jet in the file, and a count is the
-            # one observable here that a padded row could enter -- every other
-            # one weights by pt, which is zero on padding.
+            # Masked on pT, not only charge. The constituent axis is zero-padded to the
+            # longest jet. Since count is not weighted by pT, a padded row could enter.
             populated: NDArray[np.bool] = cast(
-                "NDArray[np.bool]", (charge != 0) & (pt > 0.0)
+                typ=NDArray[np.bool], val=(charge != 0) & (pt > 0.0)
             )
             return np.asarray(
-                a=np.count_nonzero(populated, axis=1), dtype=STANDARD_PRECISION
+                a=np.count_nonzero(a=populated, axis=1), dtype=STANDARD_PRECISION
             )
         case "ptd":
-            # sqrt(sum pt^2) / sum pt: 1 for a one-particle jet, 1/sqrt(n) for
-            # n equal ones. Padding contributes zero to both sums.
+            # sqrt(sum pT^2)/sum pT: 1 for one-particle jets, 1/sqrt(n) for n equal ones
             return _safe_ratio(np.sqrt(np.square(pt).sum(axis=1)), pt.sum(axis=1))
         case _:
             raise ValueError(f"Unknown variable '{var}'")
@@ -262,12 +240,10 @@ def _get_var(
 ) -> NDArray[STANDARD_PRECISION]:
     r"""Extract a substructure variable from raw arrays.
 
-    Two of them are undefined for a jet the detector or the groomer has left
-    with nothing to measure: $\tau_{21}$ is $\frac00$ when the jet has one
-    constituent, and $\ln\rho = -\infty$ when soft drop leaves no groomed mass.
-    Both are handled by computing the observable only where it exists and
-    filling the rest with a declared value, `_ONE_PRONG_TAU21` and
-    `LOG_RHO_FLOOR`.
+    Two of them are undefined for a jet the detector or groomer has left with nothing to
+     measure: $\tau_{21}$ is $\frac00$ when the jet has one constituent, and $\ln\rho =
+     \infty$ when soft drop leaves no groomed mass. Both are handled by computing only
+     where valid and filling the rest with `_ONE_PRONG_TAU21` and `LOG_RHO_FLOOR`.
     """
     if var in _CONSTITUENT_VARS:
         return _constituent_var(data, var, ptype)
@@ -291,8 +267,8 @@ _COLUMN_KEYS: Final[tuple[str, ...]] = tuple(
 
 def _shard_observables(path: Path, /) -> dict[str, NDArray[STANDARD_PRECISION]]:
     """Every observable, both levels, for one downloaded shard."""
-    # Materialized once: an `NpzFile` decompresses on every member access, and
-    # four observables read `particles`.
+    # Materialized once: an `NpzFile` decompresses on every member access, and four
+    # observables read `particles`.
     with np.load(file=path) as handle:
         shard: dict[str, NDArray[np.floating]] = {
             key: handle[key] for key in handle.files
@@ -312,17 +288,16 @@ def _fetch_generator(
 ) -> dict[str, NDArray[STANDARD_PRECISION]]:
     """One generator's observables, reduced shard by shard.
 
-    Returns `{"<ptype>_<var>": values}` over every event, never the raw arrays.
-    Appends each shard path to `all_raw_paths` so the caller can delete the raw
-    downloads once the per-variable caches have been written.
+    Returns `{"<ptype>_<var>": values}` over every event, never the raw arrays. Appends
+    each shard path to `all_raw_paths` so the caller can delete the raw downloads once
+    the per-variable caches have been written.
 
-    Reducing inside the loop rather than concatenating first makes `particles`
-    affordable and correct. Affordable: the constituent arrays are the bulk of the
-    release, and holding both generators' at `STANDARD_PRECISION` would be ~6 GB against
-    ~50 MB of derived observables. Correct: the constituent axis is padded to the
-    longest jet *in that array*, which differs between shards and even between `gen` and
-    `sim` in one shard (116 against 94 in file 0), so a buffer preallocated from the
-    first shard cannot hold the rest -- it raises on the first wider one.
+    Reducing inside the loop makes `particles` affordable and correct.
+    Affordable: constituent arrays are the bulk of the release. Holding both generators'
+        at `STANDARD_PRECISION` would be ~6 GB against ~50 MB of derived observables.
+    Correct: the constituent axis is padded to the longest jet *in that array*, which
+        differs between shards and even between `gen` and `sim` in a shard, so a buffer
+        preallocated from the first shard cannot hold the rest.
 
     Concatenating the reductions also drops the assumption that every shard
     carries the same number of events.
@@ -366,13 +341,6 @@ def download_jet_data(cache_dir: Path = CACHE_DIR) -> None:
     logger.info(msg="Extracting substructure variables...")
     for var in SUBSTRUCTURE_VARIABLES:
         out_path: Path = cache_dir / f"{CACHE_FILENAMES[var]}.npz"
-        # `savez`, not `savez_compressed`. These observables are very nearly
-        # incompressible: measured on representative data, DEFLATE lands at ~0.94
-        # of raw for a continuous variable while costing ~20x on read.
-        # Integer-valued variables (e.g. `mult`) compress to ~0.18, but the read
-        # cost is paid on every run while the write happens once, so uncompressed
-        # wins on balance. `np.load` reads either format identically, so this is
-        # a write-side choice only.
         np.savez(
             file=out_path,
             z_true=nature[f"gen_{var}"],
