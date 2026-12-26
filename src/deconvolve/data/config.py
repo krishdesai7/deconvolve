@@ -1,7 +1,6 @@
 """Gaussian dataset configuration.
 
-Configuration files for Gaussian datasets are YAML files with the following
-structure:
+Configuration files for Gaussian datasets are YAML files with the following structure:
 
 ```yaml
 mu_gen: float | list[float]
@@ -31,12 +30,8 @@ if TYPE_CHECKING:
 
 
 def _check_dim(dim: int, /) -> None:
-    """A covariance is square and non-degenerate, so there is no 0-dimensional one.
-
-    numpy will not catch this on its own: `np.identity(-1)` raises, but
-    `np.identity(0)` and `np.diag([])` both hand back a legal `(0, 0)` array.
-    Negative is a numpy error; degenerate is only a physics one.
-    """
+    """numpy will not catch 0 dimensional arrays: `np.identity(-1)` raises but
+    `np.identity(0)` and `np.diag([])` both hand back a legal `(0, 0)` array."""
     if dim < 1:
         raise ValueError(f"dim must be at least 1, got {dim}")
 
@@ -44,12 +39,7 @@ def _check_dim(dim: int, /) -> None:
 def _scalar_covariance(
     arr: NDArray[EXTENDED_PRECISION], dim: int
 ) -> NDArray[EXTENDED_PRECISION]:
-    """Cov = σ²·I  from a single sigma, however it is spelled.
-
-    `0.5`, `[0.5]` and `[[0.5]]` are the same single sigma, so all three land
-    here and all three are squared. Dispatching on `size` rather than `ndim`
-    catches the last one too.
-    """
+    """Cov = σ²·I  from a single sigma, `0.5`, `[0.5]` or `[[0.5]]`."""
     val: EXTENDED_PRECISION = arr.ravel()[0]
     if val <= 0:
         raise ValueError(f"sigma scalar must be positive, got {val}")
@@ -64,7 +54,7 @@ def _diagonal_covariance(
         raise ValueError(f"sigma vector has length {arr.shape[0]}, expected {dim = }")
     if np.any(a=arr <= 0):
         raise ValueError("sigma vector elements must be positive")
-    return np.diag(v=arr**2).astype(EXTENDED_PRECISION)
+    return np.diag(v=arr**2).astype(dtype=EXTENDED_PRECISION)
 
 
 def _full_covariance(
@@ -72,16 +62,12 @@ def _full_covariance(
 ) -> NDArray[EXTENDED_PRECISION]:
     """An already-formed covariance matrix, checked for shape, symmetry and PD.
 
-    The other two branches build their matrix from strictly positive sigmas, so
-    positive definiteness is theirs by construction; a full matrix is the only
-    one that can arrive without it. The factorization is called for its side
-    effect -- `LinAlgError` on a non-PD matrix.
+    The other two branches build their matrix from strictly positive sigmas, so are
+    valid by construction; a full matrix is the only one that can arrive without it.
+    The factorisation is called for its side effect: `LinAlgError` on a non-PD matrix.
 
-    This is also the `cov_*` reader for `gaussian_config_from_params`, which
-    calls it directly rather than through `sigma_to_covariance`. That matters:
-    what arrives here is an already-squared covariance, so it is passed through
-    untouched, where the same numbers reaching `sigma_to_covariance` would be
-    sigmas and would be squared.
+    This is also the `cov_*` reader for `gaussian_config_from_params`, which calls it
+    directly rather than through `sigma_to_covariance`.
     """
     _check_dim(dim)
     if arr.shape != (dim, dim):
@@ -99,11 +85,8 @@ def sigma_to_covariance(
 ) -> NDArray[EXTENDED_PRECISION]:
     """Promote a sigma in any of its three spellings to a covariance matrix.
 
-    A single element is one sigma at any nesting depth (`σ²·I`), a 1-D array of
-    `dim` of them is per-dimension (`diag(σ²)`), and a `dim x dim` array is an
-    already-formed covariance. An empty sigma needs no branch of its own: it is
-    caught by the length check on the vector branch, or the shape check on the
-    matrix branch, once `dim` is known to be at least 1.
+    A single element is one sigma at any nesting depth (`σ²·I`), a 1-D array of `dim` is
+    per-dimension (`diag(σ²)`), and a `dim × dim` array is an already-formed covariance.
     """
     _check_dim(dim)
     arr: NDArray[EXTENDED_PRECISION] = np.asarray(a=sigma, dtype=EXTENDED_PRECISION)
