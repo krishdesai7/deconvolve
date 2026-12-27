@@ -322,9 +322,11 @@ class TestWithoutTruth:
     def test_a_report_is_refused_before_anything_is_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # Training may populate JAX's compilation cache in the working directory.
+        result = _fresh(truth=False)
         monkeypatch.chdir(tmp_path)
         with pytest.raises(MissingTruthError):
-            _ = _fresh(truth=False).report()
+            _ = result.report()
         assert not list(tmp_path.iterdir())
 
 
