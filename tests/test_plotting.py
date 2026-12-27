@@ -10,6 +10,7 @@ plot rather than only the shape of the data.
 from __future__ import annotations
 
 import math
+import shutil
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,13 +32,13 @@ from deconvolve.evaluation.plotting import (
     _DETECTOR,
     _hist_ratio_panel,
     _Level,
-    _plot_level,
-    _save_fig,
+    _level_pages,
     ibu_overlay,
     omnifold_overlay,
     plot_levels,
     plot_losses,
     plot_selection,
+    save_figure,
 )
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -53,6 +54,18 @@ if TYPE_CHECKING:
     from deconvolve.evaluation import BaselineOverlay, CurveStyle
 
 
+# Mathtext cannot draw small capitals, so without TeX the names are plain.
+_HAS_TEX = shutil.which("latex") is not None
+DECONVOLVE = r"\textsc{Deconvolve}" if _HAS_TEX else "Deconvolve"
+OMNIFOLD = r"\textsc{OmniFold}" if _HAS_TEX else "OmniFold"
+
+
+def _plot_level(
+    level: _Level, save_path: Path, variables: tuple[str, ...] | None = None
+) -> None:
+    plotting.save_pages(_level_pages(level, variables), save_path=save_path)
+
+
 @pytest.fixture(autouse=True)
 def _package_style() -> Iterator[None]:
     """Hold the figure style open for the whole test.
@@ -60,7 +73,7 @@ def _package_style() -> Iterator[None]:
     These tests draw panels directly, or capture a figure and measure it after
     `plot_levels` has returned and put the caller's style back.
     """
-    with plotting._style():
+    with plotting.figure_style():
         yield
 
 
@@ -129,10 +142,10 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
         title="Detector level",
     )
 
-    assert ax.get_ylabel() == "Events"
+    assert ax.get_ylabel() == "Probability density"
     assert ax.get_title() == "Detector level"
     _, labels = ax.get_legend_handles_labels()
-    assert labels == ["Data", "Sim", r"\textsc{Deconvolve}"]
+    assert labels == ["Data", "Sim", DECONVOLVE]
 
 
 def _on_panel(overlay: BaselineOverlay) -> tuple[CurveStyle, EventArray]:
@@ -170,9 +183,9 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
     assert labels == [
         "Data",
         "Sim",
-        r"\textsc{Deconvolve}",
+        DECONVOLVE,
         "IBU",
-        r"\textsc{OmniFold}",
+        OMNIFOLD,
     ]
 
 
@@ -202,7 +215,7 @@ def test_saving_a_figure_trims_to_its_contents(
         target=figure, name="savefig", value=lambda **kw: seen.update(kw)
     )
 
-    _save_fig(figure, save_path=tmp_path / "f.pdf")
+    save_figure(figure, save_path=tmp_path / "f.pdf")
 
     assert seen["bbox_inches"] == "tight"
 
@@ -242,7 +255,7 @@ def test_multilevel_figure_keeps_rendered_content_inside_page(
         del save_path
         captured.extend(figures)
 
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", capture)
     values = np.array(
         [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=STD_PREC
     )
@@ -306,7 +319,10 @@ def _last_drawn_figure() -> Figure:
 def _drawn_panels() -> list[Axes]:
     """Every histogram panel across every page, in drawn order."""
     return [
-        a for page in _drawn_pages() for a in page.axes if a.get_ylabel() == "Events"
+        a
+        for page in _drawn_pages()
+        for a in page.axes
+        if a.get_ylabel() == "Probability density"
     ]
 
 
@@ -314,9 +330,8 @@ def _var_info_for(variables: tuple[str, ...]) -> list[dict[str, object]]:
     """One `VarInfo`-shaped dict per column, in column (not display) order."""
     return [
         {
-            "xlim": JET_OBS[name].xlim,
-            "xlabel": JET_OBS[name].xlabel,
-            "symbol": JET_OBS[name].symbol,
+            "name": name,
+            "observable": JET_OBS[name],
             "mu": 0.0,
             "sigma": 1.0,
         }
@@ -332,7 +347,7 @@ def _plot_twelve_dim_level(save_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     mc = rng.normal(size=(64, dim)).astype(STD_PREC)
     w = np.ones(64, dtype=STD_PREC)
     baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC) for _ in range(dim)])]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(
             nature,
@@ -357,7 +372,7 @@ def _panel_titles_for(
     mc = rng.normal(size=(64, dim)).astype(STD_PREC)
     w = np.ones(64, dtype=STD_PREC)
     baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC) for _ in range(dim)])]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(
             nature,
@@ -385,7 +400,7 @@ def _one_dim_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Figure:
     mc = rng.normal(size=(64, 1)).astype(STD_PREC)
     w = np.ones(64, dtype=STD_PREC)
     baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC)])]
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
     _plot_level(
         _Level(nature, mc, w, _DETECTOR, None, baselines), tmp_path / "levels.pdf"
     )
@@ -410,7 +425,7 @@ def test_twelve_observables_are_paginated_six_to_a_page(
     assert len(_drawn_panels()) == 12
 
     for page in pages:
-        hist_axes = [a for a in page.axes if a.get_ylabel() == "Events"]
+        hist_axes = [a for a in page.axes if a.get_ylabel() == "Probability density"]
         assert len(hist_axes) == PANELS_PER_PAGE
         columns = {round(a.get_position().x0, 3) for a in hist_axes}
         rows = {round(a.get_position().y0, 3) for a in hist_axes}
@@ -461,7 +476,7 @@ def test_adjacent_panel_titles_do_not_overlap(
     canvas.draw()
     renderer = canvas.get_renderer()
 
-    hist_axes = [a for a in figure.axes if a.get_ylabel() == "Events"]
+    hist_axes = [a for a in figure.axes if a.get_ylabel() == "Probability density"]
     rows: dict[float, list[Axes]] = {}
     for ax in hist_axes:
         rows.setdefault(round(ax.get_position().y0, 3), []).append(ax)
@@ -491,7 +506,7 @@ def test_a_single_dimension_still_draws_one_panel(
 ) -> None:
     """The 1D Gaussian config must be unaffected."""
     figure: Figure = _one_dim_level(tmp_path, monkeypatch)
-    assert len([a for a in figure.axes if a.get_ylabel() == "Events"]) == 1
+    assert len([a for a in figure.axes if a.get_ylabel() == "Probability density"]) == 1
 
 
 def test_a_variable_subset_stays_in_physics_order(
@@ -551,7 +566,7 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
     def generator(z: EventArray) -> EventArray:
         return np.ones((len(z), 1), dtype=STD_PREC)
 
-    monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
+    monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", capture)
     plot_levels(
         dataset,
         cast("DeconvolveModel", generator),
@@ -968,8 +983,8 @@ class TestBaselineOverlays:
             label: artist
             for artist, label in zip(*ax.get_legend_handles_labels(), strict=True)
         }
-        deconvolve_z = by_label[r"\textsc{Deconvolve}"].get_zorder()
-        omnifold_z = by_label[r"\textsc{OmniFold}"].get_zorder()
+        deconvolve_z = by_label[DECONVOLVE].get_zorder()
+        omnifold_z = by_label[OMNIFOLD].get_zorder()
         assert deconvolve_z < omnifold_z < by_label["IBU"].get_zorder()
 
         ratio_z = {line.get_color(): line.get_zorder() for line in ax_r.lines}
@@ -980,7 +995,7 @@ class TestBaselineOverlays:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The overlays are indexed per panel; an off-by-one would drop one."""
-        monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
+        monkeypatch.setattr("deconvolve.evaluation.plotting.save_pages", _capture_save)
         rng = np.random.default_rng(0)
         dim = 3
         nature = rng.normal(size=(64, dim)).astype(STD_PREC)
@@ -1009,7 +1024,64 @@ class TestBaselineOverlays:
             assert labels == [
                 "Data",
                 "Sim",
-                r"\textsc{Deconvolve}",
+                DECONVOLVE,
                 "IBU",
-                r"\textsc{OmniFold}",
+                OMNIFOLD,
             ]
+
+
+def test_the_histograms_are_densities_over_the_whole_sample() -> None:
+    """Per event and per unit of x, with the events outside the range counted.
+
+    Normalising to the plotted events alone would hide how much of a sample
+    falls outside the panel, and move the ratios of two samples that differ there.
+    """
+    # Bins of width 0.5 and 1.0, and one of the four events beyond both.
+    nature = np.array([0.25, 0.25, 0.75, 5.0], dtype=STD_PREC)
+    mc = np.array([0.25, 0.75, 0.75, 0.75], dtype=STD_PREC)
+    ax, ax_r = Figure().subplots(nrows=2)
+    _hist_ratio_panel(
+        ax,
+        ax_r,
+        nature,
+        mc,
+        np.array([2.0, 1.0, 0.5, 0.5], dtype=STD_PREC),
+        [0.0, 0.5, 1.5],
+        nature_label="Data",
+        mc_label="Sim",
+        xlabel="x",
+        title="t",
+    )
+    drawn = [
+        sorted({float(y) for _, y in np.asarray(patch.get_path().vertices)} - {0.0})
+        for patch in ax.patches
+    ]
+    np.testing.assert_allclose(drawn[0], [0.25, 1.0])  # 1/4/1.0 and 2/4/0.5
+    np.testing.assert_allclose(drawn[1], [0.5, 0.75])  # 1/4/0.5 and 3/4/1.0
+    np.testing.assert_allclose(drawn[2], [0.5, 1.0])  # 2/4/1.0 and 2/4/0.5
+
+
+def test_extra_mc_does_not_change_the_ratios() -> None:
+    """Five times the MC is five times the statistics, not five times the yield."""
+    nature = np.repeat(np.array([0.25, 0.75], dtype=STD_PREC), 10)
+    mc = np.tile(nature, 5)
+    ones = np.ones_like(mc)
+    ax, ax_r = Figure().subplots(nrows=2)
+    _hist_ratio_panel(
+        ax,
+        ax_r,
+        nature,
+        mc,
+        ones,
+        [0.0, 0.5, 1.0],
+        nature_label="Data",
+        mc_label="Sim",
+        xlabel="x",
+        title="t",
+        overlays=[(ibu_overlay([ones]).style, ones)],
+    )
+    # The dashed lines are the curves; the solid one is the guide at 1.
+    ratios = [line.get_ydata() for line in ax_r.lines if line.get_linestyle() == "--"]
+    assert len(ratios) == 3  # the MC prior, Deconvolve, and the baseline
+    for ratio in ratios:
+        np.testing.assert_allclose(np.asarray(ratio, dtype=float), 1.0, rtol=1e-6)

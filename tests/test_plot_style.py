@@ -40,7 +40,7 @@ def test_drawing_uses_the_style_and_then_restores_the_callers(
     def capture(*_args: object, **_kwargs: object) -> None:
         during.update(mpl.rcParams)  # ty: ignore[no-matching-overload]
 
-    monkeypatch.setattr(plotting, "_save_fig", capture)
+    monkeypatch.setattr(plotting, "save_figure", capture)
     history: dict[str, list[float]] = {
         "train_d": [0.7, 0.69],
         "train_g": [0.7, 0.69],

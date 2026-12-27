@@ -127,6 +127,7 @@ def _evaluation_events(design: Design, /) -> EventArray:
     pops: Populations = base_populations(
         DatasetName(value=meta["dataset"]),
         n_samples=meta["n_samples"],
+        mc_ratio=meta["mc_ratio"],
         batch_size=meta["batch_size"],
         data_seed=meta["data_seed"],
         variables=tuple(meta["variables"]),

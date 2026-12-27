@@ -1,31 +1,29 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-import jax.numpy as jnp
+import msgspec
 import numpy as np
 
 from ..coretypes import (
-    JET_OBS,
-    LAMBDA_GP,
+    OBSERVABLES_FILE,
     RUN_CONFIG_FILE,
-    STD_PREC,
     DatasetName,
     GaussianParams,
     JetData,
     Objective,
-    RunConfig,
     VarInfo,
     artifacts_dir,
+    describe,
     load_run_config,
-    write_run_config,
+    read_observables,
 )
 from ..data import (
-    DeconvolveDataset,
-    load_jet_dataset,
+    check_truth,
+    gaussian_sample,
+    jet_sample,
+    load_sample,
     parse_gaussian_config,
 )
 from ..evaluation import (
@@ -39,33 +37,18 @@ from ..evaluation import (
 )
 from ..instrumentation import SHARED_PHASES, SHARED_TIMINGS_FILE, phase, report, write
 from ..reporting.inputs import hash_files, recording
-from ..training import (
-    MMD_SUBSAMPLE,
-    bandwidths,
-    build_cache,
-    mmd_curve,
-    save_params,
-    subsample_indices,
-    train,
-)
 from ..training.models import load_model
-from ..training.selection import weights_per_epoch
+from .fitting import TrainSettings, fit, write_run
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from logging import Logger
+    from pathlib import Path
     from typing import Any, Final
 
-    from jax._src.basearray import Array
-    from numpy.typing import NDArray
-
-    from ..coretypes import (
-        Dataset,
-        DatasetSplits,
-        DeconvolveModel,
-        EventArray,
-        Populations,
-    )
-    from ..training import TrainResult
+    from ..coretypes import DeconvolveModel, Observable, RunConfig
+    from ..data import Sample
+    from .fitting import Fitted
 
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -74,83 +57,55 @@ FIGURES: Final = ("detector_level.pdf", "particle_level.pdf", "losses.pdf")
 """The figures every run has; `selection.pdf` needs a `val_mmd` history."""
 
 
-def _resolve_dataset(
-    name: DatasetName, config: Path | None, variables: tuple[str, ...]
-) -> Dataset:
-    """Resolve the CLI inputs once for a new run."""
-    if name == DatasetName.jets:
-        return JetData(variables=variables)
-    if name == DatasetName.gaussian:
-        if config is None:
-            raise ValueError("Gaussian mode requires --config path/to/config.yaml")
-        return parse_gaussian_config(config)
-    raise ValueError(f"Unknown dataset: {name!r}")
-
-
-def _prepare_data(
-    dataset: Dataset, batch_size: int, n_samples: int, data_seed: int
-) -> tuple[DatasetSplits, list[VarInfo] | None]:
-    """Build splits and, for jets, the per-variable metadata for plots."""
-    if isinstance(dataset, GaussianParams):
-        builder = DeconvolveDataset(batch_size=batch_size, seed=data_seed)
-        return builder.generate_gaussian_dataset(
-            params=dataset, n_samples=n_samples
-        ), None
-
-    variables = dataset.variables
-    std_params: dict[str, tuple[STD_PREC, STD_PREC]]
-    splits, _, std_params = load_jet_dataset(
-        n_samples=n_samples,
-        batch_size=batch_size,
-        variables=variables,
-        seed=data_seed,
-    )
-    var_info: list[VarInfo] = [
-        VarInfo(
-            xlim=JET_OBS[v].xlim,
-            xlabel=JET_OBS[v].xlabel,
-            symbol=JET_OBS[v].symbol,
-            mu=float(std_params[v][0]),
-            sigma=float(std_params[v][1]),
+def _generate_sample(
+    dataset: DatasetName,
+    config: Path | None,
+    variables: tuple[str, ...],
+    *,
+    n_samples: int,
+    mc_ratio: float,
+    batch_size: int,
+    data_seed: int,
+) -> Sample:
+    """The events of a fresh run, as the command line describes them."""
+    if dataset == DatasetName.jets:
+        return jet_sample(
+            variables,
+            n_samples=n_samples,
+            mc_ratio=mc_ratio,
+            batch_size=batch_size,
+            data_seed=data_seed,
         )
-        for v in variables
-    ]
-    return splits, var_info
+    if dataset != DatasetName.gaussian:
+        raise ValueError(f"cannot generate the {dataset.value} dataset")
+    if config is None:
+        raise ValueError("Gaussian mode requires --config path/to/config.yaml")
+    return gaussian_sample(
+        parse_gaussian_config(config),
+        n_samples=n_samples,
+        mc_ratio=mc_ratio,
+        batch_size=batch_size,
+        data_seed=data_seed,
+    )
 
 
-def _new_run_dir(explicit: Path | None) -> Path:
-    """Choose the directory this run's artifacts land in, and claim it.
+def var_info(
+    sample: Sample, given: Mapping[str, Observable] | None = None, /
+) -> list[VarInfo] | None:
+    """How to draw each observable in its own units.
 
-    A sweep names each run so its arm can be told from the others afterwards.
-    An explicit directory is claimed by holding a `config.json`, not by
-    existing: the launcher redirects each run's log into the directory before
-    training starts, so it is routinely already there and empty.
-
-    The default is a UTC timestamp at second resolution, which is not enough on
-    its own. A packed sweep starts runs of identical shape together and they
-    finish inside the same second; the `exist_ok=True` this replaces let the
-    later run overwrite the earlier one with no error, no warning, and no way
-    to tell afterwards which arm had gone missing.
+    `None` for a Gaussian toy that nobody has described, which gets the
+    dimension-numbered panels instead.
     """
-    if explicit is not None:
-        if (explicit / RUN_CONFIG_FILE).exists():
-            raise FileExistsError(f"{explicit} already holds a finished run")
-        explicit.mkdir(parents=True, exist_ok=True)
-        return explicit
-
-    stamp: str = datetime.now(tz=UTC).strftime(format="%Y-%m-%dT%H%M%SZ")
-    candidate: Path = Path("runs") / stamp
-    suffix: int = 0
-    while True:
-        try:
-            # Strict rather than `exist_ok=True`, so the loser of a race
-            # between two processes retries instead of clobbering.
-            candidate.mkdir(parents=True)
-        except FileExistsError:
-            suffix += 1
-            candidate = candidate.with_name(name=f"{stamp}-{suffix}")
-        else:
-            return candidate
+    if isinstance(sample.dataset, GaussianParams) and not given:
+        return None
+    described: dict[str, Observable] = describe(
+        sample.dataset.name, sample.variables, given or {}
+    )
+    return [
+        VarInfo(name=name, observable=described[name], mu=float(mu), sigma=float(sigma))
+        for name, (mu, sigma) in zip(sample.variables, sample.scale, strict=True)
+    ]
 
 
 def _reject_conflicting_outputs(load_run: Path | None, run_dir: Path | None) -> None:
@@ -164,54 +119,19 @@ def _reject_conflicting_outputs(load_run: Path | None, run_dir: Path | None) -> 
         raise ValueError("--run-dir has no meaning with --load-run")
 
 
-def _save_run(
-    result: TrainResult,
-    history: dict[str, list[float]],
-    config: RunConfig,
-    *,
-    run_dir: Path | None = None,
-) -> Path:
-    """Write models, history and config to a run directory.
-
-    A fresh timestamped one unless `run_dir` names it. Gaussian params are
-    stored as covariance matrices so runs are self-contained and reloadable
-    without the original YAML.
-    """
-    with phase("save"):
-        run_dir = _new_run_dir(explicit=run_dir)
-        artifacts: Path = artifacts_dir(run_dir)
-        result.g.save(filepath=artifacts / "generator.keras")
-        result.d.save(filepath=artifacts / "discriminator.keras")
-        # Every epoch's parameters, not just the selected one's. `scan` already
-        # emitted the stack, so dropping it on the floor would make re-scoring a
-        # run under a different criterion cost a full retrain.
-        _ = save_params(run_dir, result.params)
-        np.savez(
-            file=artifacts / "history.npz",
-            # Explicit for the reason given in `deconvolve.baselines.ibu`.
-            allow_pickle=False,
-            **{k: np.array(object=v) for k, v in history.items()},
-        )
-        # Last, because `config.json` is what marks the directory as a run.
-        _ = write_run_config(run_dir, config)
-        logger.info("Saved run to %s", run_dir)
-        return run_dir
-
-
 def _load_artifacts(run_dir: Path) -> tuple[DeconvolveModel, dict[str, list[float]]]:
     """Reload a finished run's generator and training history."""
     artifacts: Path = artifacts_dir(run_dir)
     g: DeconvolveModel = load_model(artifacts / "generator.keras")
-    history: dict[str, list[float]] = {
-        k: v.tolist() for k, v in np.load(file=artifacts / "history.npz").items()
-    }
     logger.info("Loaded run from %s", run_dir)
-    return g, history
+    return g, load_history(run_dir)
 
 
-def _display_variables(dataset: Dataset) -> tuple[str, ...] | None:
-    """Only jets have named observables that need reordering for display."""
-    return dataset.variables if isinstance(dataset, JetData) else None
+def load_history(run_dir: Path, /) -> dict[str, list[float]]:
+    """A finished run's losses and diagnostics, one list per column."""
+    path: Path = artifacts_dir(run_dir) / "history.npz"
+    with np.load(file=path, allow_pickle=False) as saved:
+        return {key: values.tolist() for key, values in saved.items()}
 
 
 def figure_inputs(run_dir: Path, /) -> dict[str, str]:
@@ -224,19 +144,17 @@ def figure_inputs(run_dir: Path, /) -> dict[str, str]:
             artifacts / "history.npz",
             artifacts / "ibu_weights.npz",
             artifacts / "omnifold_weights.npz",
+            artifacts / OBSERVABLES_FILE,
         ]
     )
 
 
-def _draw_figures(
+def draw_figures(
     run_dir: Path,
-    splits: DatasetSplits,
+    sample: Sample,
     g: DeconvolveModel,
     history: dict[str, list[float]],
-    dim: int,
-    var_info: list[VarInfo] | None,
     best_epoch: int,
-    variables: tuple[str, ...] | None,
     /,
     *,
     plots: bool,
@@ -253,6 +171,8 @@ def _draw_figures(
     overlays are part of the same decision: `_load_baseline_weights` exists
     only to feed these three calls.
 
+    The two levels are skipped if there is no truth to compare with.
+
     `plot_selection` is skipped -- rather than left to raise `KeyError` -- when
     `val_mmd` is absent from `history`: a run saved before this branch has no
     MMD columns at all, and `--load-run` must still be able to replot it. This
@@ -264,18 +184,22 @@ def _draw_figures(
     # Hashed before the files are read, so a baseline finishing mid-draw leaves
     # the figures stale instead of recorded as including it.
     inputs: dict[str, str] = figure_inputs(run_dir)
-    baselines: list[BaselineOverlay] = _load_baseline_weights(run_dir, dim)
+    baselines: list[BaselineOverlay] = _load_baseline_weights(run_dir, sample.dim)
     artifacts: Path = artifacts_dir(run_dir)
     with recording(run_dir, "figures", inputs):
-        plot_levels(
-            splits.test,
-            g,
-            detector_path=artifacts / "detector_level.pdf",
-            particle_path=artifacts / "particle_level.pdf",
-            var_info=var_info,
-            baselines=baselines,
-            variables=variables,
-        )
+        if sample.raw.z_truth is not None:
+            plot_levels(
+                sample.splits.test,
+                g,
+                detector_path=artifacts / "detector_level.pdf",
+                particle_path=artifacts / "particle_level.pdf",
+                var_info=var_info(sample, read_observables(run_dir)),
+                baselines=baselines,
+                # Only the jets have an order of their own to be shown in.
+                variables=(
+                    sample.variables if isinstance(sample.dataset, JetData) else None
+                ),
+            )
         plot_losses(history, save_path=artifacts / "losses.pdf", objective=objective)
         if "val_mmd" in history:
             plot_selection(history, best_epoch, save_path=artifacts / "selection.pdf")
@@ -322,58 +246,6 @@ def _load_baseline_weights(
     return baselines
 
 
-def _particle_curve(
-    splits: DatasetSplits,
-    result: TrainResult,
-) -> tuple[list[float], tuple[float, ...]] | None:
-    """Particle-level MMD per epoch: the diagnostic, never the criterion.
-
-    Returns `None` for a real measurement, which has no truth to score
-    against. Selection has already happened by the time this runs, so nothing
-    the generator saw depends on it.
-
-    Unlike `selection.py`'s detector-level selection, calling `.partition()` here
-    is correct: this runs outside the trace, after selection, and needs the
-    answer key `selection.py` must never see.
-    """
-    pops: Populations = splits.val.as_arrays().partition()
-    if not pops.has_truth:
-        return None
-    z_true: EventArray = pops.require_truth()
-    z_gen: EventArray = pops.mc.z
-    # Seeded off `splits.train.seed` (`data_seed`), the way `selection.py`'s own
-    # detector-level draws are: `s`/`s+1` val-detector and `s+2`/`s+3`
-    # test-detector are already spoken for, so this uses `s+4`/`s+5`.
-    seed: int = splits.train.seed
-    i_t: NDArray[np.intp] = subsample_indices(seed + 4, z_true.shape[0], MMD_SUBSAMPLE)
-    i_g: NDArray[np.intp] = subsample_indices(seed + 5, z_gen.shape[0], MMD_SUBSAMPLE)
-    z_gen_sub: EventArray = z_gen[i_g]
-    ref: Array = jnp.asarray(z_true[i_t])
-    comp: Array = jnp.asarray(z_gen_sub)
-    sigmas: tuple[float, ...] = bandwidths(ref)
-    curve: EventArray = mmd_curve(
-        build_cache(ref, comp, sigmas=sigmas),
-        weights_per_epoch(result.g, result.params, z_gen_sub),
-    )[0]
-    return curve.tolist(), sigmas
-
-
-def _finish_run(
-    splits: DatasetSplits,
-    result: TrainResult,
-    /,
-) -> tuple[dict[str, list[float]], tuple[float, ...]]:
-    """The history with the particle diagnostic merged in, and its bandwidths."""
-    history: dict[str, list[float]] = dict(result.history)
-    particle: tuple[list[float], tuple[float, ...]] | None = _particle_curve(
-        splits, result
-    )
-    sigmas_particle: tuple[float, ...] = ()
-    if particle is not None:
-        history["val_mmd_particle"], sigmas_particle = particle
-    return history, sigmas_particle
-
-
 def run(
     batch_size: int,
     n_samples: int,
@@ -386,6 +258,7 @@ def run(
     seed: int | None,
     data_seed: int,
     *,
+    mc_ratio: float,
     n_epochs: int,
     n_disc_steps: int,
     lr_g: float,
@@ -405,10 +278,13 @@ def run(
 
     `timings.json` needs a directory to land in. `--run-dir` and `--load-run`
     both name one up front, so a crash there still gets a file; a fresh run
-    under the default timestamp has no directory until `_save_run` makes one,
+    under the default timestamp has no directory until `write_run` makes one,
     and if it dies first the table on stderr is all there is.
     """
     _reject_conflicting_outputs(load_run, run_dir)
+    if load_run is not None:
+        # A reload redraws and rescores, and trains nothing.
+        check_truth(load_run_config(load_run), load_run)
 
     written_to: Path | None = load_run or run_dir
     try:
@@ -423,6 +299,7 @@ def run(
             n_layers,
             seed,
             data_seed,
+            mc_ratio=mc_ratio,
             n_epochs=n_epochs,
             n_disc_steps=n_disc_steps,
             lr_g=lr_g,
@@ -465,6 +342,7 @@ def _pipeline(
     seed: int | None,
     data_seed: int,
     *,
+    mc_ratio: float,
     n_epochs: int,
     n_disc_steps: int,
     lr_g: float,
@@ -477,81 +355,72 @@ def _pipeline(
     objective: Objective = Objective.bce,
 ) -> Path:
     """The run itself, returning the directory its artifacts landed in."""
-    saved_config = load_run_config(load_run) if load_run is not None else None
-    with phase("data"):
-        if saved_config is not None:
-            data = saved_config.dataset
-            n_samples = saved_config.n_samples
-            batch_size = saved_config.batch_size
-            data_seed = saved_config.data_seed
-            objective = saved_config.objective
-        else:
-            data = _resolve_dataset(dataset, config, variables)
-        splits, var_info = _prepare_data(data, batch_size, n_samples, data_seed)
+    saved: RunConfig | None = None
+    if load_run is not None:
+        saved = load_run_config(load_run)
+        objective = saved.objective
 
-    if saved_config is not None and load_run is not None:
+    with phase("data"):
+        # Which branch this took --- cache hit, generated, downloaded --- is
+        # filled in from inside the loaders, which know and this does not.
+        sample: Sample = (
+            load_sample(saved, load_run)
+            if saved is not None and load_run is not None
+            else _generate_sample(
+                dataset,
+                config,
+                variables,
+                n_samples=n_samples,
+                mc_ratio=mc_ratio,
+                batch_size=batch_size,
+                data_seed=data_seed,
+            )
+        )
+
+    if saved is not None and load_run is not None:
         run_dir = load_run
         with phase("load"):
             g, history = _load_artifacts(run_dir)
-        best_epoch: int = saved_config.best_epoch
+        best_epoch: int = saved.best_epoch
     else:
-        with phase("train"):
-            result: TrainResult = train(
-                splits,
-                data.dim,
-                hidden_units,
-                n_layers,
-                seed,
-                n_epochs=n_epochs,
-                n_disc_steps=n_disc_steps,
-                lr_g=lr_g,
-                lr_d=lr_d,
-                lambda_dispersion=lambda_dispersion,
-                log_every=log_every,
-                objective=objective,
-            )
-        g: DeconvolveModel = result.g
-        best_epoch = result.best_epoch
-        with phase("particle_mmd"):
-            history, sigmas_particle = _finish_run(splits, result)
-        run_dir = _save_run(
-            result,
-            history,
-            RunConfig(
-                batch_size=batch_size,
-                n_samples=n_samples,
-                dataset=data,
-                seed=result.seed,
-                data_seed=data_seed,
+        fitted: Fitted = fit(
+            sample,
+            TrainSettings(
                 hidden_units=hidden_units,
                 n_layers=n_layers,
                 n_epochs=n_epochs,
+                batch_size=batch_size,
                 n_disc_steps=n_disc_steps,
                 lr_g=lr_g,
                 lr_d=lr_d,
                 lambda_dispersion=lambda_dispersion,
                 objective=objective,
-                lambda_gp=LAMBDA_GP,
-                mmd_subsample=MMD_SUBSAMPLE,
-                mmd_sigmas_detector=result.sigmas,
-                mmd_sigmas_particle=sigmas_particle,
-                mmd_test=result.mmd_test,
-                best_epoch=result.best_epoch,
-                origins=origins,
+                seed=seed,
+                data_seed=data_seed,
             ),
-            run_dir=run_dir,
+            log_every=log_every,
+        )
+        g: DeconvolveModel = fitted.result.g
+        history = fitted.history
+        best_epoch = fitted.config.best_epoch
+        run_dir = write_run(
+            # The ratio as it was asked for, which the counts only round.
+            fitted._replace(
+                config=msgspec.structs.replace(
+                    fitted.config, mc_ratio=mc_ratio, origins=origins
+                )
+            ),
+            sample,
+            run_dir,
         )
 
     with phase("plots"):
-        _draw_figures(
+        draw_figures(
             run_dir,
-            splits,
+            sample,
             g,
             history,
-            data.dim,
-            var_info,
             best_epoch,
-            _display_variables(data),
             plots=plots,
             objective=objective,
         )

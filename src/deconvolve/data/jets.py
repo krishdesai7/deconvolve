@@ -17,13 +17,12 @@ from ..coretypes import (
     CACHE_FILENAMES,
     STD_PREC,
     SUBSTRUCTURE_VARIABLES,
-    ZXY,
     DatasetSplits,
-    Events,
-    Populations,
+    mc_sample_count,
 )
 from ..instrumentation import note
-from .datasets import DeconvolveDataset
+from .arrays import RawEvents, standardize
+from .datasets import split_events
 from .download import download_jet_data
 
 if TYPE_CHECKING:
@@ -56,36 +55,20 @@ def missing_jet_caches(
     ]
 
 
-def load_jet_dataset(
+def load_jet_events(
     n_samples: int = 500_000,
-    batch_size: int = 1024,
     cache_dir: Path = CACHE_DIR,
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
-    seed: int = 42,
-) -> tuple[DatasetSplits, int, dict[str, tuple[STD_PREC, STD_PREC]]]:
-    """Build jet splits with column `i` taken from `variables[i]`.
+    *,
+    mc_ratio: float = 1.0,
+) -> RawEvents:
+    """The jets in physical units, with column `i` taken from `variables[i]`.
 
-    Training and evaluation must use the same column order recorded in
-    `config.json`. Variable names must be unique and known to the cache.
-
-    Each selected substructure variable is z-score standardized using the MC
-    gen-level (`z_gen`) mean and std. The same parameters are applied to all
-    four arrays (`z_true`, `x_data`, `z_gen`, `x_sim`) to avoid information
-    leakage and preserve correlations.
-
-    Args:
-        n_samples: Number of events to use per class (data and MC).
-        batch_size: Batch size for the returned splits.
-        cache_dir: Directory containing per-variable `.npz` files.
-        variables: Which substructure variables to use, **in column order**.
-        seed: Dataset seed, controlling the shuffle, train/val/test split and per-epoch
-            batch order. Independent of the weight-init seed passed to `train`.
-
-    Returns:
-        The splits, the feature dimensionality, and the standardization
-            parameters `{var_name: (mu, sigma)}`.
+    Downloads them first if they are not cached. See `load_jet_dataset` for the
+    arguments and for why the order of `variables` matters.
     """
     _validate_variables(variables)
+    n_mc: int = mc_sample_count(n_samples, mc_ratio)
     scalar: np.dtype[STD_PREC] = np.dtype(dtype=STD_PREC)
 
     if missing_jet_caches(variables, cache_dir):
@@ -98,36 +81,71 @@ def load_jet_dataset(
     n_features: int = len(variables)
 
     with np.load(file=cache_dir / f"{CACHE_FILENAMES[variables[0]]}.npz") as f:
-        n_avail: int = min(len(f["z_true"]), len(f["z_gen"]))
-    if n_samples > n_avail:
-        raise ValueError(f"Requested {n_samples} samples but only {n_avail} available.")
+        nature_avail: int = len(f["z_true"])
+        mc_avail: int = len(f["z_gen"])
+    if n_samples > nature_avail:
+        raise ValueError(
+            f"requested {n_samples} nature events but only {nature_avail} are available"
+        )
+    if n_mc > mc_avail:
+        raise ValueError(
+            f"requested {n_mc} MC events (n_samples={n_samples} times "
+            f"mc_ratio={mc_ratio:g}) but only {mc_avail} are available"
+        )
+    logger.info("%d nature and %d MC events", n_samples, n_mc)
 
     z_true: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
     x_data: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    z_gen: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
-    x_sim: EventArray = np.empty(shape=(n_samples, n_features), dtype=scalar)
+    z_gen: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
+    x_sim: EventArray = np.empty(shape=(n_mc, n_features), dtype=scalar)
 
-    std_params: dict[str, tuple[STD_PREC, STD_PREC]] = {}
     for i, var in enumerate(iterable=variables):
         with np.load(file=cache_dir / f"{CACHE_FILENAMES[var]}.npz") as f:
             z_true[:, i] = f["z_true"][:n_samples]
             x_data[:, i] = f["x_data"][:n_samples]
-            z_gen[:, i] = f["z_gen"][:n_samples]
-            x_sim[:, i] = f["x_sim"][:n_samples]
+            z_gen[:, i] = f["z_gen"][:n_mc]
+            x_sim[:, i] = f["x_sim"][:n_mc]
 
-        # Standardize using MC Gen. statistics only
-        mu: STD_PREC = z_gen[:, i].mean()
-        sigma: STD_PREC = z_gen[:, i].std()
-        std_params[var] = (mu, sigma)
+    return RawEvents(z_gen=z_gen, x_sim=x_sim, x_data=x_data, z_truth=z_true)
 
-        z_true[:, i] = (z_true[:, i] - mu) / sigma
-        x_data[:, i] = (x_data[:, i] - mu) / sigma
-        z_gen[:, i] = (z_gen[:, i] - mu) / sigma
-        x_sim[:, i] = (x_sim[:, i] - mu) / sigma
 
-    data: ZXY = Populations(
-        mc=Events(z_gen, x_sim), data=x_data, truth=z_true
-    ).interleave()
+def load_jet_dataset(
+    n_samples: int = 500_000,
+    batch_size: int = 1024,
+    cache_dir: Path = CACHE_DIR,
+    variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
+    seed: int = 42,
+    *,
+    mc_ratio: float = 1.0,
+) -> tuple[DatasetSplits, int, dict[str, tuple[STD_PREC, STD_PREC]]]:
+    """Build jet splits with column `i` taken from `variables[i]`.
 
-    splits: DatasetSplits = DeconvolveDataset(batch_size, seed).splits_from_data(data)
-    return splits, n_features, std_params
+    Training and evaluation must use the same column order recorded in
+    `config.json`. Variable names must be unique and known to the cache.
+
+    Each selected substructure variable is z-score standardized using the MC
+    gen-level (`z_gen`) mean and std. The same parameters are applied to all
+    four arrays (`z_true`, `x_data`, `z_gen`, `x_sim`) to avoid information
+    leakage and preserve correlations.
+
+    Args:
+        n_samples: Number of nature events to use.
+        batch_size: Batch size for the returned splits.
+        cache_dir: Directory containing per-variable `.npz` files.
+        variables: Which substructure variables to use, **in column order**.
+        seed: Dataset seed, controlling the shuffle, the train/val/test split
+            and the per-epoch batch order. Independent of the weight-init
+            seed passed to `train`.
+        mc_ratio: MC events per nature event; see `mc_sample_count`.
+
+    Returns:
+        The splits, the feature dimensionality, and the standardization
+            parameters `{var_name: (mu, sigma)}`.
+    """
+    raw: RawEvents = load_jet_events(n_samples, cache_dir, variables, mc_ratio=mc_ratio)
+    scaled, scale = standardize(raw)
+    return (
+        split_events(scaled, batch_size, seed),
+        len(variables),
+        dict(zip(variables, scale, strict=True)),
+    )

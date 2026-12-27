@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import io
 import logging
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
-from collections.abc import Sequence
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import matplotlib as mpl
 import numpy as np
@@ -16,6 +17,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..coretypes import (
+    EXT_PREC,
     LOG2,
     PANEL_COLUMNS,
     PANEL_WIDTH_INCHES,
@@ -23,29 +25,29 @@ from ..coretypes import (
     STD_PREC,
     Objective,
     display_order,
+    latex_text,
 )
+from ..instrumentation.settings import current
 from .runs import get_weights
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping, Sequence
     from logging import Logger
-    from typing import Any, Final
+    from typing import Any, Final, Literal
 
     from matplotlib.axes import Axes
-    from matplotlib.container import BarContainer
     from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
-    from matplotlib.patches import Polygon
     from matplotlib.typing import RcKeyType
     from numpy.typing import NDArray
 
-    from ..coretypes import DeconvolveModel, EventArray, Populations, VarInfo
+    from ..coretypes import (
+        DeconvolveModel,
+        EventArray,
+        Observable,
+        Populations,
+        VarInfo,
+    )
     from ..data import ArrayDataset
-
-type AxesHist = tuple[
-    NDArray[np.floating],
-    NDArray[np.floating],
-    BarContainer | Polygon | list[BarContainer | Polygon],
-]
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -64,12 +66,6 @@ def _has_latex_package(name: str, /) -> bool:
 
 _STYLE: Final[dict[RcKeyType, Any]] = {
     "font.family": "serif",
-    # Real LaTeX rather than mathtext, which has no `\textsc` for the method
-    # names. LaTeX then draws every glyph, tick labels included, so whether
-    # Cochineal is installed as a system font is beside the point: what matters
-    # is whether TeX has the package, which `_style` asks. (NERSC's texlive
-    # module has it; the system has no font.)
-    "text.usetex": True,
     "font.size": 18,
     # TrueType rather than matplotlib's default Type 3. Both are vector, but
     # Type 3 embeds glyphs as bare charprocs with no dependable encoding, so
@@ -85,19 +81,80 @@ _STYLE: Final[dict[RcKeyType, Any]] = {
 }
 
 
-@contextmanager
-def _style() -> Generator[None]:
-    """Apply the package's figure style, restoring the caller's on the way out.
+# Mathtext has no `\textsc`, but these fonts ship with Matplotlib and set text and
+# math in one design, which its default pairing does not.
+_WITHOUT_LATEX: Final[dict[RcKeyType, Any]] = {
+    "text.usetex": False,
+    "font.serif": ["STIXGeneral"],
+    "mathtext.fontset": "stix",
+}
 
-    Goes on every public `plot_*` function, as `@_style()`. It has to cover the
-    save as well as the drawing: `pdf.fonttype` and the LaTeX preamble are read
-    when the file is written, not when an artist is made.
+
+def _with_latex() -> dict[RcKeyType, Any]:
+    """LaTeX draws every glyph, tick labels included.
+
+    So whether Cochineal is installed as a system font is beside the point: what
+    matters is whether TeX has the package. (NERSC's texlive module has it; the
+    system has no font.)
     """
-    style: dict[RcKeyType, Any] = dict(_STYLE)
+    style: dict[RcKeyType, Any] = {"text.usetex": True}
     if _has_latex_package("cochineal.sty"):
         style["text.latex.preamble"] = r"\usepackage{cochineal}"
-    with mpl.rc_context(rc=style):
+    return style
+
+
+def uses_latex(*, png: bool = False) -> bool:
+    """Whether the settings in force, and this machine, mean LaTeX.
+
+    `png` says the figure has to become an image, which takes `dvipng` as well.
+
+    Raises:
+        RuntimeError: The settings insist on LaTeX, and there is none.
+    """
+    wanted: bool | Literal["auto"] = current().latex
+    if wanted is False:
+        return False
+    found: bool = shutil.which("latex") is not None
+    if wanted is True:
+        if not found:
+            raise RuntimeError(
+                "The settings ask for LaTeX (latex=True), but `latex` is not on "
+                "the PATH. Install it, or use latex='auto'."
+            )
+        return True
+    return found and not (png and shutil.which("dvipng") is None)
+
+
+@contextmanager
+def figure_style(latex: bool | None = None) -> Generator[None]:
+    """Apply the package's figure style, restoring the caller's on the way out.
+
+    Goes on every public `plot_*` function, as `@figure_style()`, and around any
+    call of a `*_figure` function. It has to cover the save as well as the
+    drawing: `pdf.fonttype` and the LaTeX preamble are read when the file is
+    written, not when an artist is made.
+
+    `latex=None` asks `uses_latex`.
+    """
+    if latex is None:
+        latex = uses_latex()
+    fonts: dict[RcKeyType, Any] = _with_latex() if latex else _WITHOUT_LATEX
+    with mpl.rc_context(rc=_STYLE | fonts):
         yield
+
+
+def _method_name(label: str, /) -> str:
+    """A curve's label, in small capitals only if LaTeX is there to draw them."""
+    if mpl.rcParams["text.usetex"]:
+        return label
+    return re.sub(pattern=r"\\textsc\{(.*?)\}", repl=r"\1", string=label)
+
+
+def _plain_text(name: str, /) -> str:
+    """A variable's name, escaped for whichever of the two will draw it."""
+    if mpl.rcParams["text.usetex"]:
+        return latex_text(name)
+    return name.replace("$", r"\$")
 
 
 # One place for the figure's visual hierarchy, rather than seven literals
@@ -142,6 +199,9 @@ SELECTION_SMOOTHING_WINDOW: Final[int] = 5
 # the axes makes a 0.4% drift look like a divergence. Fixed limits also make
 # two runs' loss plots directly comparable.
 LOSS_YLIM_FRACTION: Final[float] = 2.0**-4
+
+DEFAULT_BINS: Final[int] = 50
+"""Bins of an observable whose description does not say."""
 
 
 class _PanelSpec(NamedTuple):
@@ -245,6 +305,24 @@ def omnifold_overlay(weights: EventArray, dim: int) -> BaselineOverlay:
     return BaselineOverlay(_OMNIFOLD, [weights] * dim)
 
 
+def _density(
+    x: EventArray,
+    edges: NDArray[np.floating],
+    weights: EventArray | None = None,
+    /,
+) -> NDArray[EXT_PREC]:
+    """Events per unit of `x` in each bin, as a fraction of all `len(x)` events.
+
+    `weights` must have mean 1, as every method's here do.
+    """
+    counts: NDArray[EXT_PREC] = np.histogram(
+        x,
+        bins=edges,
+        weights=None if weights is None else weights.astype(EXT_PREC),
+    )[0].astype(EXT_PREC)
+    return counts / (len(x) * np.diff(edges))
+
+
 def _hist_ratio_panel(
     ax: Axes,
     ax_r: Axes,
@@ -258,69 +336,64 @@ def _hist_ratio_panel(
     title: str,
     overlays: Sequence[tuple[CurveStyle, EventArray]] = (),
 ) -> None:
-    h_nature: AxesHist = cast(
-        typ=AxesHist,
-        val=ax.hist(
-            x_nature,
-            bins=bins,
-            histtype="stepfilled",
+    """Draw one observable's densities, and their ratios to nature below.
+
+    Every curve is events per unit of `x`, divided by its sample's whole size:
+    the method unfolds a shape, and neither the number of events in the test
+    split nor how much MC was generated should set a height. The size counts
+    events outside the plotted range too, which `hist(density=True)` would not.
+    """
+    bin_edges: NDArray[np.floating] = np.histogram_bin_edges(x_nature, bins=bins)
+    nature: NDArray[EXT_PREC] = _density(x_nature, bin_edges)
+    mc: NDArray[EXT_PREC] = _density(x_mc, bin_edges)
+    for density, color, label in (
+        (nature, COLOR_NATURE, nature_label),
+        (mc, COLOR_MC, mc_label),
+    ):
+        _ = ax.stairs(
+            density,
+            edges=bin_edges,
+            fill=True,
             alpha=ALPHA_FILL,
-            color=COLOR_NATURE,
-            label=nature_label,
-        ),
-    )
-    h_mc: AxesHist = cast(
-        typ=AxesHist,
-        val=ax.hist(
-            x_mc,
-            bins=cast(typ=Sequence[float], val=h_nature[1]),
-            histtype="stepfilled",
-            alpha=ALPHA_FILL,
-            color=COLOR_MC,
-            label=mc_label,
-        ),
-    )
-    bin_edges: NDArray[np.floating] = h_nature[1]
+            color=color,
+            label=label,
+        )
     centres: NDArray[np.floating] = (bin_edges[:-1] + bin_edges[1:]) / 2
-    safe: NDArray[np.bool] = h_nature[0] > 0
+    safe: NDArray[np.bool] = nature > 0
 
     def ratio_to_nature(
-        counts: NDArray[np.floating],
+        density: NDArray[np.floating],
     ) -> NDArray[STD_PREC]:
         """Per-bin ratio, NaN (so not drawn) where nature has no events."""
         ratio: NDArray[STD_PREC] = np.full_like(
-            a=counts, fill_value=np.nan, dtype=STD_PREC
+            a=density, fill_value=np.nan, dtype=STD_PREC
         )
-        ratio[safe] = counts[safe] / h_nature[0][safe]
+        ratio[safe] = density[safe] / nature[safe]
         return ratio
 
     _ = ax_r.plot(
         centres,
-        ratio_to_nature(h_mc[0]),
+        ratio_to_nature(mc),
         color=COLOR_MC,
         marker="d",
         linestyle="--",
         alpha=ALPHA_FILL,
     )
     for style, weights in ((_DECONVOLVE, w_ran), *overlays):
-        h_curve: AxesHist = cast(
-            typ=AxesHist,
-            val=ax.hist(
-                x_mc,
-                bins=cast(typ=Sequence[float], val=h_nature[1]),
-                weights=weights,
-                histtype="step",
-                color=style.color,
-                linestyle=style.linestyle,
-                linewidth=style.linewidth,
-                alpha=style.alpha,
-                label=style.label,
-                zorder=style.zorder,
-            ),
+        curve: NDArray[EXT_PREC] = _density(x_mc, bin_edges, weights)
+        _ = ax.stairs(
+            curve,
+            edges=bin_edges,
+            color=style.color,
+            linestyle=style.linestyle,
+            linewidth=style.linewidth,
+            alpha=style.alpha,
+            label=_method_name(style.label),
+            zorder=style.zorder,
         )
         _ = ax_r.plot(
             centres,
-            ratio_to_nature(h_curve[0]),
+            ratio_to_nature(curve),
             color=style.color,
             marker=style.marker,
             linestyle="--",
@@ -330,7 +403,7 @@ def _hist_ratio_panel(
     # Every panel gets a label, a title and a legend, whether or not a
     # baseline overlay was drawn: `ax.legend()` runs once here, after the
     # overlay loop, and picks up whichever handles that loop created.
-    _ = ax.set_ylabel(ylabel="Events")
+    _ = ax.set_ylabel(ylabel="Probability density")
     _ = ax.set_title(label=title)
     # Smaller than the other text, or five entries cover the rising edge.
     _ = ax.legend(fontsize=13, handlelength=1.5, handletextpad=0.6, labelspacing=0.35)
@@ -343,20 +416,45 @@ def _hist_ratio_panel(
     # drops the lowest label only when it sits at the axis edge, which is
     # exactly the collision and nothing else.
     ax.yaxis.set_major_locator(locator=MaxNLocator(prune="lower"))
-    # Event counts run to five and six digits, and a column of "64000" labels
-    # costs more panel width than the numbers are worth. Scientific notation
-    # factors the magnitude out into a single `x10^4` above the axis and
-    # leaves one- or two-digit ticks. Counts axis only: the ratio panel sits
-    # around 1, where an offset would be absurd.
-    ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 3), useMathText=True)
+    # A wide observable's density is a small number, and a column of "0.0125"
+    # labels costs more panel width than it is worth. Scientific notation
+    # factors the magnitude out above the axis. Density axis only: the ratio
+    # panel sits around 1, where an offset would be absurd.
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3), useMathText=True)
     _ = ax_r.set_xlabel(xlabel)
 
 
-def _save_fig(figure: Figure, save_path: Path) -> None:
+def _check_label(name: str, field: str, text: str | None, /) -> None:
+    """Typeset one title or symbol, if it was given, on a page of its own."""
+    if text is None:
+        return
+    figure = Figure()
+    _ = figure.text(x=0.5, y=0.5, s=text)
+    try:
+        figure.savefig(fname=io.BytesIO(), format="pdf")
+    except (RuntimeError, ValueError) as error:
+        raise ValueError(
+            f"the {field} given for {name!r} cannot be drawn: {text}"
+        ) from error
+
+
+def check_labels(observables: Mapping[str, Observable], /) -> None:
+    """Typeset every title and symbol, to find a mistake before it is recorded.
+
+    Raises:
+        ValueError: One of them cannot be drawn.
+    """
+    with figure_style():
+        for name, observable in observables.items():
+            _check_label(name, "title", observable.title)
+            _check_label(name, "symbol", observable.symbol)
+
+
+def save_figure(figure: Figure, save_path: Path) -> None:
     """Save `figure`, trimmed to its rendered contents.
 
     Without `bbox_inches="tight"` the y-labels are clipped by the page edge:
-    wide tick labels (e.g. five-digit event counts) can push a y-label
+    wide tick labels can push a y-label
     further left than a fixed `GridSpec` margin reserves for it. Every save
     path goes through here rather than calling `figure.savefig` directly, so
     the bbox handling cannot drift out of sync between figures.
@@ -366,14 +464,14 @@ def _save_fig(figure: Figure, save_path: Path) -> None:
     logger.info("Saved %s", save_path)
 
 
-def _save_pages(figures: Sequence[Figure], /, *, save_path: Path) -> None:
+def save_pages(figures: Sequence[Figure], /, *, save_path: Path) -> None:
     r"""Save `figures` as the successive pages of one PDF.
 
     One file rather than `detector_level_1.pdf`, `_2.pdf`, ...: the run
     directory keeps a single artifact per level, `\\includegraphics[page=k]`
     selects a page, and `coretypes.figure_pages` tells the report how many
     there are without opening the file. Each page is trimmed exactly as
-    `_save_fig` trims a single figure -- see that docstring for why the tight
+    `save_figure` trims a single figure -- see that docstring for why the tight
     bbox is not optional.
     """
     save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -419,33 +517,43 @@ class _Level(NamedTuple):
         return dim
 
 
+def _described_panel(nature: EventArray, mc: EventArray, cfg: VarInfo) -> _PanelSpec:
+    """A panel in the observable's own units, as its description asks."""
+    shown: Observable = cfg["observable"]
+    nature = nature * cfg["sigma"] + cfg["mu"]
+    mc = mc * cfg["sigma"] + cfg["mu"]
+    start, stop = shown.xlim or (
+        min(nature.min(), mc.min()),
+        max(nature.max(), mc.max()),
+    )
+    name: str = _plain_text(cfg["name"])
+    return _PanelSpec(
+        nature=nature,
+        mc=mc,
+        bins=np.linspace(
+            start=start,
+            stop=stop,
+            num=(shown.bins or DEFAULT_BINS) + 1,
+            dtype=STD_PREC,
+        ),
+        xlabel=name if shown.symbol is None else shown.symbol,
+        # No "(detector/particle level)" suffix here: at a 4-inch panel
+        # width in the grid `_plot_level` lays out, repeating it on all
+        # twelve panels made adjacent titles overlap (worst case 109.5px).
+        # `_plot_level`'s `figure.suptitle` states the level once for the
+        # whole figure instead.
+        title=name if shown.title is None else shown.title,
+    )
+
+
 def _panel_spec(level: _Level, i: int) -> _PanelSpec:
     """Decide what dimension `i` shows: the arrays, binning, and labels."""
     nature_i: EventArray = level.nature[:, i]
     mc_i: EventArray = level.mc[:, i]
-    style: _LevelStyle = level.style
     if level.var_info is not None:
-        cfg: VarInfo = level.var_info[i]
-        mu: float = cfg["mu"]
-        sigma: float = cfg["sigma"]
-        return _PanelSpec(
-            nature=nature_i * sigma + mu,
-            mc=mc_i * sigma + mu,
-            bins=np.linspace(
-                start=cfg["xlim"][0],
-                stop=cfg["xlim"][1],
-                num=21,
-                dtype=STD_PREC,
-            ),
-            xlabel=cfg["symbol"],
-            # No "(detector/particle level)" suffix here: at a 4-inch panel
-            # width in the grid `_plot_level` lays out, repeating it on all
-            # twelve panels made adjacent titles overlap (worst case 109.5px).
-            # `_plot_level`'s `figure.suptitle` states the level once for the
-            # whole figure instead.
-            title=cfg["xlabel"],
-        )
+        return _described_panel(nature_i, mc_i, level.var_info[i])
 
+    style: _LevelStyle = level.style
     lo: STD_PREC = (
         min(nature_i.min(), mc_i.min()) if style.bins_span_both else nature_i.min()
     )
@@ -455,7 +563,7 @@ def _panel_spec(level: _Level, i: int) -> _PanelSpec:
     return _PanelSpec(
         nature=nature_i,
         mc=mc_i,
-        bins=np.linspace(start=lo, stop=hi, num=51, dtype=STD_PREC),
+        bins=np.linspace(start=lo, stop=hi, num=DEFAULT_BINS + 1, dtype=STD_PREC),
         xlabel=(
             f"${style.symbol}_{{{i}}}$ ({style.level} level)"
             if level.dim > 1
@@ -533,16 +641,13 @@ def _page_figure(
     return figure
 
 
-def _plot_level(
-    level: _Level,
-    save_path: Path,
-    variables: tuple[str, ...] | None = None,
-) -> None:
+def _level_pages(level: _Level, variables: Sequence[str] | None = None) -> list[Figure]:
     r"""Draw one stacked hist+ratio panel per dimension, paginated.
 
     Panels are ordered by `display_order` on `variables` (or the `dim_i`
     identity for a non-jet run) rather than by raw column index, and split
-    `PANELS_PER_PAGE` to a page across the pages of ONE multi-page PDF.
+    `PANELS_PER_PAGE` to a page across several figures, which are saved
+    as ONE multi-page PDF.
 
     Pagination keeps the panels legible: `\includegraphics` scales a figure
     to fit its text block and every font scales with it, so a twelve-panel
@@ -556,16 +661,36 @@ def _plot_level(
     chunks: list[Sequence[int]] = [
         order[i : i + PANELS_PER_PAGE] for i in range(0, len(order), PANELS_PER_PAGE)
     ]
-    _save_pages(
-        [
-            _page_figure(level, chunk, page, len(chunks))
-            for page, chunk in enumerate(iterable=chunks, start=1)
-        ],
-        save_path=save_path,
-    )
+    return [
+        _page_figure(level, chunk, page, len(chunks))
+        for page, chunk in enumerate(iterable=chunks, start=1)
+    ]
 
 
-@_style()
+def level_figures(
+    test: Populations,
+    weights: EventArray,
+    level: Literal["detector", "particle"],
+    *,
+    var_info: list[VarInfo] | None = None,
+    baselines: Sequence[BaselineOverlay] = (),
+    variables: Sequence[str] | None = None,
+) -> list[Figure]:
+    """One physics level, as one figure per page.
+
+    Raises:
+        MissingTruthError: `level` is the particle level, and there is no truth.
+    """
+    if level == "detector":
+        drawn = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
+    else:
+        drawn = _Level(
+            test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines
+        )
+    return _level_pages(drawn, variables)
+
+
+@figure_style()
 def plot_levels(
     test_dataset: ArrayDataset,
     g: DeconvolveModel,
@@ -578,23 +703,38 @@ def plot_levels(
     """Draw both physics levels from one partition and generator evaluation."""
     test: Populations = test_dataset.as_arrays().partition()
     weights: EventArray = get_weights(g, z_gen=test.mc.z)
-    detector = _Level(test.data, test.mc.x, weights, _DETECTOR, var_info, baselines)
-    particle = _Level(
-        test.require_truth(), test.mc.z, weights, _PARTICLE, var_info, baselines
+    paths: tuple[tuple[Literal["detector", "particle"], Path], ...] = (
+        ("detector", detector_path),
+        ("particle", particle_path),
     )
-    _plot_level(detector, detector_path, variables)
-    _plot_level(particle, particle_path, variables)
+    for level, save_path in paths:
+        figures: list[Figure] = level_figures(
+            test,
+            weights,
+            level,
+            var_info=var_info,
+            baselines=baselines,
+            variables=variables,
+        )
+        save_pages(figures, save_path=save_path)
 
 
-@_style()
+@figure_style()
 def plot_losses(
     history: dict[str, list[float]],
     save_path: Path = Path("plots/losses.pdf"),
     objective: Objective = Objective.bce,
 ) -> None:
+    """Draw the training history to a file."""
+    save_figure(loss_figure(history, objective), save_path=Path(save_path))
+
+
+def loss_figure(
+    history: dict[str, list[float]], objective: Objective = Objective.bce
+) -> Figure:
+    """The training history: how close the two networks stay to equilibrium."""
     if objective == Objective.wasserstein:
-        _plot_critic_gap(history, save_path=save_path)
-        return
+        return _critic_gap_figure(history)
     epochs: NDArray[np.uintc] = np.arange(len(history["train_d"]), dtype=np.uintc)
 
     figure: Figure = Figure(figsize=(8, 5))
@@ -637,9 +777,7 @@ def plot_losses(
     deviation: Axes = ax.twinx()
     _ = deviation.set_ylim(*ax.get_ylim())
     _ = deviation.set_yticks(ticks=ticks)
-    _ = deviation.set_yticklabels(
-        labels=[f"{k * 2.0**-5 * 100:+.1f}%" for k in offsets]
-    )
+    _ = deviation.set_yticklabels(labels=_deviation_labels(offsets))
     _ = deviation.set_ylabel(ylabel=r"Deviation from $\ln 2$")
 
     _ = ax.set_xlabel(xlabel="Epoch")
@@ -648,10 +786,14 @@ def plot_losses(
     _ = ax.legend()
 
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure
 
 
-def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
+def _deviation_labels(offsets: Sequence[float], /) -> list[str]:
+    return [_plain_text(f"{k * 2.0**-5 * 100:+.1f}%") for k in offsets]
+
+
+def _critic_gap_figure(history: dict[str, list[float]]) -> Figure:
     """The Wasserstein history, sign-flipped back to the gap the critic ascends.
 
     The columns hold the critic's loss, `-(E_data f - E_sim,w f)`, so the
@@ -675,7 +817,7 @@ def _plot_critic_gap(history: dict[str, list[float]], save_path: Path) -> None:
     _ = ax.set_title(label="Training History")
     _ = ax.legend()
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure
 
 
 def _rolling_median(values: NDArray[STD_PREC], window: int, /) -> NDArray[STD_PREC]:
@@ -856,12 +998,17 @@ def _selection_legend(legend_ax: Axes, mmd_ax: Axes) -> None:
     _ = legend_ax.legend(handles=handles, labels=labels, loc="center", frameon=True)
 
 
-@_style()
+@figure_style()
 def plot_selection(
     history: dict[str, list[float]],
     best_epoch: int,
     save_path: Path = Path("plots/selection.pdf"),
 ) -> None:
+    """Draw how the epoch was selected to a file."""
+    save_figure(selection_figure(history, best_epoch), save_path=Path(save_path))
+
+
+def selection_figure(history: dict[str, list[float]], best_epoch: int) -> Figure:
     """Two panels answering three separate questions: which epoch was
     selected and does the criterion justify it (top left); does the
     truth-free detector-level criterion track the particle-level one, shown
@@ -915,4 +1062,4 @@ def plot_selection(
         _mmd_scatter(scatter_ax, history, best_epoch)
 
     figure.tight_layout()
-    _save_fig(figure, save_path=Path(save_path))
+    return figure

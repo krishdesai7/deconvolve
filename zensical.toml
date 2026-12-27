@@ -27,6 +27,7 @@
     },
     {
       "User Guide" = [
+        { "Python and Notebooks" = "user-guide/python.md" },
         { "CLI Reference" = "user-guide/cli.md" },
         { "Configuration" = "user-guide/configuration.md" },
         { "Datasets" = "user-guide/datasets.md" },

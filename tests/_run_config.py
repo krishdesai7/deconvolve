@@ -23,6 +23,9 @@ def run_config_dict(
             else variables
         )
         dataset = {"name": "jets", "variables": names}
+    elif dataset == "arrays":
+        names = [f"dim_{i}" for i in range(dim)] if variables is None else variables
+        dataset = {"name": "arrays", "variables": names}
     elif dataset == "gaussian":
         identity = [[float(i == j) for j in range(dim)] for i in range(dim)]
         dataset = {
@@ -37,6 +40,7 @@ def run_config_dict(
     return {
         "batch_size": 64,
         "n_samples": 400,
+        "mc_ratio": 1.0,
         "dataset": dataset,
         "seed": 0,
         "data_seed": 42,

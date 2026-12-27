@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 
     from jax.stages import Compiled
     from jaxtyping import PRNGKeyArray
+    from numpy.typing import NDArray
     from shape_extensions import IntVar
 
     from ..coretypes import (
@@ -101,6 +102,20 @@ or under `Objective.wasserstein` the negated critic gap (`_make_pass` negates
 generator's batch rather than the objective g descends). Validation measures
 it in exactly one place: `eval_step` runs once per epoch and both networks are
 scored by that number.
+"""
+
+_MIN_PER_CLASS: Final[int] = 2
+"""The fewest events of each class a split can hold.
+
+The unbiased MMD divides by `n * (n - 1)`. With a single nature event it is NaN,
+and `argmin` over NaN silently restores the first epoch.
+"""
+
+_SCARCE_PER_BATCH: Final[int] = 5
+"""Below this many events of a class per batch, on average, `train` warns.
+
+A batch with none of a class has nothing to balance the other class against. At
+a mean of 5 that is under 1% of batches, and it grows quickly below.
 """
 
 
@@ -214,6 +229,7 @@ def _make_epoch[D: IntVar](
     *,
     n_epochs: int,
     log_every: int,
+    on_epoch: Callable[[int], None] | None = None,
 ) -> EpochFn:
     """Build the pure ``(RunCarry, epoch) -> (RunCarry, outputs)`` scan body.
 
@@ -237,6 +253,10 @@ def _make_epoch[D: IntVar](
             float(val_d),
         )
 
+    def _report(epoch: Int[Array, ""]) -> None:
+        if on_epoch is not None:
+            on_epoch(int(epoch) + 1)
+
     def epoch(
         carry: RunCarry, epoch_idx: Int[Array, ""]
     ) -> tuple[RunCarry, EpochOutputs]:
@@ -250,6 +270,8 @@ def _make_epoch[D: IntVar](
             ),
             false_fun=lambda: None,
         )
+        if on_epoch is not None:
+            jax.debug.callback(_report, epoch_idx, ordered=True)
         row: Float[Array, " 3"] = jnp.stack(arrays=[train_d, train_g, val_d])
         params = EpochParams(
             g_trainable=state.g_trainable,
@@ -354,6 +376,44 @@ def _use_compilation_cache() -> None:
     logger.debug("XLA compilation cache: %s", COMPILE_CACHE_DIR.resolve())
 
 
+def _check_class_counts(splits: DatasetSplits, /) -> None:
+    """Refuse a sample with too little of either class, and warn if it is scarce.
+
+    Read off the labels alone, and before anything is built, so a run that could
+    only end in a meaningless checkpoint does not spend its training time first.
+    """
+    counts: dict[str, tuple[int, int]] = {}
+    for name, split in (
+        ("train", splits.train),
+        ("val", splits.val),
+        ("test", splits.test),
+    ):
+        y: NDArray[np.ubyte] = split.data.y
+        n_nature = int(np.count_nonzero(a=y))
+        counts[name] = (n_nature, len(y) - n_nature)
+    if min(min(pair) for pair in counts.values()) < _MIN_PER_CLASS:
+        found: str = "; ".join(
+            f"{name}: {nature} nature, {mc} MC" for name, (nature, mc) in counts.items()
+        )
+        raise ValueError(
+            f"every split needs at least {_MIN_PER_CLASS} nature and "
+            f"{_MIN_PER_CLASS} MC events, but this sample has {found}. "
+            "It needs more events of whichever is short."
+        )
+    batch_size: int = splits.train.batch_size
+    for label, count in zip(("nature", "MC"), counts["train"], strict=True):
+        expected: float = batch_size * count / splits.train.size
+        if expected < _SCARCE_PER_BATCH:
+            logger.warning(
+                "a batch of %d holds about %.1f %s events on average; some batches "
+                "will have none, and the loss is then not balanced between the "
+                "classes",
+                batch_size,
+                expected,
+                label,
+            )
+
+
 @static_jaxtyping("epochs")
 def _unpack_history(history: Float[Array, "epochs 3"]) -> dict[str, list[float]]:
     rows: EventArray = np.asarray(a=history)
@@ -375,6 +435,7 @@ def train(
     *,
     objective: Objective = Objective.bce,
     fused: bool = True,
+    on_epoch: Callable[[int], None] | None = None,
 ) -> TrainResult:
     """Train the generator and discriminator, then select a checkpoint.
 
@@ -412,7 +473,10 @@ def train(
             `for` for debugging. The two must train identically and select the
             same epoch; only the recorded `val_d` may differ, by float32
             rounding, since XLA can order that reduction differently.
+        on_epoch: Called from inside the running program with the number of
+            epochs done so far, for a progress display.
     """
+    _check_class_counts(splits)
     _use_compilation_cache()
 
     if lambda_dispersion is None:
@@ -454,7 +518,12 @@ def train(
     )
     evaluate: Evaluate = _make_eval(eval_step, objective)
     epoch: EpochFn = _make_epoch(
-        data, one_pass, evaluate, n_epochs=n_epochs, log_every=log_every
+        data,
+        one_pass,
+        evaluate,
+        n_epochs=n_epochs,
+        log_every=log_every,
+        on_epoch=on_epoch,
     )
 
     # Batch order follows `data_seed`, not the init seed: an ensemble loop over

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,7 +29,6 @@ from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from deconvolve.baselines import VariableUnfolding
     from deconvolve.coretypes import EventArray
@@ -92,7 +92,7 @@ def test_load_populations_names_response_and_test_populations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
-    fit, test = shared.load_populations(_config(dim=1))
+    fit, test = shared.load_populations(_config(dim=1), Path())
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
     # excluded, which is the whole point of the field being called `fit`.
@@ -115,7 +115,7 @@ def test_the_fit_population_contains_no_test_event(
     """
     splits = _splits()
     monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: splits)
-    fit, test = shared.load_populations(_config(dim=1))
+    fit, test = shared.load_populations(_config(dim=1), Path())
 
     def z_values(pops: Populations) -> set[float]:
         both = np.concatenate([pops.mc.z.ravel(), pops.data.ravel()])
@@ -363,7 +363,7 @@ def test_transposed_marginal_weights_are_rejected() -> None:
         )
 
 
-def test_run_and_evaluate_returns_named_aligned_result(
+def test_fit_ibu_returns_named_aligned_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
@@ -374,8 +374,11 @@ def test_run_and_evaluate_returns_named_aligned_result(
     )
     config = _config(dim=1)
 
-    result = ibu._run_and_evaluate(
-        config, purity_threshold=DEFAULT_PURITY_THRESHOLD, n_iterations=2
+    result = ibu.fit_ibu(
+        shared.load_populations(config, Path()),
+        config.variable_names,
+        purity_threshold=DEFAULT_PURITY_THRESHOLD,
+        n_iterations=2,
     )
 
     assert isinstance(result, ibu.IBUResult)
@@ -402,7 +405,8 @@ def test_run_and_evaluate_returns_named_aligned_result(
         (1, STD_PREC(1.1), "purity_threshold"),
     ],
 )
-def test_run_and_evaluate_validates_controls_before_loading_data(
+def test_ibu_validates_controls_before_loading_data(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     n_iterations: int,
     purity_threshold: STD_PREC,
@@ -413,11 +417,12 @@ def test_run_and_evaluate_validates_controls_before_loading_data(
         "load_splits",
         lambda **_kwargs: pytest.fail("loaded data before validating controls"),
     )
-    config = _config()
+    _ = (tmp_path / "config.json").write_text(json.dumps(run_config_dict()))
 
     with pytest.raises(ValueError, match=message):
-        _ = ibu._run_and_evaluate(
-            config,
+        _ = ibu.evaluate_single(
+            tmp_path,
+            force=False,
             n_iterations=n_iterations,
             purity_threshold=purity_threshold,
         )
@@ -669,3 +674,19 @@ def test_ibu_cache_recomputes_when_outcomes_file_is_missing(
 
     assert outcomes_path.exists()
     assert json.loads(metrics_path.read_text(encoding="utf-8")) != {}
+
+
+def test_a_finished_pass_reads_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir: Path = _run_with_ibu(tmp_path, ("m", "w"), monkeypatch)
+    before = {p: p.read_bytes() for p in (run_dir / "artifacts").glob("*ibu*.json")}
+
+    result = ibu.read_ibu(run_dir, ("m", "w"))
+    assert result is not None
+    assert result.weights.shape[0] == 2
+    metrics = ibu.write_ibu(run_dir, result)
+
+    assert {p: p.read_bytes() for p in before} == before
+    assert list(metrics)[-1] == "joint"
+    assert ibu.read_ibu(tmp_path, ("m", "w")) is None

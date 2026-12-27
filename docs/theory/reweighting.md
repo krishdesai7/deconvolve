@@ -56,21 +56,23 @@ The training objective is the weighted binary cross-entropy:
 
 \[\mathcal{L}(d, g) = -\mathbb{E}_{x \sim p} \lbrack \ln d(x; \phi) \rbrack - \mathbb{E}_{(x, z) \sim q} \lbrack w(z) \ln(1 - d(x; \phi)) \rbrack\]
 
+Each expectation is an average over its own sample, so the relative size of Data and Simulation does not enter. Generating more Simulation reduces its statistical noise without changing the optimum, or the strength of the penalty described below. The implementation takes half of each term. That rescales \(\mathcal{L}\) without moving its optimum, and it is the scale on which `losses.pdf` is drawn and \(\lambda\) is defined.
+
 ### The Alternating Optimization
 
 1. **Discriminator Step**: With \(g\) fixed, minimize \(\mathcal{L}\) with respect to \(\phi\).
 
 2. **Generator Step**: With \(d\) fixed, update \(\beta\) to maximize the discriminator's loss.
 
-\[\min_\phi \left(- \sum_{x_i \in \text{Data}} \ln d(x_i; \phi) - \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi)) \right)\]
+\[\min_\phi \left(- \frac{1}{2 N_{\text{data}}} \sum_{x_i \in \text{Data}} \ln d(x_i; \phi) - \frac{1}{2 N_{\text{mc}}} \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi)) \right)\]
 
-\[\min_\beta \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi))\]
+\[\min_\beta \frac{1}{2 N_{\text{mc}}} \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi))\]
 
 ### The Dispersion Penalty
 
 The generator step also pays for spread in its weights. The weights are normalized to mean one over Simulation, and \(\lambda\) is set by `--lambda-dispersion`:
 
-\[\min_\beta \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi)) \;+\; \lambda \operatorname{Var}_{\text{Sim.}}\big[w(z; \beta)\big]\]
+\[\min_\beta \frac{1}{2 N_{\text{mc}}} \sum_{(z_j, x_j) \in \text{Sim.}} w(z_j; \beta) \ln(1 - d(x_j; \phi)) \;+\; \lambda \operatorname{Var}_{\text{Sim.}}\big[w(z; \beta)\big]\]
 
 The discriminator can only check the weights through their average at fixed detector-level features, \(\bar w(x) = \mathbb{E}[w \mid x]\), because the reweighted Simulation is \(\widetilde{q}(x) = \bar w(x)\, q(x)\). That splits the variance into the part the data constrain and the part they cannot see:
 
@@ -114,7 +116,7 @@ At global equilibrium:
 - Even a well trained discriminator is completely uninformative:
   \(d(x; \phi^*) = \frac{p(x)}{p(x) + \widetilde{q}(x)} = \frac{1}{2}\).
 - The losses for both networks converge to:
-  \(\mathcal{L}^* = -2\ln\left(\frac{1}{2}\right) = 2\ln(2) \approx 1.386\).
+  \(\mathcal{L}^* = -2\ln\left(\frac{1}{2}\right) = 2\ln(2) \approx 1.386\), or \(\ln 2 \approx 0.693\) on the halved scale of `losses.pdf`.
 
 [^dagostini1995]: G. D'Agostini, "A multidimensional unfolding method based on Bayes' theorem", _Nucl. Instrum. Meth. A_ **362** (1995) 487.
 [^andreassen2020]: A. Andreassen, P. T. Komiske, E. M. Metodiev, B. Nachman and J. Thaler, "OmniFold: A Method to Simultaneously Unfold All Observables", _Phys. Rev. Lett._ **124** (2020) 182001.

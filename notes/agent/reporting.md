@@ -19,8 +19,8 @@ redraws the figures if their inputs changed, then `build_report` recompiles if
 the PDF's did. `artifacts/inputs.json` (`reporting/inputs.py`) holds one SHA-256
 per input for each of the two:
 
-- figures: `config.json`, `generator.keras`, `history.npz` and whichever
-  `*_weights.npz` exist. Written by `_draw_figures`, so `train`, `plot` and
+- figures: `config.json`, `generator.keras`, `history.npz`, `observables.json`
+  and whichever `*_weights.npz` exist. Written by `draw_figures`, so `train`, `plot` and
   `report` all keep it current.
 - `report.pdf`: the rendered LaTeX, which already contains every metric, timing
   and template change, plus the figure PDFs. The absolute figure path is
@@ -29,8 +29,12 @@ per input for each of the two:
 Hashes, not mtimes: copying a run off the cluster resets mtimes. Not covered:
 the plotting code, so rerun `deconvolve plot` after restyling a figure.
 `report` refuses to redraw a jet run whose caches are missing, since that would
-start the Zenodo download, and `--no-compile` never redraws, since the figures
-need TeX as much as the PDF does.
+start the Zenodo download, and `--no-compile` never redraws.
+
+Figures use LaTeX if it is installed (`plotting.uses_latex`) and STIX fonts with
+plain method names if not. Matplotlib reads part of the style when it renders, so
+a figure must be rendered under the style it was drawn in; `api/plots.py`
+remembers which that was. Turning a LaTeX figure into a PNG also takes `dvipng`.
 
 `src/deconvolve/reporting/templates/report.tex` is the document; `src/deconvolve/reporting/report.py` only fills
 in `<<TOKEN>>` slots and never decides layout. All rounding policy lives in

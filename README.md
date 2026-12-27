@@ -55,6 +55,19 @@ The official macOS arm64 wheels for JAX do not provide GPU acceleration. Therefo
 
 ## Usage
 
+### Python
+
+```python
+import deconvolve as dcv
+
+result = dcv.unfold(z_gen, x_sim, x_data, z_truth=z_truth, variables=["m", "w"])
+result.weights    # one per MC event
+result.plot()     # shows in a notebook
+result.save()     # the run directory `deconvolve train` writes
+```
+
+`z_truth` is optional, and is only used for scoring. See [Python and Notebooks](docs/user-guide/python.md). The rest of this section is about the command line.
+
 ### Gaussian Datasets
 
 Gaussian datasets are configured via YAML files. Examples are provided in `params/`:
@@ -132,7 +145,8 @@ sbatch scripts/submit.zsh -Djets
 | `--n-disc-steps`      | `-k`         | `int`         | `5`            | Discriminator updates per generator update                                          |
 | `--n-epochs`          | `-e`         | `int`         | `100`          | Epochs to train (best checkpoint is always restored)                                |
 | `--n-layers`          | `-l`         | `int`         | `2`            | Number of hidden layers                                                             |
-| `--n-samples`         | `-n`         | `int`         | `500_000`      | Number of events per class (data + MC)                                              |
+| `--n-samples`         | `-n`         | `int`         | `500_000`      | Number of nature events.                                                            |
+| `--mc-ratio`          |              | `float`       | `1.0`          | MC events per nature event. The MC count is `n-samples` times this, rounded.        |
 | `--plots/--no-plots`  |              | `bool`        | `True`         | Useful to disable for hyperparameter sweeps, bootstrapping, etc. Metrics still run. |
 | `--run-dir`           |              | `Path`        | `None`         | Where to save this run. Default: timestamp under runs/.                             |
 | `--seed`              | `-s`         | `int`         | system entropy | Weight-initialization seed (see [Seeding](#seeding))                                |
@@ -281,7 +295,7 @@ Deconvolve/
 │   ├── py.typed                  PEP 561 typing marker
 │   ├── coretypes/
 │   │   ├── events.py             Split, Events, ZXY, Populations, DatasetSplits
-│   │   ├── configs.py            JetData, GaussianParams, RunConfig
+│   │   ├── configs.py            JetData, ArrayData, GaussianParams, RunConfig
 │   │   ├── results.py            UnfoldingPopulations, VariableOutcome, IBUResult
 │   │   ├── constants.py          Zenodo record, cache layout, jet plot metadata
 │   │   ├── enums.py              CLI choice enums

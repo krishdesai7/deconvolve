@@ -12,11 +12,8 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE, GaussianParams
-from ..data import (
-    DeconvolveDataset,
-    load_jet_dataset,
-)
+from ..coretypes import JOINT_METRICS_KEY, RUN_CONFIG_FILE
+from ..data import load_sample
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -59,24 +56,25 @@ def apply_to_runs(
             log.warning("%s: failed", d.name, exc_info=True)
 
 
-def load_splits(config: RunConfig) -> DatasetSplits:
-    """Rebuild exactly the dataset the run trained on."""
-    logger.info("Loading dataset: %s", config.dataset.name)
-    if isinstance(config.dataset, GaussianParams):
-        return DeconvolveDataset(
-            config.batch_size, config.data_seed
-        ).generate_gaussian_dataset(
-            params=config.dataset,
-            n_samples=config.n_samples,
-        )
-    splits, _, _ = load_jet_dataset(
-        config.n_samples,
-        config.batch_size,
-        # In the recorded order: a permuted list is a different dataset.
-        variables=config.dataset.variables,
-        seed=config.data_seed,
-    )
-    return splits
+def load_splits(config: RunConfig, run_dir: Path) -> DatasetSplits:
+    """Rebuild exactly the splits the run trained on."""
+    return load_sample(config, run_dir).splits
+
+
+def raw_weights(
+    g: DeconvolveModel, z_gen: EventArray, chunk_size: int = 10_000
+) -> JaxArray:
+    """The generator's output, one value per event, not normalized.
+
+    Chunked because it is the intermediate activations, not the output, that set
+    peak memory --- a full-dataset forward pass through a wide hidden layer is
+    orders of magnitude larger than the one weight per event it produces.
+    """
+    chunks: list[JaxArray] = [
+        jnp.ravel(a=g(z_gen[start : start + chunk_size]))
+        for start in range(0, len(z_gen), chunk_size)
+    ]
+    return jnp.concatenate(arrays=chunks)
 
 
 def get_weights(
@@ -84,18 +82,10 @@ def get_weights(
 ) -> EventArray:
     """Normalized generator weights, mean 1, on the host.
 
-    Chunked because it is the intermediate activations, not the output, that set
-    peak memory --- a full-dataset forward pass through a wide hidden layer is
-    orders of magnitude larger than the one weight per event it produces. The
-    chunks are stitched together and normalized on device, so the only thing
-    copied back is the finished vector.
+    Normalized on device, so the only thing copied back is the finished vector.
     """
     n: int = len(z_gen)
-    chunks: list[JaxArray] = [
-        jnp.ravel(a=g(z_gen[start : start + chunk_size]))
-        for start in range(0, n, chunk_size)
-    ]
-    raw: JaxArray = jnp.concatenate(arrays=chunks)
+    raw: JaxArray = raw_weights(g, z_gen, chunk_size)
     return np.asarray(a=raw / (jnp.sum(a=raw) / n))
 
 

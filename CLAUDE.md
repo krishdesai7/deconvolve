@@ -9,7 +9,7 @@ Deconvolve is an adversarial machine learning package that uses adversarial lear
 - **Generator** `g(z)` takes nominal-level events as input and produces per-event weights `w = g(z)`. For data events (y=1), weights are fixed to 1. Weights are normalized to preserve total counts per class.
 - These weights are applied to reco-level _distributions_ (not the events themselves). `x_data` is reweighted with w=1 (unchanged), `x_sim` is reweighted with `w = g(z_gen)`.
 - **Discriminator** `d(x)` operates at reco level to distinguish these two reweighted distributions.
-- **Loss**: weighted BCE — `w_i * y_i * log(d(x_i)) + (1 - y_i) * w_i * log(1 - d(x_i))`.
+- **Loss**: weighted BCE — `w_i * y_i * log(d(x_i)) + (1 - y_i) * w_i * log(1 - d(x_i))`, averaged separately over each class, half each.
 - **Training**: min-max game. `d` minimizes BCE (correctly distinguish data from reweighted sim). `g` maximizes BCE (generate weights that confound `d`).
 
 ## Critical Constraint
@@ -52,7 +52,7 @@ Source files carry no pointers into `notes/`; this is the map. Line numbers drif
 | `coretypes/constants.py:36` `STD_PREC`, `:43` `EXT_PREC`     | [precision.md](notes/agent/precision.md)                                 |
 | `coretypes/constants.py:32` `CACHE_ENV_VAR`, `CACHE_DIR`                         | [caching.md](notes/agent/caching.md)                                     |
 | `coretypes/constants.py:98` `SUBSTRUCTURE_VARIABLES`, `:214` `JET_DISPLAY_ORDER` | [data-model.md](notes/agent/data-model.md)                               |
-| `evaluation/runs.py:77` recorded `variables`                                     | [data-model.md](notes/agent/data-model.md)                               |
+| `data/sample.py` `load_sample`, and its recorded `variables`                     | [data-model.md](notes/agent/data-model.md)                               |
 | `evaluation/metrics.py:122` `_counts` (scatter-add)                              | [precision.md](notes/agent/precision.md)                                 |
 | `instrumentation/timing.py:12` `compile_cache_warm`                              | [timing.md](notes/agent/timing.md), [caching.md](notes/agent/caching.md) |
 | `instrumentation/timing.py:356` `write`, `:252` `_ordered`                       | [timing.md](notes/agent/timing.md)                                       |
@@ -74,3 +74,7 @@ Keep this file to roughly 100 lines. It is the index, not the encyclopedia: new 
 recipes go through `just` (`just validate`, `just test-fast`). Everything else
 (flags, SLURM scripts, test markers) is in
 [notes/agent/cli-and-running.md](notes/agent/cli-and-running.md).
+
+`import deconvolve as dcv` is the Python interface (`src/deconvolve/api/`,
+[docs/user-guide/python.md](docs/user-guide/python.md)); it runs the same
+functions as the CLI.

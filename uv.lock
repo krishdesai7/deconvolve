@@ -439,6 +439,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pyrefly-shape-extensions" },
     { name = "pyyaml" },
+    { name = "rich" },
     { name = "typer" },
 ]
 

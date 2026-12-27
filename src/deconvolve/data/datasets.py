@@ -21,8 +21,10 @@ from ..coretypes import (
     Events,
     GaussianParams,
     Populations,
+    mc_sample_count,
 )
 from ..instrumentation import note
+from .arrays import RawEvents
 from .config import parse_gaussian_config
 
 if TYPE_CHECKING:
@@ -76,7 +78,7 @@ type _Covariance[D: IntVar] = np.ndarray[
 ]
 
 
-def _draw_gaussian[N: IntVar, D: IntVar](
+def _draw_gaussian[N: IntVar, M: IntVar, D: IntVar](
     seed: int,
     /,
     *,
@@ -86,8 +88,12 @@ def _draw_gaussian[N: IntVar, D: IntVar](
     cov_gen: _Covariance[D],
     cov_detector: _Covariance[D],
     n_samples: Int[N],
-) -> tuple[Array[[N, D]], Array[[N, D]], Array[[N, D]], Array[[N, D]]]:
+    n_mc: Int[M],
+) -> tuple[Array[[N, D]], Array[[M, D]], Array[[N, D]], Array[[M, D]]]:
     """Draw the four Gaussian populations: `(z_true, z_gen, x_data, x_sim)`.
+
+    `n_samples` nature events and `n_mc` MC events. Each population has its own key, so
+    the nature sample does not depend on how much MC accompanies it.
 
     Runs on the default device. Sharing a node is handled by the launchers, which give
     each step exactly one visible GPU via `srun --gpus-per-task=1`, so a sibling run
@@ -103,11 +109,11 @@ def _draw_gaussian[N: IntVar, D: IntVar](
             shape=(n_samples,),  # ty: ignore[invalid-argument-type]
             method="svd",
         )
-        z_gen: Array[[N, D]] = jax.random.multivariate_normal(
+        z_gen: Array[[M, D]] = jax.random.multivariate_normal(
             k_gen,
             mu_gen,
             cov_gen,
-            shape=(n_samples,),  # ty: ignore[invalid-argument-type]
+            shape=(n_mc,),  # ty: ignore[invalid-argument-type]
             method="svd",
         )
 
@@ -116,7 +122,7 @@ def _draw_gaussian[N: IntVar, D: IntVar](
         x_data: Array[[N, D]] = (
             z_true + jax.random.normal(key=k_data, shape=z_true.shape) @ smear
         )
-        x_sim: Array[[N, D]] = (
+        x_sim: Array[[M, D]] = (
             z_gen + jax.random.normal(key=k_sim, shape=z_gen.shape) @ smear
         )
     return z_true, z_gen, x_data, x_sim
@@ -211,7 +217,7 @@ class DeconvolveDataset:
             return [DeconvolveDataset._round_nested(v, ndigits) for v in obj]
         return float(np.round(a=float(obj), decimals=ndigits))
 
-    def _cache_key(self, parsed: GaussianParams, n_samples: int) -> str:
+    def _cache_key(self, parsed: GaussianParams, n_samples: int, n_mc: int) -> str:
         """Hash the promoted covariance matrices for a canonical cache key."""
         key_data: dict[str, Nested[float] | str] = {
             "mu_gen": self._round_nested(parsed.mu_gen.tolist()),
@@ -220,6 +226,7 @@ class DeconvolveDataset:
             "cov_true": self._round_nested(parsed.cov_true.tolist()),
             "cov_detector": self._round_nested(parsed.cov_detector.tolist()),
             "n_samples": n_samples,
+            "n_mc": n_mc,
             "seed": self.seed,
             "rng": _RNG_VERSION,
             # Without this a float32 and a float64 run share one file
@@ -230,8 +237,8 @@ class DeconvolveDataset:
             json.dumps(obj=key_data, sort_keys=True).encode(encoding="utf-8")
         ).hexdigest()[:16]
 
-    def _cache_path(self, parsed: GaussianParams, n_samples: int) -> Path:
-        cache_key: str = self._cache_key(parsed, n_samples)
+    def _cache_path(self, parsed: GaussianParams, n_samples: int, n_mc: int) -> Path:
+        cache_key: str = self._cache_key(parsed, n_samples, n_mc)
         return self.cache_dir / f"gaussian_{cache_key}.npz"
 
     def _order(self, data: ZXY) -> NDArray[np.intp]:
@@ -289,6 +296,7 @@ class DeconvolveDataset:
         *,
         params: GaussianParams | None = None,
         n_samples: int = 10**6,
+        mc_ratio: float = 1.0,
     ) -> DatasetSplits:
         """Generate (or load from cache) a Gaussian dataset and split it.
 
@@ -297,7 +305,8 @@ class DeconvolveDataset:
         Args:
             config_path: A Gaussian YAML config file.
             params: An already-parsed config, in place of `config_path`.
-            n_samples: Number of samples per class (data and MC).
+            n_samples: Number of nature events.
+            mc_ratio: MC events per nature event; see `mc_sample_count`.
         """
         if params is not None:
             if config_path is not None:
@@ -307,11 +316,33 @@ class DeconvolveDataset:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:
             parsed = parse_gaussian_config(config_path)
+        return self.splits_from_data(self._gaussian_sample(parsed, n_samples, mc_ratio))
+
+    def gaussian_events(
+        self, params: GaussianParams, n_samples: int, mc_ratio: float = 1.0
+    ) -> RawEvents:
+        """The Gaussian sample itself, in the order it was drawn."""
+        drawn: Populations = self._gaussian_sample(
+            params, n_samples, mc_ratio
+        ).partition()
+        return RawEvents(
+            z_gen=drawn.mc.z,
+            x_sim=drawn.mc.x,
+            x_data=drawn.data,
+            z_truth=drawn.truth,
+        )
+
+    def _gaussian_sample(
+        self, parsed: GaussianParams, n_samples: int, mc_ratio: float, /
+    ) -> ZXY:
+        """Draw the Gaussian sample, or load it from the cache."""
+        n_mc: int = mc_sample_count(n_samples, mc_ratio)
+        logger.info("%d nature and %d MC events", n_samples, n_mc)
 
         # `_draw_gaussian` runs at the EXT_PREC the config was parsed in; the
         # sample narrows to STD_PREC once, on the way out, so the Cholesky
         # smear inside the draw never loses precision to an earlier cast.
-        cache_path: Path = self._cache_path(parsed, n_samples)
+        cache_path: Path = self._cache_path(parsed, n_samples, n_mc)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         if cache_path.exists():
@@ -335,6 +366,7 @@ class DeconvolveDataset:
                 cov_gen=parsed.cov_gen,
                 cov_detector=parsed.cov_detector,
                 n_samples=n_samples,  # ty: ignore[invalid-argument-type]
+                n_mc=n_mc,  # ty: ignore[invalid-argument-type]
             )
 
             data: ZXY = Populations(
@@ -351,7 +383,7 @@ class DeconvolveDataset:
             _savez_atomic(cache_path, z=data.z, x=data.x, y=data.y)
             logger.info("Generated and saved dataset to cache: %s", cache_path)
 
-        return self.splits_from_data(data)
+        return data
 
     def splits_from_data(
         self, data: ZXY, *, multiplicity: NDArray[np.intp] | None = None
@@ -378,3 +410,10 @@ class DeconvolveDataset:
             multiplicity=None if multiplicity is None else multiplicity[order],
         )
         return self.splits
+
+
+def split_events(raw: RawEvents, /, batch_size: int, seed: int) -> DatasetSplits:
+    """Shuffle events that are ready for the networks, and cut the splits."""
+    return DeconvolveDataset(batch_size, seed).splits_from_data(
+        raw.populations().interleave()
+    )

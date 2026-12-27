@@ -17,11 +17,12 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from ..coretypes import artifacts_dir, load_run_config
+from ..coretypes import ARTIFACTS_DIR, artifacts_dir, load_run_config
+from ..data import check_truth
 from ..evaluation import (
     apply_to_runs,
     render_metrics,
@@ -31,7 +32,7 @@ from ..instrumentation import timing
 from ._shared import cached_metrics, load_populations
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from contextlib import AbstractContextManager
     from logging import Logger
     from typing import Any, Final
@@ -48,6 +49,9 @@ if TYPE_CHECKING:
     type WorkerTimings = Mapping[str, NDArray[OMNIFOLD_TIMING_DTYPE]]
 
 logger: Logger = logging.getLogger(name=__name__)
+
+METRICS_FILE: Final = "metrics_omnifold.json"
+WEIGHTS_FILE: Final = "omnifold_weights.npz"
 
 DEFAULT_N_ITERATIONS: Final = 3
 DEFAULT_N_EPOCHS: Final = 50
@@ -234,6 +238,75 @@ def _record_iteration_timings(result: WorkerTimings, /) -> None:
             timing.record(f"iter{iteration}_step{step}", float(seconds), detail=what)
 
 
+class OmniFoldResult(NamedTuple):
+    """One weight per test MC event, and how they score."""
+
+    weights: EventArray
+    metrics: dict[str, Any]
+
+
+def fit_omnifold(
+    data: UnfoldingPopulations,
+    variables: Sequence[str],
+    *,
+    n_iterations: int,
+    n_epochs: int,
+    batch_size: int,
+    out_dir: Path | None = None,
+) -> OmniFoldResult:
+    """Unfold with OmniFold, and score the weights on the test split.
+
+    `out_dir` receives the worker's own files; a temporary directory if `None`.
+
+    Raises:
+        MissingTruthError: The sample has no truth. Raised before the worker
+            starts, since it can run for a long time.
+    """
+    _ = data.test.require_truth()
+    # The weights are a function of particle-level MC only, and are evaluated on
+    # the test split so nothing the unfolding was fit on is scored.
+    with (
+        timing.phase("omnifold", detail=f"{n_iterations = }, {n_epochs = }"),
+        tempfile.TemporaryDirectory() as scratch,
+    ):
+        weights: EventArray = unfold(
+            x_data=data.fit.data,
+            x_sim=data.fit.mc.x,
+            z_gen=data.fit.mc.z,
+            z_target=data.test.mc.z,
+            out_dir=Path(scratch) if out_dir is None else out_dir,
+            n_iterations=n_iterations,
+            n_epochs=n_epochs,
+            batch_size=batch_size,
+        )
+
+    with timing.phase("evaluate", detail=f"{len(variables)} variables"):
+        metrics: dict[str, Any] = score_populations(data.test, weights, variables)
+    return OmniFoldResult(weights, metrics)
+
+
+def write_omnifold(run_dir: Path, result: OmniFoldResult, /) -> None:
+    """Write a finished pass into a run."""
+    artifacts: Path = artifacts_dir(run_dir)
+    _ = (artifacts / METRICS_FILE).write_text(
+        data=json.dumps(obj=result.metrics, indent=2), encoding="utf-8"
+    )
+    # Keyword, not positional: np.savez names positional arrays "arr_0", and
+    # workflows.train reads this file back as `["weights"]`.
+    np.savez(artifacts / WEIGHTS_FILE, weights=result.weights)
+
+
+def read_omnifold(run_dir: Path, /) -> OmniFoldResult | None:
+    """Read back what `write_omnifold` wrote, or `None` if there is nothing."""
+    metrics_path: Path = run_dir / ARTIFACTS_DIR / METRICS_FILE
+    weights_path: Path = run_dir / ARTIFACTS_DIR / WEIGHTS_FILE
+    if not (metrics_path.exists() and weights_path.exists()):
+        return None
+    with np.load(file=weights_path, allow_pickle=False) as saved:
+        weights: EventArray = saved["weights"]
+    return OmniFoldResult(weights, json.loads(metrics_path.read_text(encoding="utf-8")))
+
+
 def evaluate_single(
     run_dir: Path,
     force: bool,
@@ -242,8 +315,8 @@ def evaluate_single(
     batch_size: int,
 ) -> dict[str, Any]:
     """Run OmniFold on one run's dataset and save its comparison metrics."""
-    out_path: Path = artifacts_dir(run_dir) / "metrics_omnifold.json"
-    weights_path: Path = artifacts_dir(run_dir) / "omnifold_weights.npz"
+    out_path: Path = artifacts_dir(run_dir) / METRICS_FILE
+    weights_path: Path = artifacts_dir(run_dir) / WEIGHTS_FILE
 
     existing: dict[str, Any] | None = cached_metrics(
         run_dir, out_path, weights_path, force=force, log=logger
@@ -253,6 +326,7 @@ def evaluate_single(
 
     with timing.phase("parse_config"):
         config: RunConfig = load_run_config(run_dir)
+    check_truth(config, run_dir)
 
     logger.info(
         "\t%s: running OmniFold (niter=%d, epochs=%d).",
@@ -262,33 +336,22 @@ def evaluate_single(
     )
 
     detail: str = (
-        f"{config.dataset.name.value} (n={config.n_samples}, dim={config.dim})"
+        f"{config.dataset.name.value} (n={config.n_samples} nature + "
+        f"{config.n_samples_mc} MC, dim={config.dim})"
     )
     with timing.phase("data", detail=detail):
-        data: UnfoldingPopulations = load_populations(config)
+        data: UnfoldingPopulations = load_populations(config, run_dir)
 
-    # The weights are a function of particle-level MC only, and are evaluated on
-    # the test split so nothing the unfolding was fit on is scored.
-    with timing.phase("omnifold", detail=f"{n_iterations = }, {n_epochs = }"):
-        weights: EventArray = unfold(
-            x_data=data.fit.data,
-            x_sim=data.fit.mc.x,
-            z_gen=data.fit.mc.z,
-            z_target=data.test.mc.z,
-            out_dir=artifacts_dir(run_dir),
-            n_iterations=n_iterations,
-            n_epochs=n_epochs,
-            batch_size=batch_size,
-        )
-
-    with timing.phase("evaluate", detail=f"{len(config.variable_names)} variables"):
-        metrics: dict[str, Any] = score_populations(
-            data.test, weights, var_names=config.variable_names
-        )
-
-    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
-    # Keyword, not positional: np.savez names positional arrays "arr_0, ..."
-    np.savez(file=weights_path, weights=weights)
+    result: OmniFoldResult = fit_omnifold(
+        data,
+        config.variable_names,
+        n_iterations=n_iterations,
+        n_epochs=n_epochs,
+        batch_size=batch_size,
+        out_dir=artifacts_dir(run_dir),
+    )
+    write_omnifold(run_dir, result)
+    metrics: dict[str, Any] = result.metrics
     logger.info(
         "%s: saved OmniFold metrics to %s and weights to %s",
         run_dir.name,
