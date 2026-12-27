@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -37,9 +38,18 @@ FIGURES = {"detector_level.pdf", "particle_level.pdf", "losses.pdf", "selection.
 
 
 @pytest.fixture(scope="module")
-def result() -> Unfolding:
-    """For tests that only read it, or save it where they please."""
+def trained() -> Unfolding:
     return unfold(**toy_arrays(), **SMALL)
+
+
+@pytest.fixture
+def result(trained: Unfolding) -> Unfolding:
+    """For tests that only read it, or save it where they please.
+
+    A copy, because a result remembers where it was last saved, and saving it again
+    keeps the observables recorded there.
+    """
+    return copy.copy(trained)
 
 
 def _fresh(*, truth: bool = True, **change: Any) -> Unfolding:
