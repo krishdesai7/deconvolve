@@ -342,7 +342,7 @@ class Unfolding:
         shown: dict[str, Observable] = self._described(observables)
         if observables:
             check_labels(observables)
-        target: Path | None = None if path is None else Path(path)
+        target: Path | None = None if path is None else Path(path).expanduser()
         truth: bool = self._has_truth()
         metrics: dict[str, Any] | None = self._metrics if truth else None
         with session(self._saving_recorder()) as recorder:
@@ -757,7 +757,7 @@ def load(run_dir: str | Path) -> Unfolding:
     Raises:
         FileNotFoundError: `run_dir` holds no run.
     """
-    path: Path = Path(run_dir).resolve()
+    path: Path = Path(run_dir).expanduser().resolve()
     if not (path / RUN_CONFIG_FILE).exists():
         raise FileNotFoundError(
             f"{path} is not a run directory: it has no {RUN_CONFIG_FILE}"

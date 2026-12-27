@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 from deconvolve.api import unfolding
+from deconvolve.api.datasets import gaussian
 from deconvolve.api.unfolding import load, unfold
 from deconvolve.baselines import omnifold_host
 from deconvolve.cli import app
@@ -103,6 +104,19 @@ class TestSave:
         run_dir = result.save(plots=False)
         assert run_dir.parent.name == "runs"
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{6}Z(-\d+)?", run_dir.name)
+
+    def test_a_tilde_is_the_home_directory(
+        self, result: Unfolding, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.chdir(tmp_path)
+        assert result.save("~/run", plots=False) == tmp_path / "run"
+        assert load("~/run").seed == result.seed
+        _ = result.plot("losses").save("~/losses.png")
+        assert (tmp_path / "losses.png").exists()
+        _ = (tmp_path / "toy.yaml").write_text(GAUSSIAN)
+        assert gaussian("~/toy.yaml", n_samples=100)["z_gen"].shape == (100, 2)
+        assert not (tmp_path / "~").exists()
 
     def test_it_never_replaces_a_run(self, result: Unfolding, tmp_path: Path) -> None:
         _ = result.save(str(tmp_path / "run"), plots=False)

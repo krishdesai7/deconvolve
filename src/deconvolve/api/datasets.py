@@ -89,7 +89,9 @@ def gaussian(
         seed: Decides the events, as `--data-seed` does.
     """
     params: GaussianConfig = (
-        _quickstart() if config is None else parse_gaussian_config(Path(config))
+        _quickstart()
+        if config is None
+        else parse_gaussian_config(Path(config).expanduser())
     )
     with session():
         raw: RawEvents = DeconvolveDataset(seed=seed).gaussian_events(

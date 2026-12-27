@@ -54,7 +54,7 @@ class Plot:
             ValueError: The path has no extension, or its format cannot hold
                 this many pages.
         """
-        path = Path(path)
+        path = Path(path).expanduser()
         suffix: str = path.suffix.lower()
         if not suffix:
             raise ValueError(f"{path} needs an extension, such as .pdf or .png")
