@@ -20,7 +20,7 @@ from .coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
     POISON_SENTINEL,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     LogLevel,
@@ -352,7 +352,7 @@ def ibu_command(
         run_dir,
         force,
         n_iterations,
-        STANDARD_PRECISION(purity_threshold),
+        STD_PREC(purity_threshold),
     )
 
 
@@ -656,7 +656,9 @@ def uncertainty_collect_command(
 @app.command(name="leakage-check")
 def leakage_check_command(
     poison: Annotated[bool, typer.Option("--poison/--clean", "-X/")] = False,
-    sentinel: Annotated[float, typer.Option("--sentinel", "-S")] = POISON_SENTINEL,
+    sentinel: Annotated[float, typer.Option("--sentinel", "-S")] = float(
+        POISON_SENTINEL
+    ),
     seed: int = 42,
     init_seed: int = 0,
 ) -> None:

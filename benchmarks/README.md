@@ -846,14 +846,15 @@ total-variance penalty on jets by 3.5 points, beyond seed noise.
 From the repository root inside a single-GPU Slurm allocation, run either
 workload. The first needs no dataset. The second reconstructs the test split
 and fits IBU with ten iterations and the default purity threshold, independent
-of archived weights. Neither modifies the saved run.
+of archived weights. Set `RUN_DIR` to a run trained with the current nested
+`config.json` schema. Neither workload modifies the saved run.
 
 ```sh
 srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
   --output "paired-synthetic-${SLURM_JOB_ID}.json"
 
 srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
-  --run-dir runs/2026-12-24T191219Z --output "paired-gaussian-${SLURM_JOB_ID}.json"
+  --run-dir "$RUN_DIR" --output "paired-gaussian-${SLURM_JOB_ID}.json"
 ```
 
 The synthetic case uses 100,000 events per population in six dimensions by
@@ -886,13 +887,13 @@ srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py 
   --per-dim --output "metrics-synthetic-${SLURM_JOB_ID}.json"
 
 srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
-  --per-dim --run-dir runs/2026-12-24T191219Z \
+  --per-dim --run-dir "$RUN_DIR" \
   --output "metrics-gaussian-${SLURM_JOB_ID}.json"
 ```
 
 The synthetic case scores all six columns together with one weight vector,
-as Deconvolve and OmniFold do. The saved run follows IBU's separate calls
-for each variable at detector and particle level, using its fitted weights.
+as Deconvolve and OmniFold do. The saved run scores all columns together at each level
+using IBU's fitted weight matrix of shape `(dim, n_mc)`.
 Each row measures a complete before/after pair on device-resident samples,
 including bin edge construction, kernel execution, transfers and host reductions.
 

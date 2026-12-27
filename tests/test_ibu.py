@@ -1,25 +1,26 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-import msgspec
 import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
 from deconvolve.baselines import ibu
 from deconvolve.coretypes import (
     DEFAULT_PURITY_THRESHOLD,
-    STANDARD_PRECISION,
+    STD_PREC,
     ZXY,
     DatasetSplits,
     Events,
     Populations,
     RunConfig,
     artifacts_dir,
+    convert_config,
 )
 from deconvolve.data import ArrayDataset, DeconvolveDataset
-from deconvolve.evaluation import evaluate
+from deconvolve.evaluation import DeviceSamples, evaluate, joint_entry
+from deconvolve.evaluation.metrics import metric_entry, metrics_per_dim
 from deconvolve.instrumentation import timing
 from deconvolve.training.models import build_generator
 
@@ -38,8 +39,8 @@ def _split(z: list[list[float]], x: list[list[float]], y: list[int]) -> ArrayDat
     return ArrayDataset(
         ZXY(
             Events(
-                np.asarray(z, dtype=STANDARD_PRECISION),
-                np.asarray(x, dtype=STANDARD_PRECISION),
+                np.asarray(z, dtype=STD_PREC),
+                np.asarray(x, dtype=STD_PREC),
             ),
             np.asarray(y, dtype=np.ubyte),
         ),
@@ -64,12 +65,12 @@ def _splits() -> DatasetSplits:
 
 
 def _config(**overrides: Any) -> RunConfig:
-    return msgspec.convert(run_config_dict(**overrides), type=RunConfig)
+    return convert_config(run_config_dict(**overrides), target=RunConfig)
 
 
 def test_assign_bins_saturates_underflow_and_overflow() -> None:
-    edges = np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION)
-    values = np.array([-3.0, 0.0, 0.4, 1.0, 2.0, 8.0], dtype=STANDARD_PRECISION)
+    edges = np.array([0.0, 1.0, 2.0], dtype=STD_PREC)
+    values = np.array([-3.0, 0.0, 0.4, 1.0, 2.0, 8.0], dtype=STD_PREC)
 
     indices = ibu._assign_bins(values, edges)
 
@@ -79,7 +80,7 @@ def test_assign_bins_saturates_underflow_and_overflow() -> None:
 
 @pytest.mark.parametrize("n_bins", [1, 6, 17, 18, 50])
 def test_bin_indices_match_saturated_digitize(n_bins: int) -> None:
-    edges = np.linspace(-2, 2, n_bins + 1, dtype=STANDARD_PRECISION)
+    edges = np.linspace(-2, 2, n_bins + 1, dtype=STD_PREC)
     values = np.concatenate((edges - 1, edges, edges + 1))[::-1]
     expected = np.clip(np.digitize(values, edges), 1, n_bins) - 1
     np.testing.assert_array_equal(
@@ -90,9 +91,7 @@ def test_bin_indices_match_saturated_digitize(n_bins: int) -> None:
 def test_response_counts_repeated_pairs_and_keeps_empty_rows() -> None:
     truth = np.array([0, 0, 0, 2], dtype=np.intp)
     reco = np.array([1, 1, 2, 0], dtype=np.intp)
-    expected = np.array(
-        [[0, 2 / 3, 1 / 3], [0, 0, 0], [1, 0, 0]], dtype=STANDARD_PRECISION
-    )
+    expected = np.array([[0, 2 / 3, 1 / 3], [0, 0, 0], [1, 0, 0]], dtype=STD_PREC)
     np.testing.assert_array_equal(
         ibu._build_response(truth, reco, 3), expected, strict=True
     )
@@ -101,17 +100,17 @@ def test_response_counts_repeated_pairs_and_keeps_empty_rows() -> None:
 @pytest.mark.parametrize("threshold", [0.0, 0.5, 2 / 3, 1.0])
 def test_purity_edges_match_direct_paired_counts(threshold: float) -> None:
     # Ties and migrations across both boundaries exercise the half-open intervals.
-    gen = np.array([0, 0, 0, 1, 1, 2, 2, 3, 4], dtype=STANDARD_PRECISION)
-    sim = np.array([0, 0, 1, 0, 1, 2, 3, 2, 4], dtype=STANDARD_PRECISION)
-    cutoff = STANDARD_PRECISION(threshold)
+    gen = np.array([0, 0, 0, 1, 1, 2, 2, 3, 4], dtype=STD_PREC)
+    sim = np.array([0, 0, 1, 0, 1, 2, 3, 2, 4], dtype=STD_PREC)
+    cutoff = STD_PREC(threshold)
     expected = [gen.min()]
     while expected[-1] < gen.max():
         lo = expected[-1]
-        for hi in np.linspace(lo + 1 / 100, gen.max(), 100, dtype=STANDARD_PRECISION):
+        for hi in np.linspace(lo + 1 / 100, gen.max(), 100, dtype=STD_PREC):
             truth = (lo <= gen) & (gen < hi)
             both = truth & (lo <= sim) & (sim < hi)
             total = np.count_nonzero(truth)
-            if total and STANDARD_PRECISION(np.count_nonzero(both) / total) > cutoff:
+            if total and STD_PREC(np.count_nonzero(both) / total) > cutoff:
                 expected.append(hi)
                 break
         else:
@@ -122,8 +121,8 @@ def test_purity_edges_match_direct_paired_counts(threshold: float) -> None:
 
 
 def test_saturating_counts_conserve_observed_population() -> None:
-    edges = np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION)
-    observed = np.array([-2.0, 0.5, 4.0], dtype=STANDARD_PRECISION)
+    edges = np.array([0.0, 1.0, 2.0], dtype=STD_PREC)
+    observed = np.array([-2.0, 0.5, 4.0], dtype=STD_PREC)
 
     counts = ibu._bin_counts(ibu._assign_bins(observed, edges), 2)
 
@@ -134,7 +133,7 @@ def test_saturating_counts_conserve_observed_population() -> None:
 def test_load_populations_names_response_and_test_populations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
     fit, test = shared.load_populations(_config(dim=1))
 
     # Train (2 MC + 2 nature) plus val (1 + 1) --- the test split's 2 + 2 are
@@ -157,7 +156,7 @@ def test_the_fit_population_contains_no_test_event(
     ever comes back.
     """
     splits = _splits()
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: splits)
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: splits)
     fit, test = shared.load_populations(_config(dim=1))
 
     def z_values(pops: Populations) -> set[float]:
@@ -174,8 +173,8 @@ def test_the_fit_population_contains_no_test_event(
 
 def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
     weights = ibu._unfolded_to_bin_weights(
-        np.array([4.0, 0.0], dtype=STANDARD_PRECISION),
-        np.array([2.0, 0.0], dtype=STANDARD_PRECISION),
+        np.array([4.0, 0.0], dtype=STD_PREC),
+        np.array([2.0, 0.0], dtype=STD_PREC),
     )
 
     np.testing.assert_array_equal(weights, [2.0, 0.0])
@@ -184,8 +183,8 @@ def test_unfolded_to_bin_weights_uses_explicit_zero_prior_semantics() -> None:
 def test_unfolded_to_bin_weights_rejects_mass_without_prior() -> None:
     with pytest.raises(ValueError, match="zero-prior"):
         _ = ibu._unfolded_to_bin_weights(
-            np.array([4.0, 1.0], dtype=STANDARD_PRECISION),
-            np.array([2.0, 0.0], dtype=STANDARD_PRECISION),
+            np.array([4.0, 1.0], dtype=STD_PREC),
+            np.array([2.0, 0.0], dtype=STD_PREC),
         )
 
 
@@ -206,9 +205,7 @@ def test_normalize_weights_rejects_invalid_vectors(
 
 
 def test_normalize_weights_returns_mean_one() -> None:
-    normalized = ibu._normalize_weights(
-        np.array([1.0, 2.0, 3.0], dtype=STANDARD_PRECISION)
-    )
+    normalized = ibu._normalize_weights(np.array([1.0, 2.0, 3.0], dtype=STD_PREC))
 
     assert normalized.mean() == pytest.approx(1.0)
     assert np.all(normalized >= 0)
@@ -220,14 +217,14 @@ def test_unfold_variable_reports_insufficient_bins_as_skip(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=STANDARD_PRECISION),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=STD_PREC),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8], dtype=STANDARD_PRECISION),
-        mc_sim=np.array([0.3, 0.7], dtype=STANDARD_PRECISION),
-        observed=np.array([-1.0, 2.0], dtype=STANDARD_PRECISION),
+        mc_gen=np.array([0.2, 0.8], dtype=STD_PREC),
+        mc_sim=np.array([0.3, 0.7], dtype=STD_PREC),
+        observed=np.array([-1.0, 2.0], dtype=STD_PREC),
         n_iterations=2,
         purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
@@ -236,8 +233,8 @@ def test_unfold_variable_reports_insufficient_bins_as_skip(
     assert result.outcome.skip_reason == "fewer than two purity bins"
     assert result.reweighting is None
     np.testing.assert_array_equal(
-        result.weights_for(np.array([0.4, 0.6], dtype=STANDARD_PRECISION)),
-        np.ones(shape=2, dtype=STANDARD_PRECISION),
+        result.weights_for(np.array([0.4, 0.6], dtype=STD_PREC)),
+        np.ones(shape=2, dtype=STD_PREC),
         strict=True,
     )
 
@@ -248,19 +245,19 @@ def test_unfold_variable_returns_safe_mean_one_weights(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STD_PREC),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STANDARD_PRECISION),
-        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=STANDARD_PRECISION),
-        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=STANDARD_PRECISION),
+        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STD_PREC),
+        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=STD_PREC),
+        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=STD_PREC),
         n_iterations=2,
         purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
     weights: EventArray = result.weights_for(
-        gen=np.array(object=[0.2, 1.8], dtype=STANDARD_PRECISION)
+        gen=np.array(object=[0.2, 1.8], dtype=STD_PREC)
     )
 
     assert result.outcome.status == "completed"
@@ -279,13 +276,13 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
     """
     rng: np.random.Generator = np.random.default_rng(seed=0)
     n = 20_000
-    mc_gen: EventArray = rng.normal(size=n).astype(dtype=STANDARD_PRECISION)
+    mc_gen: EventArray = rng.normal(size=n).astype(dtype=STD_PREC)
     mc_sim: EventArray = (
-        mc_gen + 0.3 * rng.normal(size=n).astype(dtype=STANDARD_PRECISION)
-    ).astype(STANDARD_PRECISION)
-    observed: EventArray = (
-        0.5 + rng.normal(size=n).astype(dtype=STANDARD_PRECISION)
-    ).astype(dtype=STANDARD_PRECISION)
+        mc_gen + 0.3 * rng.normal(size=n).astype(dtype=STD_PREC)
+    ).astype(STD_PREC)
+    observed: EventArray = (0.5 + rng.normal(size=n).astype(dtype=STD_PREC)).astype(
+        dtype=STD_PREC
+    )
 
     result: VariableUnfolding = ibu.unfold_variable(
         variable_name="dim_0",
@@ -293,17 +290,17 @@ def test_unfolds_in_single_precision_end_to_end() -> None:
         mc_sim=mc_sim,
         observed=observed,
         n_iterations=4,
-        purity_threshold=STANDARD_PRECISION(0.5),
+        purity_threshold=STD_PREC(0.5),
     )
 
     assert result.outcome.status == "completed"
     assert result.reweighting is not None
-    assert result.reweighting.bin_weights.dtype == STANDARD_PRECISION
-    assert result.reweighting.edges.dtype == STANDARD_PRECISION
+    assert result.reweighting.bin_weights.dtype == STD_PREC
+    assert result.reweighting.edges.dtype == STD_PREC
 
     weights = result.weights_for(mc_gen)
-    assert weights.dtype == STANDARD_PRECISION
-    assert weights.mean(dtype=STANDARD_PRECISION) == pytest.approx(1.0, rel=1e-5)
+    assert weights.dtype == STD_PREC
+    assert weights.mean(dtype=STD_PREC) == pytest.approx(1.0, rel=1e-5)
 
 
 def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
@@ -313,14 +310,14 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STD_PREC),
     )
 
     result = ibu.unfold_variable(
         variable_name="dim_0",
-        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STANDARD_PRECISION),
-        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=STANDARD_PRECISION),
-        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=STANDARD_PRECISION),
+        mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STD_PREC),
+        mc_sim=np.array([-1.0, 0.7, 1.3, 3.0], dtype=STD_PREC),
+        observed=np.array([-2.0, 0.4, 1.4, 4.0], dtype=STD_PREC),
         n_iterations=2,
         purity_threshold=DEFAULT_PURITY_THRESHOLD,
     )
@@ -329,13 +326,13 @@ def test_unfolding_applies_to_a_sample_it_was_not_fit_on(
     assert result.reweighting.bin_weights.size == 2
     # Any number of events, in any order, so long as they are the same variable.
     for size in (2, 7, 50):
-        gen = np.linspace(0.0, 2.0, size, dtype=STANDARD_PRECISION)
+        gen = np.linspace(0.0, 2.0, size, dtype=STD_PREC)
         assert result.weights_for(gen).shape == (size,)
 
 
 @pytest.mark.parametrize(
     ("corrupt_call", "population"),
-    [(1, "prior"), (2, "observed")],
+    [(1, "MC"), (2, "Data")],
 )
 def test_unfold_variable_reports_population_count_mismatch(
     monkeypatch: pytest.MonkeyPatch, corrupt_call: int, population: str
@@ -343,7 +340,7 @@ def test_unfold_variable_reports_population_count_mismatch(
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0, 2.0], dtype=STD_PREC),
     )
     real_bin_counts: Callable[[NDArray[np.intp], int], NDArray[np.intp]] = (
         ibu._bin_counts
@@ -364,43 +361,58 @@ def test_unfold_variable_reports_population_count_mismatch(
     with pytest.raises(ValueError, match=rf"{population}.*3.*4"):
         _ = ibu.unfold_variable(
             variable_name="dim_0",
-            mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STANDARD_PRECISION),
-            mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=STANDARD_PRECISION),
-            observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=STANDARD_PRECISION),
+            mc_gen=np.array([0.2, 0.8, 1.2, 1.8], dtype=STD_PREC),
+            mc_sim=np.array([0.3, 0.7, 1.3, 1.7], dtype=STD_PREC),
+            observed=np.array([0.1, 0.9, 1.1, 1.9], dtype=STD_PREC),
             n_iterations=2,
             purity_threshold=DEFAULT_PURITY_THRESHOLD,
         )
 
 
-def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
-    record = ibu.evaluate_dimension(
-        reference=np.array([0.0, 1.0, 2.0], dtype=STANDARD_PRECISION),
-        comparison=np.array([0.0, 1.5, 3.0], dtype=STANDARD_PRECISION),
-        weights=np.ones(3, dtype=STANDARD_PRECISION),
-    )
+def test_ibu_marginals_match_independent_scores_and_joint_uses_product() -> None:
+    z = np.array([[0, 2], [1, 4], [3, 5], [4, 7]], dtype=STD_PREC)
+    x = z + STD_PREC(0.5)
+    test = Populations(mc=Events(z, x), data=z[:3], truth=x[1:])
+    # Different row sums exercise per-variable normalization.
+    weights = np.array([[1, 2, 4, 1], [3, 1, 1, 1]], dtype=STD_PREC)
+    joint = ibu.joint_weights(weights)
+    names = ("a", "b")
+    scores = evaluate.score_populations(test, joint, names, marginal_weights=weights)
+    assert list(scores) == [
+        "detector_a",
+        "detector_b",
+        "particle_a",
+        "particle_b",
+        "joint",
+    ]
+    for level, ref, comp in (("detector", test.data, x), ("particle", test.truth, z)):
+        expected_joint = joint_entry(DeviceSamples.from_host(ref, comp, joint))
+        assert scores["joint"][level] == pytest.approx(expected_joint)
+        for i, name in enumerate(names):
+            samples = DeviceSamples.from_host(ref[:, i], comp[:, i], weights[i])
+            expected = metric_entry(
+                metrics_per_dim(samples.unweighted()), metrics_per_dim(samples), index=0
+            )
+            assert scores[f"{level}_{name}"] == pytest.approx(expected, abs=1e-5)
 
-    assert set(record) == {
-        "wasserstein_before",
-        "wasserstein_after",
-        "wasserstein_improvement_pct",
-        "jensenshannon_before",
-        "jensenshannon_after",
-        "jensenshannon_improvement_pct",
-        "triangular_before",
-        "triangular_after",
-        "triangular_improvement_pct",
-    }
-    assert all(np.isfinite(cast("float", value)) for value in record.values())
+
+def test_transposed_marginal_weights_are_rejected() -> None:
+    test = _splits().test.as_arrays().partition()
+    weights = np.ones(len(test.mc), dtype=STD_PREC)
+    with pytest.raises(ValueError, match="marginal_weights shape"):
+        _ = evaluate.score_populations(
+            test, weights, ("a",), marginal_weights=weights[:, None]
+        )
 
 
 def test_run_and_evaluate_returns_named_aligned_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(shared, "load_splits", lambda **_kwargs: _splits())
+    monkeypatch.setattr(shared, "load_splits", lambda *_a, **_k: _splits())
     monkeypatch.setattr(
         ibu,
         "_purity_bins",
-        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=STANDARD_PRECISION),
+        lambda *_args, **_kwargs: np.array([0.0, 1.0], dtype=STD_PREC),
     )
     config = _config(dim=1)
 
@@ -412,7 +424,7 @@ def test_run_and_evaluate_returns_named_aligned_result(
     assert result.variable_names == ("dim_0",)
     assert result.weights.shape == (1, 2)
     # Cast at IBU's boundary: the splits above are the float64 Deconvolve trains on.
-    assert result.weights.dtype == STANDARD_PRECISION
+    assert result.weights.dtype == STD_PREC
     assert len(result.outcomes) == 1
     assert result.outcomes[0].status == "skipped"
     assert set(result.metrics) == {"detector_dim_0", "particle_dim_0"}
@@ -427,15 +439,15 @@ def test_run_and_evaluate_returns_named_aligned_result(
     [
         (0, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
         (True, DEFAULT_PURITY_THRESHOLD, "n_iterations"),
-        (1, STANDARD_PRECISION(np.nan), "purity_threshold"),
-        (1, STANDARD_PRECISION(-0.1), "purity_threshold"),
-        (1, STANDARD_PRECISION(1.1), "purity_threshold"),
+        (1, STD_PREC(np.nan), "purity_threshold"),
+        (1, STD_PREC(-0.1), "purity_threshold"),
+        (1, STD_PREC(1.1), "purity_threshold"),
     ],
 )
 def test_run_and_evaluate_validates_controls_before_loading_data(
     monkeypatch: pytest.MonkeyPatch,
     n_iterations: int,
-    purity_threshold: STANDARD_PRECISION,
+    purity_threshold: STD_PREC,
     message: str,
 ) -> None:
     monkeypatch.setattr(
@@ -459,13 +471,13 @@ def _jets_like_splits(dim: int, n: int = 64, seed: int = 51) -> DatasetSplits:
     `tests/test_workflow.py` for the same construction without truth.
     """
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION)
+    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=STD_PREC)
     x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
-    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION)
+    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=STD_PREC)
     truth: EventArray = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     pops: Populations = Populations.create(
         mc=Events(z_gen, x_sim), data=x_data, truth=truth
@@ -484,14 +496,14 @@ def _skip_forcing_splits(dim: int = 2, n: int = 64, seed: int = 51) -> DatasetSp
     monkeypatch of `_purity_bins`/`unfold_variable` involved.
     """
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION)
-    z_gen[:, 1] = STANDARD_PRECISION(5.0)
+    z_gen: EventArray = rng.normal(size=(n, dim)).astype(dtype=STD_PREC)
+    z_gen[:, 1] = STD_PREC(5.0)
     x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, dim))).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
-    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=STANDARD_PRECISION)
+    x_data: EventArray = rng.normal(size=(n, dim)).astype(dtype=STD_PREC)
     truth: EventArray = (z_gen + rng.normal(0, 0.1, size=(n, dim))).astype(
-        dtype=STANDARD_PRECISION
+        dtype=STD_PREC
     )
     pops: Populations = Populations.create(
         mc=Events(z_gen, x_sim), data=x_data, truth=truth
@@ -605,20 +617,18 @@ def test_ibu_and_ran_both_record_a_joint_score_per_level(
 
 def test_joint_weights_are_the_normalized_product_of_the_1d_weights() -> None:
     """IBU's implied joint: the observables reweighted as if independent."""
-    weights = np.array(
-        [[1.0, 2.0, 3.0, 2.0], [2.0, 1.0, 1.0, 4.0]], dtype=STANDARD_PRECISION
-    )
+    weights = np.array([[1.0, 2.0, 3.0, 2.0], [2.0, 1.0, 1.0, 4.0]], dtype=STD_PREC)
 
     joint = ibu.joint_weights(weights)
 
     product = np.array([2.0, 2.0, 3.0, 8.0])
     np.testing.assert_allclose(joint, product / product.mean(), rtol=1e-6)
-    assert joint.dtype == STANDARD_PRECISION
+    assert joint.dtype == STD_PREC
 
 
 def test_a_refused_variable_drops_out_of_the_joint_weights() -> None:
     """A skipped variable is weight one everywhere, so a factor of one."""
-    unfolded = np.array([0.5, 1.5, 1.0, 1.0], dtype=STANDARD_PRECISION)
+    unfolded = np.array([0.5, 1.5, 1.0, 1.0], dtype=STD_PREC)
     weights = np.stack([unfolded, np.ones_like(unfolded)])
 
     np.testing.assert_allclose(ibu.joint_weights(weights), unfolded, rtol=1e-6)

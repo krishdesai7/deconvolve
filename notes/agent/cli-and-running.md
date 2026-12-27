@@ -63,7 +63,7 @@ together will collide on; `_new_run_dir` refuses a directory already holding a
 An empty directory is accepted, so a launcher can create one to redirect logs
 into before training starts.
 
-```bash
+```shell
 deconvolve train --config params/1d_default.yaml                     # 1D uncorrelated
 deconvolve train --config params/1d_default.yaml --seed 7            # reproducible init (see seeding.md)
 deconvolve train --config params/2d_correlated.yaml                  # 2D with covariance
@@ -90,7 +90,7 @@ uv run benchmarks/hparam_collect.py --arm-dir runs/hp_...     # paired compariso
 
 Development recipes go through `just` (`just` alone lists them):
 
-```bash
+```shell
 just validate   # format, lint, toml, typecheck, complexity, workflow security, tests -- all read-only
 just ci         # validate, then audit locked dependencies for known vulnerabilities
 just lint-fix   # safe lint fixes, then format
@@ -194,7 +194,7 @@ login node first** (the worker's command is in omnifold.md) — a cold jet cache
 pulls 3.3GB from Zenodo (Pythia26 1.55GB + Herwig 1.75GB) inside the job and can
 push it past the limit:
 
-```bash
+```shell
 uv run python -c "from deconvolve.data import load_jet_dataset; load_jet_dataset(n_samples=1000)"
 ```
 

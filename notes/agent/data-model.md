@@ -85,6 +85,10 @@ write one with `write_run_config(run_dir, config)`; nothing else, in `src/` or
 - **There is no support for older files.** Adding, renaming or removing a field
   makes existing run directories unreadable. That is accepted, but it is a
   breaking change: say so in the pull request and label it `breaking`.
+- `GaussianParams` holds means and covariances as NumPy arrays in
+  `EXT_PREC`. Only YAML input promotes sigmas. The run JSON stores
+  covariances as nested numeric arrays. Use `config_to_builtins` and
+  `convert_config` for the same representation in design metadata and reports.
 - `gaussian_params` is present exactly for Gaussian runs, and `variables` exactly
   for jet runs. `_origin` is omitted when nothing recorded one.
 - `mmd_test` is `null`, never `NaN`, when there is no number. `NaN` is not JSON.

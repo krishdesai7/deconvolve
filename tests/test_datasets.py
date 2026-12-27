@@ -14,12 +14,12 @@ import numpy as np
 import pytest
 import yaml
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     TRUTH_SENTINEL,
     ZXY,
     DatasetSplits,
     Events,
-    GaussianConfig,
+    GaussianParams,
     Populations,
     Split,
     constants,
@@ -31,8 +31,8 @@ def _write_config(params: dict[str, Any], tmp_path: Path) -> Path:
     """Write a config in the YAML *input* format: mu_* plus sigma_* keys.
 
     `parse_gaussian_config` promotes the sigmas to the covariance matrices of a
-    `GaussianConfig`, so that type is its output, never its input. The `params=`
-    argument below is the one that takes a `GaussianConfig` -- that is the
+    `GaussianParams`, so that type is its output, never its input. The `params=`
+    argument below is the one that takes a `GaussianParams` -- that is the
     already-promoted path a reloaded run uses.
     """
     p: Path = tmp_path / "config.yaml"
@@ -80,7 +80,7 @@ class TestGenerateGaussianDataset:
     @pytest.mark.writes_default_cache
     def test_params_dict_interface(self) -> None:
         """Passing promoted params directly should work (for --load_run)."""
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -93,7 +93,7 @@ class TestGenerateGaussianDataset:
         assert splits.train is not None
 
     def test_dtype_controls_generated_array_runtime_type(self, tmp_path: Path) -> None:
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -106,9 +106,9 @@ class TestGenerateGaussianDataset:
 
         splits = ds.generate_gaussian_dataset(params=params, n_samples=100)
 
-        assert ds.dtype == STANDARD_PRECISION
-        assert splits.select(Split.ALL).z.dtype == STANDARD_PRECISION
-        assert splits.select(Split.ALL).x.dtype == STANDARD_PRECISION
+        assert ds.dtype == STD_PREC
+        assert splits.select(Split.ALL).z.dtype == STD_PREC
+        assert splits.select(Split.ALL).x.dtype == STD_PREC
 
     def test_both_config_and_params_raises(self, tmp_path: Path) -> None:
         """Providing both config_path and params should error."""
@@ -120,7 +120,7 @@ class TestGenerateGaussianDataset:
             "sigma_detector": 0.5,
         }
         path = _write_config(cfg, tmp_path)
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -181,7 +181,7 @@ class TestGenerateGaussianDataset:
 
         `sigma_gen: [1.0, 1.5]` promotes to diag(1.0, 2.25) and
         `sigma_detector: [0.5, 0.8]` to diag(0.25, 0.64) -- exactly the
-        covariances the reloaded `GaussianConfig` below carries. Hashing the
+        covariances the reloaded `GaussianParams` below carries. Hashing the
         promoted matrices, not the raw sigma form, is what makes a reloaded run
         hit the cache its original YAML filled.
         """
@@ -200,7 +200,7 @@ class TestGenerateGaussianDataset:
         cache_files_after_yaml = set(cache_dir.glob("gaussian_*.npz"))
         assert len(cache_files_after_yaml) == 1
 
-        reload_params = GaussianConfig(
+        reload_params = GaussianParams(
             dim=2,
             mu_gen=np.array([0.0, 1.0]),
             mu_true=np.array([0.2, 0.8]),
@@ -217,8 +217,8 @@ class TestGenerateGaussianDataset:
 
 def test_splits_from_data_builds_three_nonempty_splits() -> None:
     n = 200
-    z = np.random.default_rng(0).normal(size=(2 * n, 1)).astype(STANDARD_PRECISION)
-    x = np.random.default_rng(1).normal(size=(2 * n, 1)).astype(STANDARD_PRECISION)
+    z = np.random.default_rng(0).normal(size=(2 * n, 1)).astype(STD_PREC)
+    x = np.random.default_rng(1).normal(size=(2 * n, 1)).astype(STD_PREC)
     y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
 
     splits = DeconvolveDataset(batch_size=32).splits_from_data(ZXY(Events(z, x), y))
@@ -230,7 +230,7 @@ def test_splits_from_data_builds_three_nonempty_splits() -> None:
 
 
 def _toy_splits(n: int = 200, batch_size: int = 32, seed: int = 42) -> DatasetSplits:
-    z = np.arange(2 * n, dtype=STANDARD_PRECISION).reshape(-1, 1)
+    z = np.arange(2 * n, dtype=STD_PREC).reshape(-1, 1)
     x = -z
     y = np.concatenate([np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)])
     return DeconvolveDataset(batch_size=batch_size, seed=seed).splits_from_data(
@@ -293,21 +293,21 @@ class TestLabelledAndPhysicsForms:
 
     @staticmethod
     def _populations(n: int = 4) -> Populations:
-        truth = np.arange(n, dtype=STANDARD_PRECISION).reshape(-1, 1)
-        gen = np.arange(n, 2 * n, dtype=STANDARD_PRECISION).reshape(-1, 1)
+        truth = np.arange(n, dtype=STD_PREC).reshape(-1, 1)
+        gen = np.arange(n, 2 * n, dtype=STD_PREC).reshape(-1, 1)
         return Populations(mc=Events(gen, -gen), data=-truth, truth=truth)
 
     def test_events_reject_unaligned_rows(self) -> None:
         with pytest.raises(ValueError, match="row-aligned"):
             _ = Events(
-                np.zeros((5, 1), dtype=STANDARD_PRECISION),
-                np.zeros((4, 1), dtype=STANDARD_PRECISION),
+                np.zeros((5, 1), dtype=STD_PREC),
+                np.zeros((4, 1), dtype=STD_PREC),
             )
 
     def test_populations_reject_a_source_off_the_pin(self) -> None:
         """A source that forgot to convert is caught where its events enter."""
         valid = self._populations()
-        other = np.single if np.dtype(STANDARD_PRECISION) == np.double else np.double
+        other = np.single if np.dtype(STD_PREC) == np.double else np.double
         with pytest.raises(ValueError, match=f"data is {np.dtype(other)}"):
             _ = Populations(
                 mc=valid.mc,
@@ -333,16 +333,16 @@ class TestLabelledAndPhysicsForms:
 
     def test_labels_must_be_zero_or_one(self) -> None:
         events = Events(
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
+            np.zeros((3, 1), dtype=STD_PREC),
+            np.zeros((3, 1), dtype=STD_PREC),
         )
         with pytest.raises(ValueError, match=r"zero \(MC\) or one"):
             _ = ZXY(events, np.array([0, 1, 2], dtype=np.ubyte))
 
     def test_one_label_per_event(self) -> None:
         events = Events(
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
+            np.zeros((3, 1), dtype=STD_PREC),
+            np.zeros((3, 1), dtype=STD_PREC),
         )
         with pytest.raises(ValueError, match="one label per event"):
             _ = ZXY(events, np.ones(2, dtype=np.ubyte))
@@ -365,13 +365,11 @@ class TestLabelledAndPhysicsForms:
 
     def test_create_stands_in_a_sentinel_for_absent_truth(self) -> None:
         mc = Events(
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
+            np.zeros((3, 2), dtype=STD_PREC),
+            np.zeros((3, 2), dtype=STD_PREC),
         )
 
-        measured = Populations.create(
-            mc=mc, data=np.ones((5, 2), dtype=STANDARD_PRECISION)
-        )
+        measured = Populations.create(mc=mc, data=np.ones((5, 2), dtype=STD_PREC))
 
         assert not measured.has_truth
         assert measured.truth.shape == (5, 2)
@@ -385,29 +383,25 @@ class TestLabelledAndPhysicsForms:
         that merely looks far off-manifold --- and it is what lets the pipeline
         pin itself to float32 without `has_truth` becoming a rounding question.
         """
-        assert STANDARD_PRECISION(TRUTH_SENTINEL) == TRUTH_SENTINEL
-        assert np.double(STANDARD_PRECISION(TRUTH_SENTINEL)) == TRUTH_SENTINEL
+        assert STD_PREC(TRUTH_SENTINEL) == TRUTH_SENTINEL
+        assert np.double(STD_PREC(TRUTH_SENTINEL)) == TRUTH_SENTINEL
 
         mc = Events(
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
+            np.zeros((3, 2), dtype=STD_PREC),
+            np.zeros((3, 2), dtype=STD_PREC),
         )
-        measured = Populations.create(
-            mc=mc, data=np.ones((5, 2), dtype=STANDARD_PRECISION)
-        )
-        assert measured.truth.dtype == STANDARD_PRECISION
+        measured = Populations.create(mc=mc, data=np.ones((5, 2), dtype=STD_PREC))
+        assert measured.truth.dtype == STD_PREC
         assert not measured.has_truth
         assert self._populations().has_truth
 
     def test_require_truth_refuses_the_sentinel(self) -> None:
         mc = Events(
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
-            np.zeros((3, 2), dtype=STANDARD_PRECISION),
+            np.zeros((3, 2), dtype=STD_PREC),
+            np.zeros((3, 2), dtype=STD_PREC),
         )
 
-        measured = Populations.create(
-            mc=mc, data=np.ones((5, 2), dtype=STANDARD_PRECISION)
-        )
+        measured = Populations.create(mc=mc, data=np.ones((5, 2), dtype=STD_PREC))
 
         with pytest.raises(ValueError, match="no particle-level truth"):
             _ = measured.require_truth()
@@ -432,12 +426,12 @@ class TestLabelledAndPhysicsForms:
         -- see `test_a_missing_particle_level_cannot_poison_the_batch`.
         """
         mc = Events(
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
+            np.zeros((3, 1), dtype=STD_PREC),
+            np.zeros((3, 1), dtype=STD_PREC),
         )
 
         labelled = Populations.create(
-            mc=mc, data=np.ones((2, 1), dtype=STANDARD_PRECISION)
+            mc=mc, data=np.ones((2, 1), dtype=STD_PREC)
         ).interleave()
 
         assert np.all(np.isfinite(labelled.z))
@@ -445,8 +439,8 @@ class TestLabelledAndPhysicsForms:
 
     def test_partition_rejects_a_single_class_sample(self) -> None:
         events = Events(
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
-            np.zeros((3, 1), dtype=STANDARD_PRECISION),
+            np.zeros((3, 1), dtype=STD_PREC),
+            np.zeros((3, 1), dtype=STD_PREC),
         )
 
         with pytest.raises(ValueError, match="nonempty"):
@@ -456,7 +450,7 @@ class TestLabelledAndPhysicsForms:
     @pytest.mark.parametrize("name", ["mc.z", "mc.x", "data", "truth"])
     def test_populations_reject_nonfinite_values(self, name: str, bad: float) -> None:
         arrays = {
-            key: np.zeros((3, 1), dtype=STANDARD_PRECISION)
+            key: np.zeros((3, 1), dtype=STD_PREC)
             for key in ("mc.z", "mc.x", "data", "truth")
         }
         arrays[name][1, 0] = bad

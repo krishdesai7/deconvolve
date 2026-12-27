@@ -48,7 +48,7 @@ upgrade is a visible commit. The host passes `--locked`, so a header edited
 without relocking is an error; CI and `just validate` check the same thing.
 To upgrade on purpose:
 
-```bash
+```shell
 uv lock --script src/deconvolve/baselines/_omnifold_worker.py --upgrade-package omnifold
 ```
 
@@ -60,7 +60,7 @@ TensorFlow is upgraded.
 uv still downloads the environment on first use, which needs outbound network, and compute nodes generally have
 none. Warm it on a login node, the way the jet cache is warmed:
 
-```bash
+```shell
 uv run --no-project --locked src/deconvolve/baselines/_omnifold_worker.py
 ```
 

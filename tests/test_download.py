@@ -7,11 +7,16 @@ import numpy as np
 import pytest
 from deconvolve.coretypes import (
     LOG_RHO_FLOOR,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
 )
 from deconvolve.data import download
-from deconvolve.data.download import _constituents, _get_var
+from deconvolve.data.download import (
+    _constituent_vars,
+    _constituents,
+    _get_var,
+    _level_observables,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,7 +26,7 @@ if TYPE_CHECKING:
 MAX_CONSTITUENTS = 12
 
 # A few roundings of the type the observables are computed in.
-_RTOL = 4 * float(np.finfo(STANDARD_PRECISION).eps)
+_RTOL = 4 * float(np.finfo(STD_PREC).eps)
 
 
 def _raw(
@@ -49,7 +54,7 @@ def _raw(
     for row, length in enumerate(iterable=lengths):
         particles[row, :length, 0] = rng.uniform(low=0.5, high=40.0, size=int(length))
         particles[row, :length, 3] = (
-            rng.integers(low=0, high=16, size=int(length)) / 10.0
+            rng.integers(low=0, high=14, size=int(length)) / 10.0
         )
     particles[6] = 0.0
     return {
@@ -67,8 +72,8 @@ def _raw(
 
 @pytest.mark.parametrize(argnames="var", argvalues=SUBSTRUCTURE_VARIABLES)
 def test_every_variable_is_finite_and_standard(var: str) -> None:
-    got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), var, "gen")
-    assert got.dtype == STANDARD_PRECISION
+    got = _level_observables(_raw(), "gen")[var]
+    assert got.dtype == STD_PREC
     assert np.isfinite(got).all()
 
 
@@ -76,22 +81,22 @@ class TestDegenerateJets:
     """The two observables that are undefined for some jets."""
 
     def test_one_constituent_jets_take_the_tau21_convention(self) -> None:
-        got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), "tau21", "gen")
+        got: NDArray[STD_PREC] = _get_var(_raw(), "tau21", "gen")
         np.testing.assert_array_equal(actual=got[:3], desired=0.0)
 
     def test_tau21_is_the_plain_ratio_where_the_jet_has_width(self) -> None:
         raw: dict[str, NDArray[np.floating]] = _raw()
-        got: NDArray[STANDARD_PRECISION] = _get_var(raw, "tau21", "gen")
+        got: NDArray[STD_PREC] = _get_var(raw, "tau21", "gen")
         expected: NDArray[np.double] = raw["gen_tau2s"][3:] / raw["gen_widths"][3:]
         np.testing.assert_allclose(actual=got[3:], desired=expected, rtol=_RTOL)
 
     def test_massless_groomed_jets_take_the_log_floor(self) -> None:
-        got: NDArray[STANDARD_PRECISION] = _get_var(_raw(), "sdm", "gen")
+        got: NDArray[STD_PREC] = _get_var(_raw(), "sdm", "gen")
         np.testing.assert_array_equal(actual=got[3:6], desired=LOG_RHO_FLOOR)
 
     def test_sdm_is_the_plain_log_where_the_jet_has_groomed_mass(self) -> None:
         raw: dict[str, NDArray[np.floating]] = _raw()
-        got: NDArray[STANDARD_PRECISION] = _get_var(raw, "sdm", "gen")
+        got: NDArray[STD_PREC] = _get_var(raw, "sdm", "gen")
         rho_sq: NDArray[np.double] = (raw["gen_sdms"][6:] / raw["gen_jets"][6:, 0]) ** 2
         np.testing.assert_allclose(actual=got[6:], desired=np.log(rho_sq), rtol=_RTOL)
 
@@ -103,9 +108,7 @@ class TestDegenerateJets:
         convention. Guarding the operation rather than the operand does not
         care what the raw arrays were stored as.
         """
-        narrow: NDArray[STANDARD_PRECISION] = _get_var(
-            _raw(dtype=STANDARD_PRECISION), "tau21", "gen"
-        )
+        narrow: NDArray[STD_PREC] = _get_var(_raw(dtype=STD_PREC), "tau21", "gen")
         assert np.isfinite(narrow).all()
         np.testing.assert_array_equal(narrow[:3], 0.0)
 
@@ -135,24 +138,28 @@ class TestConstituentObservables:
         )
         root: NDArray[np.double] = np.sqrt([10.0, 20.0, 30.0, 40.0])
         expected: NDArray[np.double] = (root[0] - root[1] + root[3]) / root.sum()
-        np.testing.assert_allclose(actual=_get_var(raw, "q", "gen"), desired=[expected])
+        np.testing.assert_allclose(
+            actual=_constituent_vars(raw, "gen")["q"], desired=[expected]
+        )
 
     def test_charged_fraction_is_pt_weighted(self) -> None:
         raw: dict[str, NDArray[np.double]] = self._one_jet(
             [10, 20, 30, 40], [1, 2, 0, 1]
         )
         np.testing.assert_allclose(
-            actual=_get_var(raw, "f_ch", "gen"), desired=[(10 + 20 + 40) / 100]
+            actual=_constituent_vars(raw, "gen")["f_ch"], desired=[(10 + 20 + 40) / 100]
         )
 
     def test_dispersion_is_one_for_a_single_constituent(self) -> None:
         """p_T^D runs from 1/sqrt(n) for n equal constituents up to 1."""
         np.testing.assert_allclose(
-            actual=_get_var(self._one_jet(pt=[25.0], pid=[0]), "ptd", "gen"),
+            actual=_constituent_vars(self._one_jet(pt=[25.0], pid=[0]), "gen")["ptd"],
             desired=[1.0],
         )
         np.testing.assert_allclose(
-            actual=_get_var(self._one_jet(pt=[5.0] * 4, pid=[0] * 4), "ptd", "gen"),
+            actual=_constituent_vars(self._one_jet(pt=[5.0] * 4, pid=[0] * 4), "gen")[
+                "ptd"
+            ],
             desired=[0.5],
         )
 
@@ -168,31 +175,27 @@ class TestConstituentObservables:
         )
         raw["gen_particles"][0, 3:, 3] = self.POSITIVE / 10.0  # charged, pt still 0
         np.testing.assert_array_equal(
-            actual=_get_var(raw, "n_ch", "gen"), desired=[2.0]
+            actual=_constituent_vars(raw, "gen")["n_ch"], desired=[2.0]
         )
 
     def test_an_empty_jet_yields_zero_rather_than_nan(self) -> None:
         empty: dict[str, NDArray[np.double]] = {"gen_particles": np.zeros((1, 5, 4))}
-        for var in ("q", "f_ch", "ptd", "n_ch"):
-            got: NDArray[STANDARD_PRECISION] = _get_var(empty, var, "gen")
+        for var, got in _constituent_vars(empty, "gen").items():
             assert np.isfinite(got).all(), var
             np.testing.assert_array_equal(actual=got, desired=[0.0])
 
-    def test_the_charge_table_decodes_to_signed_values(self) -> None:
-        """`PID_CHARGE` packs a 2-bit field per particle index; 0 means -1.
+    def test_charge_table_is_read_only(self) -> None:
+        assert not download.PID_CHARGE.flags.writeable
 
-        Two separate things keep that subtraction signed: a `intp` index (so
-        the shift promotes to int64) and the final `astype(int8)`. With a
-        `uint8` index and no cast -- as this started out -- the whole
-        expression stays `uint32` and every *negatively* charged constituent
-        comes back as 2**32 - 1, which `f_ch` then weights by. Either guard
-        alone is sufficient, so this pins the decoded values rather than
-        either mechanism.
-        """
-        expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0, -1, -1]
-        particles: NDArray[np.double] = np.zeros(shape=(1, 16, 4))
+    @pytest.mark.parametrize(argnames="dtype", argvalues=[np.single, np.double])
+    def test_the_charge_table_decodes_to_signed_values(
+        self, dtype: type[np.floating]
+    ) -> None:
+        """Check every signed charge, including the neutral neutron and antineutron."""
+        expected: list[int] = [0, 1, -1, 0, -1, 1, -1, 1, 1, -1, 1, -1, 0, 0]
+        particles = np.zeros(shape=(1, 14, 4), dtype=dtype)
         particles[0, :, 0] = 1.0  # unit pt, so nothing is masked away
-        particles[0, :, 3] = np.arange(16) / 10.0
+        particles[0, :, 3] = np.arange(14) / 10.0
         _, charge = _constituents({"gen_particles": particles}, "gen")
         np.testing.assert_array_equal(actual=charge[0], desired=expected)
         assert charge.dtype == np.int8
@@ -200,9 +203,15 @@ class TestConstituentObservables:
     @pytest.mark.parametrize(
         argnames=("bad", "match"),
         argvalues=[
-            (np.zeros(shape=(2, 4)), "expected"),
-            (np.zeros(shape=(2, 5, 3)), "expected"),
-            (np.full(shape=(1, 2, 4), fill_value=1.6), "PID_CHARGE only encodes"),
+            (np.zeros(shape=(2, 4)), "need"),
+            (np.zeros(shape=(2, 5, 3)), "need"),
+            (np.full((1, 2, 4), -0.1), "invalid PID"),
+            (np.full((1, 2, 4), 0.15), "invalid PID"),
+            (np.full((1, 2, 4), 1.4), "invalid PID"),
+            (np.full((1, 2, 4), 1.5), "invalid PID"),
+            (np.full((1, 2, 4), 1.6), "invalid PID"),
+            (np.full((1, 2, 4), 25.6), "invalid PID"),
+            (np.full((1, 2, 4), np.nan), "invalid PID"),
         ],
     )
     def test_malformed_particles_are_refused(
@@ -226,7 +235,7 @@ def _shard(
                 low=0.5, high=40.0, size=int(length)
             )
             particles[row, :length, 3] = (
-                rng.integers(low=0, high=16, size=int(length)) / 10.0
+                rng.integers(low=0, high=14, size=int(length)) / 10.0
             )
         jets: NDArray[np.double] = np.zeros(shape=(rows, 4))
         jets[:, 0] = rng.uniform(low=200.0, high=400.0, size=rows)

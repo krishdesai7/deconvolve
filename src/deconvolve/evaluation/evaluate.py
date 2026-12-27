@@ -1,10 +1,9 @@
 """Scoring the test sets of completed runs, before and after reweighting.
 
 `metrics` computes the distances, `runs` rebuilds what a run was trained on, and
-`tables` prints the result; this module puts them together and writes
-`metrics.json`.
+`tables` prints the result; this module puts them together and writes `metrics.json`.
 
-```bash
+```shell
 deconvolve evaluate runs            # all runs in runs/
 deconvolve evaluate runs/2026-...   # single run
 deconvolve evaluate runs --force    # recompute existing
@@ -13,9 +12,12 @@ deconvolve evaluate runs --force    # recompute existing
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from typing import TYPE_CHECKING
+
+import jax.numpy as jnp
 
 from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
 from .metrics import DeviceSamples, joint_entry, metric_entry, paired_metrics_per_dim
@@ -42,13 +44,24 @@ logger: Logger = logging.getLogger(name=__name__)
 
 
 def score_populations(
-    test: Populations, weights: EventArray, var_names: Sequence[str]
+    test: Populations,
+    weights: EventArray,
+    var_names: Sequence[str],
+    *,
+    marginal_weights: EventArray | None = None,
 ) -> dict[str, Any]:
-    """Everything a metrics file records, for one weight per test MC event.
+    """Score both levels with one joint weight per MC event.
 
-    Deconvolve and OmniFold are both scored here. IBU is not: it has a different
-    weight vector for each variable.
+    By default each marginal uses the same event weights. IBU supplies its
+    independent unfoldings as (dim, n_mc) rows and uses their normalized
+    product only for the joint score.
     """
+    if marginal_weights is not None and marginal_weights.shape != test.mc.z.T.shape:
+        raise ValueError(
+            f"Expected marginal_weights shape {test.mc.z.T.shape}, "
+            f"got {marginal_weights.shape}"
+        )
+    marginal = None if marginal_weights is None else jnp.asarray(marginal_weights)
     metrics: dict[str, Any] = {}
     joint: dict[str, JointMetricRecord] = {}
     for level, data, mc in [
@@ -56,7 +69,7 @@ def score_populations(
         ("particle", test.require_truth(), test.mc.z),
     ]:
         samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
-        before, after = paired_metrics_per_dim(samples)
+        before, after = paired_metrics_per_dim(samples, marginal_weights=marginal)
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = metric_entry(before, after, index=i)
         joint[level] = joint_entry(samples)
@@ -74,11 +87,12 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
         existing: dict[str, Any] = json.loads(s=out_path.read_text(encoding="utf-8"))
-        warn_if_no_joint(run_dir.name, out_path.name, existing)
+        warn_if_no_joint(
+            run_name=run_dir.name, filename=out_path.name, metrics=existing
+        )
         return existing
 
-    # Imported here, not at module scope, so this module stays keras-free on
-    # import.
+    # Imported here, not at module scope, so this module stays keras-free on import.
     from ..training.models import load_model
 
     config: RunConfig = load_run_config(run_dir)
@@ -107,7 +121,7 @@ def evaluate_runs(run_dir: Path, force: bool) -> None:
     """
     apply_to_runs(
         run_dir,
-        evaluate_one=lambda d: evaluate_run(run_dir=d, force=force),
+        evaluate_one=functools.partial(evaluate_run, force=force),
         description="evaluate",
         log=logger,
     )

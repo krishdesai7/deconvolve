@@ -13,9 +13,8 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import deconvolve  # ruff: ignore[unused-import]  -- imported for its backend bootstrap
-import msgspec
 import pytest
-from deconvolve.coretypes import RunConfig, constants
+from deconvolve.coretypes import RunConfig, constants, convert_config
 from deconvolve.evaluation import plotting
 
 from tests._run_config import run_config_dict
@@ -205,7 +204,7 @@ def _build_reference_run(
             dim=len(_REFERENCE_VARIABLES),
             variables=list(_REFERENCE_VARIABLES),
         )
-    variables: tuple[str, ...] = msgspec.convert(config, type=RunConfig).variable_names
+    variables: tuple[str, ...] = convert_config(config, target=RunConfig).variable_names
 
     artifacts = run_dir / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)

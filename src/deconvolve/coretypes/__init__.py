@@ -1,8 +1,4 @@
-"""Records, constants and aliases shared across the package.
-
-Types owned by exactly one module stay with that module. E.g., `TrainResult`
-and `TrainState` are in `deconvolve.training.state`.
-"""
+"""Records, constants and aliases shared across the package."""
 
 from __future__ import annotations
 
@@ -12,9 +8,12 @@ from . import configs, constants, enums, events, results, types
 from .configs import (
     REQUIRED_KEYS,
     RUN_CONFIG_FILE,
-    GaussianConfig,
+    Dataset,
     GaussianParams,
+    JetData,
     RunConfig,
+    config_to_builtins,
+    convert_config,
     load_run_config,
     write_run_config,
 )
@@ -26,7 +25,7 @@ from .constants import (
     COMPILE_CACHE_DIR,
     DEFAULT_LAMBDA_DISPERSION,
     DEFAULT_PURITY_THRESHOLD,
-    EXTENDED_PRECISION,
+    EXT_PREC,
     GENERATORS,
     JET_DISPLAY_ORDER,
     JET_OBS,
@@ -41,7 +40,7 @@ from .constants import (
     PANEL_WIDTH_INCHES,
     PANELS_PER_PAGE,
     POISON_SENTINEL,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     TRUTH_SENTINEL,
     ZENODO_RECORD,
@@ -71,10 +70,9 @@ from .types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Final
 
-__all__: Final[Sequence[str]] = (
+__all__: Final = (
     "ARTIFACTS_DIR",
     "CACHE_DIR",
     "CACHE_ENV_VAR",
@@ -82,7 +80,7 @@ __all__: Final[Sequence[str]] = (
     "COMPILE_CACHE_DIR",
     "DEFAULT_LAMBDA_DISPERSION",
     "DEFAULT_PURITY_THRESHOLD",
-    "EXTENDED_PRECISION",
+    "EXT_PREC",
     "GENERATORS",
     "JET_DISPLAY_ORDER",
     "JET_OBS",
@@ -99,11 +97,12 @@ __all__: Final[Sequence[str]] = (
     "POISON_SENTINEL",
     "REQUIRED_KEYS",
     "RUN_CONFIG_FILE",
-    "STANDARD_PRECISION",
+    "STD_PREC",
     "SUBSTRUCTURE_VARIABLES",
     "TRUTH_SENTINEL",
     "ZENODO_RECORD",
     "ZXY",
+    "Dataset",
     "DatasetName",
     "DatasetSplits",
     "DeconvolveModel",
@@ -111,11 +110,11 @@ __all__: Final[Sequence[str]] = (
     "EvalStep",
     "EventArray",
     "Events",
-    "GaussianConfig",
     "GaussianParams",
     "GenGradFn",
     "GradsAndAux",
     "IBUResult",
+    "JetData",
     "JetVarInfo",
     "JointMetricRecord",
     "KerasVariable",
@@ -134,8 +133,10 @@ __all__: Final[Sequence[str]] = (
     "VariableOutcome",
     "Variables",
     "artifacts_dir",
+    "config_to_builtins",
     "configs",
     "constants",
+    "convert_config",
     "display_order",
     "enums",
     "events",

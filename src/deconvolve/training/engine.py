@@ -41,6 +41,7 @@ import keras
 import numpy as np
 from jax import lax
 from jaxtyping import Array, Float, Int
+from shape_extensions import static_jaxtyping
 
 from ..coretypes import (
     COMPILE_CACHE_DIR,
@@ -48,7 +49,6 @@ from ..coretypes import (
     LAMBDA_GP,
     Objective,
 )
-from ..coretypes.shapes import static_jaxtyping
 from ..data import DeviceSplits, EvalSplit, gather, train_indices
 from ..instrumentation import is_enabled, phase
 from .models import backend, build_discriminator, build_generator, set_random_seed
@@ -60,10 +60,11 @@ from .steps import make_steps
 if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import Logger
-    from typing import Final
+    from typing import Any, Final
 
     from jax.stages import Compiled
     from jaxtyping import PRNGKeyArray
+    from shape_extensions import IntVar
 
     from ..coretypes import (
         DatasetSplits,
@@ -110,7 +111,7 @@ type OnePass = Callable[
 ]
 """One epoch of updates: `(state, key) -> (state, train_d, train_g)`."""
 
-type Evaluate = Callable[[TrainState, EvalSplit], Array[[]]]
+type Evaluate = Callable[[TrainState, EvalSplit[Any, Any, Any]], Array[[]]]
 """`d`'s unpenalised loss over a whole split."""
 
 type EpochOutputs = tuple[Array[[3]], EpochParams]
@@ -120,8 +121,8 @@ type EpochFn = Callable[[RunCarry, Array[[]]], tuple[RunCarry, EpochOutputs]]
 """The scan body over epochs."""
 
 
-def _make_pass(
-    train: TrainSplit,
+def _make_pass[N: IntVar, D: IntVar](
+    train: TrainSplit[N, D],
     disc_step: TrainStep,
     gen_step: TrainStep,
     *,
@@ -180,7 +181,9 @@ def _make_eval(eval_step: EvalStep, objective: Objective) -> Evaluate:
     fns: ObjectiveFns = OBJECTIVE_FNS[objective]
 
     @static_jaxtyping("k")
-    def evaluate(state: TrainState, split: EvalSplit) -> Float[Array, ""]:
+    def evaluate[NB: IntVar, B: IntVar, D: IntVar](
+        state: TrainState, split: EvalSplit[NB, B, D]
+    ) -> Float[Array, ""]:
         @static_jaxtyping("b d")
         def _body(
             acc: Float[Array, " k"],
@@ -204,8 +207,8 @@ def _make_eval(eval_step: EvalStep, objective: Objective) -> Evaluate:
 
 
 @static_jaxtyping("")
-def _make_epoch(
-    data: DeviceSplits,
+def _make_epoch[D: IntVar](
+    data: DeviceSplits[D],
     one_pass: OnePass,
     evaluate: Evaluate,
     *,
@@ -424,7 +427,7 @@ def train(
     with phase("transfer") as timer:
         # The single host->device transfer of a run. Blocked inside the clock,
         # or an async copy is charged to whatever runs next.
-        data: DeviceSplits = timer.block(DeviceSplits.from_splits(splits))
+        data = timer.block(DeviceSplits.from_splits(splits))
 
     g: DeconvolveModel = build_generator(dim, hidden_units, n_layers)
     wasserstein: bool = objective == Objective.wasserstein

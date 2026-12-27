@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from ..coretypes import ARTIFACTS_DIR, DatasetName, load_run_config
+from ..coretypes import ARTIFACTS_DIR, JetData, load_run_config
 from ..data import missing_jet_caches
 from ..reporting import build_report
 from ..reporting.inputs import changes
@@ -50,8 +50,8 @@ def report_run(
     """
     if compile_pdf and (why := _stale_figures(run_dir)):
         config: RunConfig = load_run_config(run_dir)
-        if config.dataset == DatasetName.jets and missing_jet_caches(
-            config.variable_names
+        if isinstance(config.dataset, JetData) and missing_jet_caches(
+            config.dataset.variables
         ):
             msg: str = (
                 f"{run_dir}: the figures are out of date ({'; '.join(why)}), and the "

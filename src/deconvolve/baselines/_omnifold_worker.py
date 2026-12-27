@@ -50,7 +50,8 @@ if TYPE_CHECKING:
 
     from deconvolve.coretypes import EventArray
 
-    type Seconds = NDArray[np.single] | NDArray[np.double]
+    # Timings have a fixed dtype in the NPZ protocol, independent of event precision.
+    type Seconds = NDArray[np.single]
 
 
 os.environ["KERAS_BACKEND"] = "tensorflow"
@@ -79,7 +80,7 @@ def _measure(
 ) -> Generator[Seconds, None, None]:
     """Time a scalar phase or write directly into an iteration's slot."""
     if seconds is None:
-        seconds = np.empty(shape=(), dtype=np.double)
+        seconds = np.empty(shape=(), dtype=np.single)
     started = time.perf_counter_ns()
     try:
         yield seconds
@@ -87,15 +88,13 @@ def _measure(
         seconds[index] = (time.perf_counter_ns() - started) / 1_000_000_000
 
 
-def _time_step(unfold: object, name: str, niter: int) -> NDArray[np.single]:
+def _time_step(unfold: object, name: str, niter: int) -> Seconds:
     """MultiFold calls each step once per zero-based iteration."""
     original: Callable[[int], object] | None = getattr(unfold, name, None)
     if not callable(original):
         return np.empty(shape=0, dtype=np.single)
 
-    seconds: NDArray[np.single] = np.full(
-        shape=niter, fill_value=np.nan, dtype=np.single
-    )
+    seconds: Seconds = np.full(shape=niter, fill_value=np.nan, dtype=np.single)
 
     def timed(iteration: int) -> object:
         with _measure(seconds, iteration):

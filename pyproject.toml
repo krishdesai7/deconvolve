@@ -14,7 +14,8 @@
     "keras>=3.5.0,<=3.16",
     "matplotlib>=3.8.4,<=3.11.2",
     "msgspec>=0.20.0,<=0.23.0",
-    "numpy>=2.2.0,<=2.5.5",
+    "numpy>=2.4.0,<=2.5.5",
+    "pyrefly-shape-extensions==1.5.3",
     "pyyaml>=6.0.1,<=6.0.5",
     "typer>=0.16.0,<=0.29.5",
   ]
@@ -38,7 +39,7 @@
 # Each floor is the oldest release compatible with this project.
 #   complexipy    8.0.0  first to honour `cache-dir`; 5.x-7.x score the same but write `.complexipy_cache/` into the repo root
 #   prek          0.6.0  first to read `[tool.prek]` from `pyproject.toml`
-#   pyrefly       1.5.3  exact, because `jax-pyrefly-stubs` is released in lockstep with it; bump the two and the prek `rev` together
+#   pyrefly       1.5.3  bump together with `jax-pyrefly-stubs`, `pyrefly-shape-extensions` and the prek `rev`
 #   ruff          0.17.7 first to know the renamed rules `cast-with-unquoted-type` and `hardcoded-password-argument`; 0.17.6 and older reject those selectors
 #   rust-just     1.35.0 oldest on PyPI; the recipes use nothing newer
 #   types-pyyaml  6.0.12 the whole dated 6.0.12.* line type-checks identically
@@ -237,33 +238,33 @@
     future-annotations  = true
     preview             = true
     # Physics notation
-    allowed-confusables = ["σ", "×", "Δ"]
+    allowed-confusables = ["σ", "×", "Δ", "ρ"]
     extend-select       = [
-      "B",                                 # flake8-bugbear: likely bugs / footguns
-      "I",                                 # isort-style import checks
-      "UP",                                # pyupgrade: modern Python syntax
-      "E",                                 # pycodestyle errors
-      "W",                                 # pycodestyle warnings
-      "F",                                 # Pyflakes (catches undefined variables, broken logic, unused imports)
-      "C90",                               # mccabe: Cyclomatic complexity limits (keeps functions small and readable)
-      "N",                                 # pep8-naming: Enforces PEP 8 naming conventions (PascalCase classes, snake_case functions)
-      "ASYNC",                             # flake8-async: Catches bad async programming practices and deadlocks
-      "S",                                 # flake8-bandit: Security auditing (e.g., hardcoded credentials, unsafe temp files)
-      "A",                                 # flake8-builtins: Prevents shadowing built-in names (e.g., re-defining `id`, `list`, or `format`)
-      "FA",                                # flake8-future-annotations: Enforces modern postponed annotations behavior
-      "PIE",                               # flake8-pie: Code simplification suggestions
-      "PT",                                # flake8-pytest-style: Enforces idiomatic pytest fixture/assertion style
-      "RET",                               # flake8-return: Simplifies return statements (removes unnecessary else/elif blocks)
-      "SIM",                               # flake8-simplify: Refactors unnecessarily complex logic into cleaner idiomatic Python
-      "ARG",                               # flake8-unused-arguments: Flags unused function arguments
-      "PTH",                               # flake8-use-pathlib: Forces the use of modern `pathlib.Path` over legacy `os.path`
-      "PGH",                               # pygrep-hooks: Prevents generic blanket `# type: ignore` or `# noqa` directives without specific error codes
-      "RUF",                               # Ruff-specific rules: Catches edge-cases, invalid regexes, and native Ruff optimization hints
-      "PERF",                              # Perflint: Highlights performance anti-patterns in loops and data structures
-      "FURB",                              # refurb: Modernizes older idiom patterns to modern Python standards
-      "T20",                               # (flake8-print): Disallows print() statements in production code. Useful if you want to force all output through logging or dedicated output pipelines.
-      "LOG",                               # (flake8-logging): Flags logging anti-patterns (such as string formatting inside logger calls instead of passing lazy arguments).
-      "TC",                                # (flake8-type-checking): Automatically moves type-only imports behind if TYPE_CHECKING: blocks to reduce runtime import overhead.
+      "B",                                      # flake8-bugbear: likely bugs / footguns
+      "I",                                      # isort-style import checks
+      "UP",                                     # pyupgrade: modern Python syntax
+      "E",                                      # pycodestyle errors
+      "W",                                      # pycodestyle warnings
+      "F",                                      # Pyflakes (catches undefined variables, broken logic, unused imports)
+      "C90",                                    # mccabe: Cyclomatic complexity limits (keeps functions small and readable)
+      "N",                                      # pep8-naming: Enforces PEP 8 naming conventions (PascalCase classes, snake_case functions)
+      "ASYNC",                                  # flake8-async: Catches bad async programming practices and deadlocks
+      "S",                                      # flake8-bandit: Security auditing (e.g., hardcoded credentials, unsafe temp files)
+      "A",                                      # flake8-builtins: Prevents shadowing built-in names (e.g., re-defining `id`, `list`, or `format`)
+      "FA",                                     # flake8-future-annotations: Enforces modern postponed annotations behavior
+      "PIE",                                    # flake8-pie: Code simplification suggestions
+      "PT",                                     # flake8-pytest-style: Enforces idiomatic pytest fixture/assertion style
+      "RET",                                    # flake8-return: Simplifies return statements (removes unnecessary else/elif blocks)
+      "SIM",                                    # flake8-simplify: Refactors unnecessarily complex logic into cleaner idiomatic Python
+      "ARG",                                    # flake8-unused-arguments: Flags unused function arguments
+      "PTH",                                    # flake8-use-pathlib: Forces the use of modern `pathlib.Path` over legacy `os.path`
+      "PGH",                                    # pygrep-hooks: Prevents generic blanket `# type: ignore` or `# noqa` directives without specific error codes
+      "RUF",                                    # Ruff-specific rules: Catches edge-cases, invalid regexes, and native Ruff optimization hints
+      "PERF",                                   # Perflint: Highlights performance anti-patterns in loops and data structures
+      "FURB",                                   # refurb: Modernizes older idiom patterns to modern Python standards
+      "T20",                                    # (flake8-print): Disallows print() statements in production code. Useful if you want to force all output through logging or dedicated output pipelines.
+      "LOG",                                    # (flake8-logging): Flags logging anti-patterns (such as string formatting inside logger calls instead of passing lazy arguments).
+      "TC",                                     # (flake8-type-checking): Automatically moves type-only imports behind if TYPE_CHECKING: blocks to reduce runtime import overhead.
     ]
     ignore              = [
       "cast-with-unquoted-type",

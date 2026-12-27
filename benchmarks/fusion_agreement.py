@@ -21,7 +21,7 @@ import deconvolve  # ruff: ignore[unused-import]  -- pins KERAS_BACKEND before k
 import jax
 import numpy as np
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     ZXY,
     Events,
     Objective,
@@ -41,22 +41,20 @@ COLUMNS: tuple[str, ...] = ("train_d", "train_g", "val_d", "val_mmd", "val_ess")
 def toy_splits(n: int, dim: int) -> DatasetSplits:
     """`n` nature and `n` MC events, shifted apart so `g` has work to do."""
     rng = np.random.default_rng(seed=0)
-    z: EventArray = rng.normal(size=(2 * n, dim)).astype(STANDARD_PRECISION)
+    z: EventArray = rng.normal(size=(2 * n, dim)).astype(STD_PREC)
     z[:n] += 0.2
-    x: EventArray = z + rng.normal(scale=0.4, size=z.shape).astype(STANDARD_PRECISION)
+    x: EventArray = z + rng.normal(scale=0.4, size=z.shape).astype(STD_PREC)
     y: NDArray[np.ubyte] = np.repeat(np.array([1, 0], dtype=np.ubyte), n)
     return DeconvolveDataset(batch_size=1024, seed=1).splits_from_data(
         data=ZXY(Events(z, x), y)
     )
 
 
-def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[STANDARD_PRECISION]:
+def epoch_gaps(a: TrainResult, b: TrainResult, /) -> NDArray[STD_PREC]:
     """Each epoch's largest absolute difference over both networks' parameters."""
     return np.max(
         [
-            np.abs(
-                np.asarray(p, STANDARD_PRECISION) - np.asarray(q, STANDARD_PRECISION)
-            )
+            np.abs(np.asarray(p, STD_PREC) - np.asarray(q, STD_PREC))
             .reshape(len(p), -1)
             .max(axis=1)
             for p, q in zip(
@@ -79,16 +77,14 @@ def compare(name: str, pair: tuple[TrainResult, TrainResult], z: EventArray, /) 
         f"first epoch {gaps[0]:.2e}, last epoch {gaps[-1]:.2e}"
     )
     for key in COLUMNS:
-        p, q = (np.asarray(r.history[key], STANDARD_PRECISION) for r in (a, b))
+        p, q = (np.asarray(r.history[key], STD_PREC) for r in (a, b))
         print(
             f"    {key:<9} {int(np.count_nonzero(p != q)):>3}/{len(p)} epochs differ, "
             f"max |diff| {np.abs(p - q).max():.2e}, "
             f"max relative {np.max(np.abs(p - q) / np.abs(q)):.2e}"
         )
     w, v = (
-        np.asarray(
-            weights_per_epoch(r.g, r.params, z)[r.best_epoch], STANDARD_PRECISION
-        )
+        np.asarray(weights_per_epoch(r.g, r.params, z)[r.best_epoch], STD_PREC)
         for r in (a, b)
     )
     print(

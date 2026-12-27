@@ -12,8 +12,10 @@ from ..coretypes import (
     JET_OBS,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
-    STANDARD_PRECISION,
+    STD_PREC,
     DatasetName,
+    GaussianParams,
+    JetData,
     Objective,
     RunConfig,
     VarInfo,
@@ -23,7 +25,6 @@ from ..coretypes import (
 )
 from ..data import (
     DeconvolveDataset,
-    gaussian_config_from_params,
     load_jet_dataset,
     parse_gaussian_config,
 )
@@ -58,11 +59,10 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from ..coretypes import (
+        Dataset,
         DatasetSplits,
         DeconvolveModel,
         EventArray,
-        GaussianConfig,
-        GaussianParams,
         Populations,
     )
     from ..training import TrainResult
@@ -74,46 +74,32 @@ FIGURES: Final = ("detector_level.pdf", "particle_level.pdf", "losses.pdf")
 """The figures every run has; `selection.pdf` needs a `val_mmd` history."""
 
 
-def _prepare_gaussian(
-    config: Path | None,
-    saved_config: GaussianConfig | None,
-    batch_size: int,
-    n_samples: int,
-    data_seed: int,
-) -> tuple[DatasetSplits, int, GaussianConfig]:
-    """Build Gaussian splits from a reloaded run's config, or from a YAML file.
-
-    Returns:
-        The splits, the dimensionality, and the parsed Gaussian params. The
-            last is so a fresh run can record them in its own `config.json`.
-    """
-    builder: DeconvolveDataset = DeconvolveDataset(
-        batch_size=batch_size, seed=data_seed
-    )
-    if saved_config is not None:
-        gaussian_params: GaussianConfig = saved_config
-        splits: DatasetSplits = builder.generate_gaussian_dataset(
-            params=saved_config, n_samples=n_samples
-        )
-    else:
+def _resolve_dataset(
+    name: DatasetName, config: Path | None, variables: tuple[str, ...]
+) -> Dataset:
+    """Resolve the CLI inputs once for a new run."""
+    if name == DatasetName.jets:
+        return JetData(variables=variables)
+    if name == DatasetName.gaussian:
         if config is None:
             raise ValueError("Gaussian mode requires --config path/to/config.yaml")
-        gaussian_params = parse_gaussian_config(config)
-        splits = builder.generate_gaussian_dataset(
-            config_path=config, n_samples=n_samples
-        )
-    return splits, gaussian_params.dim, gaussian_params
+        return parse_gaussian_config(config)
+    raise ValueError(f"Unknown dataset: {name!r}")
 
 
-def _prepare_jets(
-    n_samples: int,
-    batch_size: int,
-    variables: tuple[str, ...],
-    data_seed: int,
-) -> tuple[DatasetSplits, int, list[VarInfo]]:
-    """Build jet splits plus the per-variable metadata the plots need."""
-    std_params: dict[str, tuple[STANDARD_PRECISION, STANDARD_PRECISION]]
-    splits, dim, std_params = load_jet_dataset(
+def _prepare_data(
+    dataset: Dataset, batch_size: int, n_samples: int, data_seed: int
+) -> tuple[DatasetSplits, list[VarInfo] | None]:
+    """Build splits and, for jets, the per-variable metadata for plots."""
+    if isinstance(dataset, GaussianParams):
+        builder = DeconvolveDataset(batch_size=batch_size, seed=data_seed)
+        return builder.generate_gaussian_dataset(
+            params=dataset, n_samples=n_samples
+        ), None
+
+    variables = dataset.variables
+    std_params: dict[str, tuple[STD_PREC, STD_PREC]]
+    splits, _, std_params = load_jet_dataset(
         n_samples=n_samples,
         batch_size=batch_size,
         variables=variables,
@@ -129,7 +115,7 @@ def _prepare_jets(
         )
         for v in variables
     ]
-    return splits, dim, var_info
+    return splits, var_info
 
 
 def _new_run_dir(explicit: Path | None) -> Path:
@@ -223,17 +209,9 @@ def _load_artifacts(run_dir: Path) -> tuple[DeconvolveModel, dict[str, list[floa
     return g, history
 
 
-def _display_variables(
-    dataset: DatasetName, variables: tuple[str, ...]
-) -> tuple[str, ...] | None:
-    """Column names for `_plot_level`'s presentation order, or `None`.
-
-    Only a jet run has named columns; a Gaussian run's `variables` argument is
-    unused filler, and passing it through would give `display_order` real
-    names to (fail to) match against instead of the `dim_i` identity it falls
-    back to.
-    """
-    return variables if dataset == DatasetName.jets else None
+def _display_variables(dataset: Dataset) -> tuple[str, ...] | None:
+    """Only jets have named observables that need reordering for display."""
+    return dataset.variables if isinstance(dataset, JetData) else None
 
 
 def figure_inputs(run_dir: Path, /) -> dict[str, str]:
@@ -499,66 +477,28 @@ def _pipeline(
     objective: Objective = Objective.bce,
 ) -> Path:
     """The run itself, returning the directory its artifacts landed in."""
-    # Each dataset fills in only its own metadata, but the plots and the saved
-    # config are handed both, so the other one has to exist as None.
-    gaussian_params: GaussianParams | None = None
-    recorded_variables: tuple[str, ...] | None = None
-    var_info: list[VarInfo] | None = None
-
-    # When loading a saved run, read config from that run and rebuild the
-    # Gaussian params it recorded, so a reload never re-parses --config (which
-    # may not even be passed, or may have since changed on disk).
-    saved_gaussian_config: GaussianConfig | None = None
-    # No `TrainResult` on the reload path, so `best_epoch` has to come from
-    # what training recorded.
-    saved_best_epoch: int = -1
-    if load_run is not None:
-        run_dir = Path(load_run)
-        saved_config: RunConfig = load_run_config(run_dir)
-        dataset: DatasetName = saved_config.dataset
-        n_samples: int = saved_config.n_samples
-        batch_size: int = saved_config.batch_size
-        dim: int = saved_config.dim
-        data_seed: int = saved_config.data_seed
-        saved_best_epoch = saved_config.best_epoch
-        objective = saved_config.objective
-        if dataset == DatasetName.jets:
-            variables = saved_config.variable_names
-        else:
-            saved_gaussian_config = gaussian_config_from_params(
-                saved_config.require_gaussian_params()
-            )
-
+    saved_config = load_run_config(load_run) if load_run is not None else None
     with phase("data"):
-        # Which branch this took --- cache hit, generated, downloaded --- is
-        # filled in from inside the loaders, which know and this does not.
-        if dataset == DatasetName.gaussian:
-            splits, dim, parsed = _prepare_gaussian(
-                config,
-                saved_gaussian_config,
-                batch_size,
-                n_samples,
-                data_seed,
-            )
-            gaussian_params = parsed.to_params()
-        elif dataset == DatasetName.jets:
-            splits, dim, var_info = _prepare_jets(
-                n_samples, batch_size, variables, data_seed
-            )
-            recorded_variables = variables
+        if saved_config is not None:
+            data = saved_config.dataset
+            n_samples = saved_config.n_samples
+            batch_size = saved_config.batch_size
+            data_seed = saved_config.data_seed
+            objective = saved_config.objective
         else:
-            raise ValueError(f"Unknown dataset: {dataset!r}")
+            data = _resolve_dataset(dataset, config, variables)
+        splits, var_info = _prepare_data(data, batch_size, n_samples, data_seed)
 
-    if load_run is not None:
-        run_dir = Path(load_run)
+    if saved_config is not None and load_run is not None:
+        run_dir = load_run
         with phase("load"):
             g, history = _load_artifacts(run_dir)
-        best_epoch: int = saved_best_epoch
+        best_epoch: int = saved_config.best_epoch
     else:
         with phase("train"):
             result: TrainResult = train(
                 splits,
-                dim,
+                data.dim,
                 hidden_units,
                 n_layers,
                 seed,
@@ -580,8 +520,7 @@ def _pipeline(
             RunConfig(
                 batch_size=batch_size,
                 n_samples=n_samples,
-                dim=dim,
-                dataset=dataset,
+                dataset=data,
                 seed=result.seed,
                 data_seed=data_seed,
                 hidden_units=hidden_units,
@@ -598,8 +537,6 @@ def _pipeline(
                 mmd_sigmas_particle=sigmas_particle,
                 mmd_test=result.mmd_test,
                 best_epoch=result.best_epoch,
-                gaussian_params=gaussian_params,
-                variables=recorded_variables,
                 origins=origins,
             ),
             run_dir=run_dir,
@@ -611,10 +548,10 @@ def _pipeline(
             splits,
             g,
             history,
-            dim,
+            data.dim,
             var_info,
             best_epoch,
-            _display_variables(dataset, variables),
+            _display_variables(data),
             plots=plots,
             objective=objective,
         )

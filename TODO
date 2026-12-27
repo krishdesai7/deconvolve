@@ -8,3 +8,4 @@
     - Update "Written for Perlmutter" in `scripts/README.md` to match.
     - The same details are in tracked files outside `scripts/`: `legacy/submit_sweep.sh`, `legacy/2026-06-05-cubic-response-sweep.md`, and `report.tex` and `report.pdf` in `runs/2026-10-31T202105Z/`.
     - Check with `git grep -lE "kdesai|m3246"`. Git history keeps the old versions, so decide whether that matters.
+- [ ] Different number of features at detector and particle levels.

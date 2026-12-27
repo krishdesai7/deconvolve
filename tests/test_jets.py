@@ -91,19 +91,10 @@ class TestColumnOrderFollowsTheRequest:
         assert _column_order(cache, forward) == list(forward)
         assert _column_order(cache, reverse) == list(reverse)
 
-    def test_a_set_is_refused_rather_than_silently_ordered(self, cache: Path) -> None:
-        """The actual bug, now unrepresentable.
-
-        A `frozenset` has an iteration order, so this call used to succeed and
-        produce a column order no caller could predict or reproduce.
-        """
-        with pytest.raises(TypeError, match="ordered sequence, not a set"):
+    def test_empty_variables_are_refused(self, cache: Path) -> None:
+        with pytest.raises(ValueError, match="at least one observable"):
             _ = load_jet_dataset(
-                n_samples=_N,
-                batch_size=32,
-                cache_dir=cache,
-                # ty: ignore[invalid-argument-type]
-                variables=frozenset(("m", "w")),  # pyrefly: ignore[bad-argument-type]
+                n_samples=_N, batch_size=32, cache_dir=cache, variables=()
             )
 
     def test_duplicates_are_refused(self, cache: Path) -> None:

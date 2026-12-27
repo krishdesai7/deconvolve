@@ -19,7 +19,7 @@ from deconvolve.coretypes import (
     JET_OBS,
     PANEL_COLUMNS,
     PANELS_PER_PAGE,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     Events,
     Populations,
@@ -87,15 +87,15 @@ def test_filled_histograms_use_one_artist_per_distribution() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STANDARD_PRECISION)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STANDARD_PRECISION)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STD_PREC)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STD_PREC)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=STANDARD_PRECISION),
+        np.ones(4, dtype=STD_PREC),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
@@ -113,15 +113,15 @@ def test_a_panel_is_labelled_even_without_a_baseline() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STANDARD_PRECISION)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STANDARD_PRECISION)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STD_PREC)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STD_PREC)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=STANDARD_PRECISION),
+        np.ones(4, dtype=STD_PREC),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
@@ -146,23 +146,23 @@ def test_the_legend_lists_every_baseline_that_is_drawn() -> None:
     figure = Figure()
     ax = figure.add_subplot(211)
     ax_r = figure.add_subplot(212)
-    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STANDARD_PRECISION)
-    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STANDARD_PRECISION)
+    nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STD_PREC)
+    mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STD_PREC)
 
     _hist_ratio_panel(
         ax,
         ax_r,
         nature,
         mc,
-        np.ones(4, dtype=STANDARD_PRECISION),
+        np.ones(4, dtype=STD_PREC),
         bins=[0.0, 0.25, 0.5, 0.75, 1.0],
         nature_label="Data",
         mc_label="Sim",
         xlabel="x",
         title="Detector level",
         overlays=[
-            _on_panel(ibu_overlay([np.ones(4, dtype=STANDARD_PRECISION)])),
-            _on_panel(omnifold_overlay(np.ones(4, dtype=STANDARD_PRECISION), 1)),
+            _on_panel(ibu_overlay([np.ones(4, dtype=STD_PREC)])),
+            _on_panel(omnifold_overlay(np.ones(4, dtype=STD_PREC), 1)),
         ],
     )
 
@@ -217,9 +217,9 @@ def test_the_main_panel_prunes_its_lowest_tick() -> None:
     _hist_ratio_panel(
         ax,
         ax_r,
-        x_nature=rng.normal(size=512).astype(STANDARD_PRECISION),
-        x_mc=rng.normal(size=512).astype(STANDARD_PRECISION),
-        w_ran=np.ones(512, dtype=STANDARD_PRECISION),
+        x_nature=rng.normal(size=512).astype(STD_PREC),
+        x_mc=rng.normal(size=512).astype(STD_PREC),
+        w_ran=np.ones(512, dtype=STD_PREC),
         bins=20,
         nature_label="Data",
         mc_label="Sim",
@@ -244,20 +244,20 @@ def test_multilevel_figure_keeps_rendered_content_inside_page(
 
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
     values = np.array(
-        [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=STANDARD_PRECISION
+        [[-1.0, -0.5], [0.0, 0.2], [0.5, 0.8], [1.0, 1.2]], dtype=STD_PREC
     )
     _plot_level(
         _Level(
             values,
-            values + STANDARD_PRECISION(0.1),
-            np.ones(4, dtype=STANDARD_PRECISION),
+            values + STD_PREC(0.1),
+            np.ones(4, dtype=STD_PREC),
             _DETECTOR,
             None,
             [
                 ibu_overlay(
                     [
-                        np.ones(4, dtype=STANDARD_PRECISION),
-                        np.ones(4, dtype=STANDARD_PRECISION),
+                        np.ones(4, dtype=STD_PREC),
+                        np.ones(4, dtype=STD_PREC),
                     ]
                 )
             ],
@@ -328,12 +328,10 @@ def _plot_twelve_dim_level(save_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     """Draw a synthetic 12-column detector-level figure (nature/mc/weights)."""
     rng = np.random.default_rng(seed=0)
     dim = len(SUBSTRUCTURE_VARIABLES)
-    nature = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-    mc = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-    w = np.ones(64, dtype=STANDARD_PRECISION)
-    baselines = [
-        ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION) for _ in range(dim)])
-    ]
+    nature = rng.normal(size=(64, dim)).astype(STD_PREC)
+    mc = rng.normal(size=(64, dim)).astype(STD_PREC)
+    w = np.ones(64, dtype=STD_PREC)
+    baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
         _Level(
@@ -355,12 +353,10 @@ def _panel_titles_for(
     """Titles of a jet-level figure's panels, in drawn (display) order."""
     rng = np.random.default_rng(seed=1)
     dim = len(variables)
-    nature = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-    mc = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-    w = np.ones(64, dtype=STANDARD_PRECISION)
-    baselines = [
-        ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION) for _ in range(dim)])
-    ]
+    nature = rng.normal(size=(64, dim)).astype(STD_PREC)
+    mc = rng.normal(size=(64, dim)).astype(STD_PREC)
+    w = np.ones(64, dtype=STD_PREC)
+    baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC) for _ in range(dim)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
         _Level(
@@ -385,10 +381,10 @@ def _panel_titles_for(
 def _one_dim_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Figure:
     """A 1D Gaussian-shaped level figure: no `var_info`, no `variables`."""
     rng = np.random.default_rng(seed=2)
-    nature = rng.normal(size=(64, 1)).astype(STANDARD_PRECISION)
-    mc = rng.normal(size=(64, 1)).astype(STANDARD_PRECISION)
-    w = np.ones(64, dtype=STANDARD_PRECISION)
-    baselines = [ibu_overlay([np.ones(64, dtype=STANDARD_PRECISION)])]
+    nature = rng.normal(size=(64, 1)).astype(STD_PREC)
+    mc = rng.normal(size=(64, 1)).astype(STD_PREC)
+    w = np.ones(64, dtype=STD_PREC)
+    baselines = [ibu_overlay([np.ones(64, dtype=STD_PREC)])]
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
     _plot_level(
         _Level(nature, mc, w, _DETECTOR, None, baselines), tmp_path / "levels.pdf"
@@ -514,10 +510,10 @@ def test_plot_levels_evaluates_generator_once_per_chunk(tmp_path: Path) -> None:
     """Chunking may call the model repeatedly, but the second figure must not
     repeat those calls for the identical generator population.
     """
-    z_gen = np.linspace(-1.0, 1.0, num=10_001, dtype=STANDARD_PRECISION)[:, None]
-    x_sim = z_gen + STANDARD_PRECISION(0.1)
-    truth = z_gen + STANDARD_PRECISION(0.2)
-    data = truth + STANDARD_PRECISION(0.1)
+    z_gen = np.linspace(-1.0, 1.0, num=10_001, dtype=STD_PREC)[:, None]
+    x_sim = z_gen + STD_PREC(0.1)
+    truth = z_gen + STD_PREC(0.2)
+    data = truth + STD_PREC(0.1)
     populations = Populations.create(mc=Events(z_gen, x_sim), data=data, truth=truth)
     dataset = ArrayDataset(populations.interleave(), batch_size=2)
     calls = 0
@@ -525,7 +521,7 @@ def test_plot_levels_evaluates_generator_once_per_chunk(tmp_path: Path) -> None:
     def generator(z: EventArray) -> EventArray:
         nonlocal calls
         calls += 1
-        return np.ones((len(z), 1), dtype=STANDARD_PRECISION)
+        return np.ones((len(z), 1), dtype=STD_PREC)
 
     detector = tmp_path / "detector.pdf"
     particle = tmp_path / "particle.pdf"
@@ -542,8 +538,8 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
     """Both level figures have the same panel geometry; making the particle
     page much taller adds whitespace without adding information.
     """
-    z_gen = np.array([[-1.0], [0.0], [1.0]], dtype=STANDARD_PRECISION)
-    events = Events(z_gen, z_gen + STANDARD_PRECISION(0.1))
+    z_gen = np.array([[-1.0], [0.0], [1.0]], dtype=STD_PREC)
+    events = Events(z_gen, z_gen + STD_PREC(0.1))
     populations = Populations.create(mc=events, data=z_gen, truth=z_gen)
     dataset = ArrayDataset(populations.interleave(), batch_size=2)
     captured: list[Figure] = []
@@ -553,7 +549,7 @@ def test_plot_levels_uses_the_same_page_height_for_matching_panel_counts(
         captured.extend(figures)
 
     def generator(z: EventArray) -> EventArray:
-        return np.ones((len(z), 1), dtype=STANDARD_PRECISION)
+        return np.ones((len(z), 1), dtype=STD_PREC)
 
     monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", capture)
     plot_levels(
@@ -919,7 +915,7 @@ class TestBaselineOverlays:
         OmniFold's single vector has to reach every panel, and `omnifold_overlay`
         is the only place that is said.
         """
-        weights = np.asarray([0.5, 1.5], dtype=STANDARD_PRECISION)
+        weights = np.asarray([0.5, 1.5], dtype=STD_PREC)
         overlay = omnifold_overlay(weights, 4)
 
         assert len(overlay.weights) == 4
@@ -928,8 +924,8 @@ class TestBaselineOverlays:
 
     def test_the_two_baselines_differ_in_linestyle_as_well_as_colour(self) -> None:
         """Panels are printed in greyscale, where colour alone says nothing."""
-        ibu = ibu_overlay([np.ones(2, dtype=STANDARD_PRECISION)])
-        omnifold = omnifold_overlay(np.ones(2, dtype=STANDARD_PRECISION), 1)
+        ibu = ibu_overlay([np.ones(2, dtype=STD_PREC)])
+        omnifold = omnifold_overlay(np.ones(2, dtype=STD_PREC), 1)
 
         assert ibu.style.color != omnifold.style.color
         assert ibu.style.linestyle != omnifold.style.linestyle
@@ -947,9 +943,9 @@ class TestBaselineOverlays:
         figure = Figure()
         ax = figure.add_subplot(211)
         ax_r = figure.add_subplot(212)
-        nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STANDARD_PRECISION)
-        mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STANDARD_PRECISION)
-        ones = np.ones(4, dtype=STANDARD_PRECISION)
+        nature = np.array([0.1, 0.3, 0.6, 0.8], dtype=STD_PREC)
+        mc = np.array([0.2, 0.4, 0.5, 0.9], dtype=STD_PREC)
+        ones = np.ones(4, dtype=STD_PREC)
 
         _hist_ratio_panel(
             ax,
@@ -987,9 +983,9 @@ class TestBaselineOverlays:
         monkeypatch.setattr("deconvolve.evaluation.plotting._save_pages", _capture_save)
         rng = np.random.default_rng(0)
         dim = 3
-        nature = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-        mc = rng.normal(size=(64, dim)).astype(STANDARD_PRECISION)
-        w = np.ones(64, dtype=STANDARD_PRECISION)
+        nature = rng.normal(size=(64, dim)).astype(STD_PREC)
+        mc = rng.normal(size=(64, dim)).astype(STD_PREC)
+        w = np.ones(64, dtype=STD_PREC)
 
         _plot_level(
             _Level(
@@ -999,10 +995,8 @@ class TestBaselineOverlays:
                 _DETECTOR,
                 None,
                 [
-                    ibu_overlay(
-                        [np.ones(64, dtype=STANDARD_PRECISION) for _ in range(dim)]
-                    ),
-                    omnifold_overlay(np.ones(64, dtype=STANDARD_PRECISION), dim),
+                    ibu_overlay([np.ones(64, dtype=STD_PREC) for _ in range(dim)]),
+                    omnifold_overlay(np.ones(64, dtype=STD_PREC), dim),
                 ],
             ),
             tmp_path / "levels.pdf",

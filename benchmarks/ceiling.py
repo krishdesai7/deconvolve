@@ -12,9 +12,9 @@ import keras
 import numpy as np
 import typer
 from deconvolve.coretypes import (
-    EXTENDED_PRECISION,
+    EXT_PREC,
     LOG2,
-    STANDARD_PRECISION,
+    STD_PREC,
     SUBSTRUCTURE_VARIABLES,
     Split,
     artifacts_dir,
@@ -93,7 +93,7 @@ def _labelled(
         np.concatenate([positive, negative], axis=0),
         np.concatenate(
             [np.ones(shape=len(positive)), np.zeros(shape=len(negative))],
-            dtype=STANDARD_PRECISION,
+            dtype=STD_PREC,
         ),
     )
 
@@ -173,19 +173,17 @@ def _fit_classifier(
     return fit
 
 
-def _likelihood_ratio(
-    model: KerasModel, z: EventArray, /
-) -> NDArray[EXTENDED_PRECISION]:
+def _likelihood_ratio(model: KerasModel, z: EventArray, /) -> NDArray[EXT_PREC]:
     """`p / (1 - p)` from a calibrated classifier, normalized to preserve count.
 
     The normalization matches `train.normalize_weights` so the weights entering
     the metrics below are on the same footing as the ones Deconvolve produces.
     """
     # Widened because float32 cannot represent the upper clip, `1 - _P_CLIP`.
-    p: NDArray[EXTENDED_PRECISION] = (
+    p: NDArray[EXT_PREC] = (
         np.asarray(a=model.predict(z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(EXTENDED_PRECISION)
+        .astype(EXT_PREC)
     )
     # A float32 sigmoid saturates to exactly 1.0 above a logit of ~17, and the
     # ratio there is a division by zero. Clip at float32 resolution rather than
@@ -202,14 +200,14 @@ def _likelihood_ratio(
             100.0 * saturated / len(p),
             _P_CLIP,
         )
-    raw: NDArray[EXTENDED_PRECISION] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
+    raw: NDArray[EXT_PREC] = np.clip(a=p, a_min=_P_CLIP, a_max=1.0 - _P_CLIP)
     raw = raw / (1.0 - raw)
     return raw * (len(raw) / raw.sum())
 
 
 def _weight_stats(w: EventArray, /) -> None:
     """Effective sample size is what a degenerate reweighting destroys first."""
-    ess: STANDARD_PRECISION = w.sum() ** 2 / np.square(w).sum()
+    ess: STD_PREC = w.sum() ** 2 / np.square(w).sum()
     logger.info(
         "  weights: min %.3g  max %.3g  ESS %.0f / %d (%.1f%%)",
         w.min(),
@@ -268,9 +266,7 @@ def diagnostic_b(
         label="w*(z): z_true vs z_gen",
         **kwargs,
     )
-    w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(
-        dtype=STANDARD_PRECISION
-    )
+    w: EventArray = _likelihood_ratio(fit.model, test_pop.mc.z).astype(dtype=STD_PREC)
     _weight_stats(w)
     # Particle level is the level w* was fitted to separate, so a large
     # improvement here is a check that the fit worked, not a result.
@@ -333,15 +329,15 @@ def _run_weights(
     raw_mc: EventArray = (
         np.asarray(a=g.predict(pop.mc.z, batch_size=8192, verbose=0))
         .ravel()
-        .astype(STANDARD_PRECISION)
+        .astype(STD_PREC)
     )
     x, y = _labelled(pop.data, pop.mc.x)
     raw: EventArray = np.concatenate(
-        [np.ones(shape=len(pop.data), dtype=STANDARD_PRECISION), raw_mc]
+        [np.ones(shape=len(pop.data), dtype=STD_PREC), raw_mc]
     )
     w: EventArray = np.asarray(
         a=normalize_weights(jnp.asarray(raw), jnp.asarray(y), jnp.ones_like(a=y)),
-        dtype=STANDARD_PRECISION,
+        dtype=STD_PREC,
     )
     return x, y, w
 
@@ -416,7 +412,7 @@ def diagnostic_c(
     d_out: EventArray = (
         np.asarray(a=fit.model.predict(x_va, batch_size=8192, verbose=0))
         .ravel()
-        .astype(STANDARD_PRECISION)
+        .astype(STD_PREC)
     )
     # Scored with the training loop's own function, so this is `val_d` as
     # `history.npz` defines it and not merely something close to it.
@@ -434,7 +430,7 @@ def diagnostic_c(
     # discriminators, and can come out negative.
     curve: EventArray = np.asarray(
         a=np.load(file=artifacts_dir(run_dir) / "history.npz")["val_d"],
-        dtype=STANDARD_PRECISION,
+        dtype=STD_PREC,
     )
     best_epoch: int = config.best_epoch if epoch is None else epoch
     deconvolve_val_d: float = float(curve[best_epoch])
@@ -531,7 +527,7 @@ def diagnostic_d(
     # indices compares the same physical events at both levels.
     i_nature: NDArray[np.intp] = subsample_indices(seed, n_nature, m)
     i_mc: NDArray[np.intp] = subsample_indices(seed + 1, n_mc, m)
-    ones: EventArray = np.ones(shape=n_mc, dtype=STANDARD_PRECISION)
+    ones: EventArray = np.ones(shape=n_mc, dtype=STD_PREC)
 
     rows: list[tuple[str, EventArray]] = [
         ("unweighted", ones),
@@ -543,7 +539,7 @@ def diagnostic_d(
         rows.append(
             (
                 f"deconvolve {run_dir.name}",
-                np.asarray(a=w[y == 0], dtype=STANDARD_PRECISION),
+                np.asarray(a=w[y == 0], dtype=STD_PREC),
             )
         )
 
