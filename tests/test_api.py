@@ -227,3 +227,9 @@ class TestBaselinesAndFigures:
         nope: Any = "nope"
         with pytest.raises(ValueError, match="detector, particle, losses, selection"):
             _ = result.plot(nope)
+
+
+def test_too_few_events_are_refused_in_terms_a_caller_has() -> None:
+    with pytest.raises(ValueError, match=r"nature.*more events") as caught:
+        _ = unfold(**toy_arrays(n_nature=8), **SMALL)
+    assert "n_samples" not in str(caught.value)

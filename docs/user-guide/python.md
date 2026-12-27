@@ -27,7 +27,7 @@ Every array has one row per event and one column per observable, and the same ob
 
 - Lists, NumPy arrays and DataFrames all work. One-dimensional input is one observable.
 - There can be any number of MC events for each data event.
-- Use whatever units you like. Each observable is standardized for you, by the mean and width of `z_gen`, and the figures are in your units.
+- Use whatever units you like. Each observable is standardized for you, by the mean and width of `z_gen`, and the figures are in your units. The one exception is a large offset with a small spread, such as a Unix time: single precision cannot hold the detail, so you are asked to subtract the offset first.
 - `variables` names the observables. By default they are the columns' names if `z_gen` is a DataFrame, and `dim_0`, `dim_1` and so on if not.
 
 Arrays that do not fit together, or that contain NaN, are refused before anything trains, and the message names the one at fault.

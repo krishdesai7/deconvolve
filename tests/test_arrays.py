@@ -178,6 +178,17 @@ def _constant_once_narrowed(arrays: dict[str, Any]) -> dict[str, Any]:
     return {"z_gen": z_gen}
 
 
+def _coarse_once_narrowed(name: str, /) -> Change:
+    """Near 1.7e9 the package's precision moves in steps of 128."""
+
+    def change(arrays: dict[str, Any]) -> dict[str, Any]:
+        changed = {key: a * 100.0 for key, a in arrays.items()}
+        changed[name] = changed[name] + 1.7e9
+        return changed
+
+    return change
+
+
 _BAD_INPUT: list[tuple[Change, str]] = [
     (lambda a: {"x_sim": a["x_sim"][:-1]}, r"z_gen has 900 rows.*x_sim has 899"),
     (lambda a: {"z_truth": a["z_truth"][:-1]}, r"600 rows.*z_truth has 599"),
@@ -189,6 +200,8 @@ _BAD_INPUT: list[tuple[Change, str]] = [
     (_overflowing, r"z_gen.*1 row"),
     (_constant, r"dim_1.*constant"),
     (_constant_once_narrowed, r"dim_1.*constant"),
+    (_coarse_once_narrowed("z_gen"), r"z_gen.*dim_0.*steps of 128.*offset"),
+    (_coarse_once_narrowed("x_data"), r"x_data.*dim_0.*steps of 128.*offset"),
     (lambda _: {"variables": ["a"]}, r"1 name.*2 features"),
     (lambda _: {"variables": ["a", "a"]}, r"duplicate"),
     (lambda _: {"variables": "ab"}, r"variables.*list"),
@@ -213,6 +226,13 @@ def test_bad_input_is_named(change: Change, match: str) -> None:
     changed: dict[str, Any] = {**arrays, **change(arrays)}
     with pytest.raises(ValueError, match=match):
         _ = coerce_events(**changed)
+
+
+def test_one_far_outlier_does_not_make_a_column_coarse() -> None:
+    arrays = toy_arrays()
+    arrays["x_data"][0] = 1e9
+    raw, _ = coerce_events(**arrays)
+    assert raw.x_data.max() == pytest.approx(1e9)
 
 
 def test_every_level_is_scaled_by_z_gen() -> None:

@@ -66,6 +66,8 @@ class TestConfig:
         [
             ({"colour": "red"}, TypeError),
             ({"log_level": "loud"}, ValueError),
+            ({"log_level": 15}, ValueError),
+            ({"log_level": 1.5}, ValueError),
             ({"latex": "maybe"}, ValueError),
         ],
         ids=str,
@@ -127,3 +129,8 @@ def test_isolated_phases_stay_apart() -> None:
         assert [p.name for p in recorder.records] == ["inner", "later"]
     finally:
         timing.enable(False)
+
+
+def test_the_logging_modules_own_levels_are_accepted() -> None:
+    with Config(log_level=logging.INFO):
+        assert current().log_level == "info"

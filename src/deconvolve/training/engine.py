@@ -395,7 +395,7 @@ def _check_class_counts(splits: DatasetSplits, /) -> None:
         raise ValueError(
             f"every split needs at least {_MIN_PER_CLASS} nature and "
             f"{_MIN_PER_CLASS} MC events, but this sample has {found}. "
-            "Raise n_samples or adjust mc_ratio."
+            "It needs more events of whichever is short."
         )
     batch_size: int = splits.train.batch_size
     for label, count in zip(("nature", "MC"), counts["train"], strict=True):

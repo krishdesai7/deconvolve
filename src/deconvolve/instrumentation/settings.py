@@ -46,26 +46,29 @@ def replace_current(settings: Settings, /) -> Settings:
     return previous
 
 
+def _level_name(value: str | int, /) -> str:
+    """A logging level's name, given that or the number `logging` has for it."""
+    for name, number in logging.getLevelNamesMapping().items():
+        if value == number or (isinstance(value, str) and value.upper() == name):
+            return name.lower()
+    raise ValueError(f"log_level must be a logging level, not {value!r}")
+
+
 def _changed(
     settings: Settings,
     /,
     *,
     progress: bool | None,
-    log_level: str | None,
+    log_level: str | int | None,
     latex: bool | Literal["auto"] | None,
     timing: bool | None,
 ) -> Settings:
     """`settings` with the options that are not `None` replaced."""
-    if (
-        log_level is not None
-        and log_level.upper() not in logging.getLevelNamesMapping()
-    ):
-        raise ValueError(f"log_level must be a logging level, not {log_level!r}")
     if latex is not None and latex not in {True, False, "auto"}:
         raise ValueError(f"latex must be True, False or 'auto', not {latex!r}")
     return Settings(
         progress=settings.progress if progress is None else progress,
-        log_level=settings.log_level if log_level is None else log_level,
+        log_level=settings.log_level if log_level is None else _level_name(log_level),
         latex=settings.latex if latex is None else latex,
         timing=settings.timing if timing is None else timing,
     )
@@ -89,7 +92,8 @@ class Config(ContextDecorator):
 
     Args:
         progress: Show a progress bar while training, in a terminal or notebook.
-        log_level: The level of the `deconvolve` logger, and no other.
+        log_level: The level of the `deconvolve` logger, and no other: a name
+            such as `"info"`, or `logging.INFO`.
         latex: Whether figures are typeset with LaTeX. `"auto"` uses it if it
             is installed.
         timing: Record how long each phase takes, for `save` to write.
@@ -102,7 +106,7 @@ class Config(ContextDecorator):
         self,
         *,
         progress: bool | None = None,
-        log_level: str | None = None,
+        log_level: str | int | None = None,
         latex: bool | Literal["auto"] | None = None,
         timing: bool | None = None,
     ) -> None:
@@ -123,7 +127,7 @@ class Config(ContextDecorator):
         cls,
         *,
         progress: bool | None = None,
-        log_level: str | None = None,
+        log_level: str | int | None = None,
         latex: bool | Literal["auto"] | None = None,
         timing: bool | None = None,
     ) -> None:

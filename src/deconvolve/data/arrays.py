@@ -16,6 +16,7 @@ from ..coretypes import EXTENDED_PRECISION, STANDARD_PRECISION, Events, Populati
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from typing import Final
 
     from numpy.typing import NDArray
 
@@ -24,6 +25,10 @@ if TYPE_CHECKING:
 
 type Scale = tuple[tuple[STANDARD_PRECISION, STANDARD_PRECISION], ...]
 """Each column's `(mu, sigma)`: `physical = standardized * sigma + mu`."""
+
+
+_COARSEST_STEP: Final = 0.01
+"""The largest rounding step a column may have, as a fraction of its width."""
 
 
 class RawEvents(NamedTuple):
@@ -206,14 +211,7 @@ def coerce_events(
             "z_truth": _column_names(z_truth),
         }
     )
-    for i, name in enumerate(iterable=names):
-        column: EventArray = raw.z_gen[:, i]
-        if column.min() == column.max():
-            raise ValueError(
-                f"z_gen's column {name!r} is constant at the package's precision "
-                f"({np.dtype(STANDARD_PRECISION)}), so it cannot be standardized; "
-                "drop it, or subtract a large offset first"
-            )
+    _check_detail(raw, names)
     return raw, names
 
 
@@ -235,6 +233,41 @@ def _mean_and_width(
         return mu, sigma
     wide: NDArray[EXTENDED_PRECISION] = column.astype(EXTENDED_PRECISION)
     return STANDARD_PRECISION(wide.mean()), STANDARD_PRECISION(wide.std())
+
+
+def _check_step(sample: str, name: str, column: EventArray, width: float, /) -> None:
+    """Refuse a column that rounding has left with only a few distinct values.
+
+    Near 1.7e9 `float32` moves in steps of 128, which is no use to an observable
+    whose width is 100.
+    """
+    # The median, since one outlier's own rounding does no harm.
+    typical = STANDARD_PRECISION(np.median(np.abs(column)))
+    step = float(np.spacing(typical))
+    if step > _COARSEST_STEP * width:
+        raise ValueError(
+            f"{sample}'s column {name!r} loses its detail at the package's "
+            f"precision ({np.dtype(STANDARD_PRECISION)}): values near "
+            f"{float(typical):.3g} are stored in steps of {step:.3g}, and z_gen's "
+            f"width is {width:.3g}; subtract a large offset from it at every level "
+            "first"
+        )
+
+
+def _check_detail(raw: RawEvents, names: tuple[str, ...], /) -> None:
+    """Refuse a column the package's precision is too coarse for."""
+    for i, name in enumerate(iterable=names):
+        column: EventArray = raw.z_gen[:, i]
+        if column.min() == column.max():
+            raise ValueError(
+                f"z_gen's column {name!r} is constant at the package's precision "
+                f"({np.dtype(STANDARD_PRECISION)}), so it cannot be standardized; "
+                "drop it, or subtract a large offset first"
+            )
+        width = float(column.astype(EXTENDED_PRECISION).std())
+        for sample, array in raw._asdict().items():
+            if array is not None:
+                _check_step(sample, name, array[:, i], width)
 
 
 def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:

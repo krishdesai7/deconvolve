@@ -276,7 +276,7 @@ class Unfolding:
             result: IBUResult = fit_ibu(
                 split_populations(self._sample.splits),
                 self._sample.variables,
-                n_iterations=n_iterations,
+                n_iterations=_count("n_iterations", n_iterations),
                 purity_threshold=STANDARD_PRECISION(purity_threshold),
             )
         self._ran_ibu = _Ran(result, recorder)
@@ -347,7 +347,8 @@ class Unfolding:
         metrics: dict[str, Any] | None = self._metrics if truth else None
         with session(self._saving_recorder()) as recorder:
             run_dir: Path = self._write_run(target, metrics)
-            if shown:
+            # A copy brings the old ones along, which `observables={}` drops.
+            if shown or read_observables(run_dir):
                 _ = write_observables(run_dir, shown)
             # Absolute, since the caller may change directory before the next use.
             self._run_dir = run_dir.resolve()

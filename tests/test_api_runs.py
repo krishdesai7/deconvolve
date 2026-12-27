@@ -185,7 +185,8 @@ class TestBaselines:
     ) -> None:
         monkeypatch.setattr(omnifold_host, "unfold", stub_omnifold)
         result = _fresh()
-        ibu, omnifold = result.ibu(n_iterations=2), result.omnifold()
+        iterations: Any = np.int64(2)  # as `for n in np.arange(...)` gives
+        ibu, omnifold = result.ibu(n_iterations=iterations), result.omnifold()
         run_dir = result.save(tmp_path / "run", plots=False)
 
         artifacts = run_dir / "artifacts"
@@ -234,6 +235,14 @@ class TestObservables:
         assert read_observables(run_dir) == GIVEN
         axes = load(run_dir).plot("detector").figures[0].axes
         assert "Mass" in [ax.get_title() for ax in axes]
+
+    def test_a_copy_can_drop_them(self, result: Unfolding, tmp_path: Path) -> None:
+        run_dir = result.save(tmp_path / "run", plots=False, observables=GIVEN)
+        again = load(run_dir)
+        kept = again.save(tmp_path / "kept", plots=False)
+        assert read_observables(kept) == GIVEN
+        dropped = load(run_dir).save(tmp_path / "bare", plots=False, observables={})
+        assert read_observables(dropped) == {}
 
     def test_plotting_with_them_writes_nothing(
         self, result: Unfolding, tmp_path: Path
