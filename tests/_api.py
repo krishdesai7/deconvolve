@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-from deconvolve.coretypes import CACHE_FILENAMES, STANDARD_PRECISION
+from deconvolve.coretypes import CACHE_FILENAMES, STD_PREC
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,4 +59,4 @@ def write_jet_cache(cache_dir: Path, n: int, /) -> Path:
 
 def stub_omnifold(**kwargs: Any) -> EventArray:
     """Stand in for the TensorFlow worker."""
-    return np.ones(len(kwargs["z_target"]), dtype=STANDARD_PRECISION)
+    return np.ones(len(kwargs["z_target"]), dtype=STD_PREC)

@@ -40,10 +40,9 @@ from .runs import apply_to_runs, warn_if_no_joint
 from .tables import render_metrics
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Final
 
-__all__: Final[Sequence[str]] = (
+__all__: Final = (
     "ALPHA_DECONVOLVE",
     "ALPHA_FILL",
     "COLOR_DECONVOLVE",

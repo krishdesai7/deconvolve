@@ -9,6 +9,7 @@ from deconvolve.baselines import fit_ibu, fit_omnifold, omnifold_host
 from deconvolve.cli import app
 from deconvolve.coretypes import (
     DEFAULT_PURITY_THRESHOLD,
+    ArrayData,
     MissingTruthError,
     Split,
     UnfoldingPopulations,
@@ -31,7 +32,9 @@ pytestmark = pytest.mark.slow
 def sample() -> Sample:
     arrays = toy_arrays()
     raw, names = coerce_events(arrays["z_gen"], arrays["x_sim"], arrays["x_data"])
-    return sample_from_events(raw, names, batch_size=64, data_seed=42)
+    return sample_from_events(
+        raw, ArrayData(variables=names), batch_size=64, data_seed=42
+    )
 
 
 @pytest.fixture(scope="module")

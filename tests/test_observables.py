@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 from deconvolve.coretypes import (
     JET_OBS,
-    STANDARD_PRECISION,
+    STD_PREC,
+    ArrayData,
     DatasetName,
+    JetData,
     Observable,
     describe,
     read_observables,
@@ -34,16 +36,14 @@ if TYPE_CHECKING:
     from deconvolve.data import Sample
 
 
-def _sample(variables: tuple[str, ...], dataset: DatasetName) -> Sample:
+def _sample(dataset: ArrayData | JetData) -> Sample:
     raw, _ = coerce_events(**toy_arrays())
-    return sample_from_events(
-        raw, variables, batch_size=64, data_seed=0, dataset=dataset
-    )
+    return sample_from_events(raw, dataset, batch_size=64, data_seed=0)
 
 
 def _panel(sample: Sample, given: Mapping[str, Observable], i: int) -> Any:
     test = sample.splits.test.as_arrays().partition()
-    weights = np.ones(len(test.mc), dtype=STANDARD_PRECISION)
+    weights = np.ones(len(test.mc), dtype=STD_PREC)
     level = plotting._Level(
         test.data,
         test.mc.x,
@@ -100,7 +100,7 @@ def test_descriptions_round_trip(tmp_path: Path) -> None:
 
 
 def test_an_undescribed_column_shows_its_whole_range_in_its_own_units() -> None:
-    panel, test = _panel(_sample(("m", "w"), DatasetName.arrays), {}, 0)
+    panel, test = _panel(_sample(ArrayData(variables=("m", "w"))), {}, 0)
     assert len(panel.bins) == 51
     assert (panel.title, panel.xlabel) == ("m", "m")
     # The toy is centred on 50; standardized it would be centred on 0.
@@ -113,13 +113,13 @@ def test_an_undescribed_column_shows_its_whole_range_in_its_own_units() -> None:
 
 def test_a_description_decides_the_panel() -> None:
     given = {"w": Observable(title="Width", symbol="$w$", xlim=(45, 55), bins=10)}
-    panel, _ = _panel(_sample(("m", "w"), DatasetName.arrays), given, 1)
+    panel, _ = _panel(_sample(ArrayData(variables=("m", "w"))), given, 1)
     assert (panel.title, panel.xlabel) == ("Width", "$w$")
     np.testing.assert_allclose(panel.bins, np.linspace(45, 55, 11))
 
 
 def test_a_jet_panel_is_what_it_was() -> None:
-    panel, _ = _panel(_sample(("m", "w"), DatasetName.jets), {}, 0)
+    panel, _ = _panel(_sample(JetData(variables=("m", "w"))), {}, 0)
     assert (panel.title, panel.xlabel) == ("Jet Mass", r"$m$ [GeV]")
     np.testing.assert_allclose(panel.bins, np.linspace(0, 75, 21))
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     Events,
     Populations,
     Resample,
@@ -359,11 +359,11 @@ def test_weighted_means_are_the_unfolded_mean_per_run() -> None:
 
 def _populations(n: int = 400, seed: int = 0) -> Populations:
     rng: np.random.Generator = np.random.default_rng(seed=seed)
-    z_gen: EventArray = rng.normal(size=(n, 2)).astype(dtype=STANDARD_PRECISION)
-    z_true: EventArray = rng.normal(size=(n, 2)).astype(dtype=STANDARD_PRECISION)
+    z_gen: EventArray = rng.normal(size=(n, 2)).astype(dtype=STD_PREC)
+    z_true: EventArray = rng.normal(size=(n, 2)).astype(dtype=STD_PREC)
     return Populations(
-        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=STANDARD_PRECISION)),
-        data=(z_true + 0.1).astype(dtype=STANDARD_PRECISION),
+        mc=Events(z=z_gen, x=(z_gen + 0.1).astype(dtype=STD_PREC)),
+        data=(z_true + 0.1).astype(dtype=STD_PREC),
         truth=z_true,
     )
 
@@ -806,7 +806,7 @@ class TestRunCell:
         )
 
         def unit_weights(_g: object, z_gen: EventArray, **_kw: object) -> EventArray:
-            return np.ones(shape=len(z_gen), dtype=STANDARD_PRECISION)
+            return np.ones(shape=len(z_gen), dtype=STD_PREC)
 
         monkeypatch.setattr(
             target=deconvolve.evaluation.runs,
@@ -1009,7 +1009,7 @@ class TestCollect:
             # the bootstrap axis.
             weights: EventArray = np.exp(
                 (alpha[b] + beta[s]) * tilt + 0.01 * rng.normal(size=n_eval),
-                dtype=STANDARD_PRECISION,
+                dtype=STD_PREC,
             )
             _write_cell(tmp_path, spec, index, weights)
 

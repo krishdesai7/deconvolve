@@ -1,16 +1,14 @@
-"""Device-resident training data, the third form alongside `Populations`/`ZXY`.
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
+"""Device-resident training data.
 
-`Populations` is the physics form and `ZXY` the transport form; both are host
-NumPy, because they feed Matplotlib, npz I/O and the IBU baseline. This module
-is the training form: `DeviceSplits.from_splits` is the single host-to-device
-transfer of a run, and after it no batch crosses the boundary again.
+Both Populations and ZXY are host NumPy, because they feed Matplotlib, npz I/O and the
+IBU baseline. `DeviceSplits.from_splits` is the single host-to-device transfer of a run.
 
-All three forms live under `deconvolve.data` because they are all the dataset,
-just at different points in its trip to the accelerator. Both splits are laid
-out for a single fused XLA program: the train split stays flat and is gathered
-by index inside a `lax.scan`, so XLA fuses the gather into the first `Dense`;
-the eval splits are pre-batched with a mask, so evaluation scans with no
-gather at all and still sees every event exactly once.
+Both splits are laid out for a single fused XLA program: the train split stays flat and
+is gathered by index inside `lax.scan`, so XLA fuses the gather into the `Dense`. The
+eval splits are pre-batched with a mask, so evaluation scans with no gather at all and
+still sees every event exactly once.
 """
 
 from __future__ import annotations
@@ -22,44 +20,40 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax
 import jax.numpy as jnp
 
-from ..coretypes import STANDARD_PRECISION
-from ..coretypes.shapes import static_jaxtyping
+from ..coretypes import STD_PREC
 
 if TYPE_CHECKING:
-    from typing import Final, Self
+    from typing import Any, Final, Self
 
-    from jaxtyping import Array, Float, Int, PRNGKeyArray
+    from jax import Array
+    from shape_extensions import IntVar
 
     from ..coretypes import ZXY, DatasetSplits, EventArray
 
-DEFAULT_EVAL_BATCH_SIZE: Final[int] = 8192
 """Evaluation batch size.
 
-Evaluation is forward-only and its batching is not part of the training
-contract, so it uses a wider batch than training to keep the scan short.
+Evaluation is forward-only and its batching is not part of the training contract, so it
+uses a wider batch than training to keep the scan short.
 """
+DEFAULT_EVAL_BATCH_SIZE: Final = 8192
 
-# This module is the one host->device seam of a run, which makes it the one
-# place where the dtype pin is worth enforcing rather than merely annotating.
-# `STANDARD_PRECISION` is otherwise an author-time contract that the data sources
-# honour by narrowing; a further caller building `Populations` out of raw
-# float64 is not something the checkers would catch, and JAX truncates the
-# arrays here regardless -- loudly for the ones that name a dtype, silently for
-# the ones that do not. Naming it makes the truncation the intent.
+# This module is the one host->device seam of a run, so the dtype pin is worth enforcing
+# rather than just annotating. `STD_PREC` is otherwise an author-time contract
+# that data sources honour by narrowing.
 
 
 @partial(jax.tree_util.register_dataclass, data_fields=["z", "x", "y"], meta_fields=[])
 @dataclass(frozen=True, eq=False, slots=True)
-class TrainSplit:
+class TrainSplit[N: IntVar, D: IntVar]:
     """A flat, device-resident split, gathered by index inside the scan.
 
-    Labels are promoted from `np.ubyte` to the compute dtype once, here, rather
-    than in every `1 - y` inside the trace.
+    Labels are promoted from `np.ubyte` to the compute dtype once, here, rather than in
+    every `1 - y` inside the trace.
     """
 
-    z: Float[Array, "n d"]
-    x: Float[Array, "n d"]
-    y: Float[Array, " n"]
+    z: Array[[N, D]]
+    x: Array[[N, D]]
+    y: Array[[N]]
 
     @property
     def n(self) -> int:
@@ -68,9 +62,9 @@ class TrainSplit:
     @classmethod
     def from_zxy(cls, data: ZXY, /) -> Self:
         return cls(
-            z=jnp.asarray(data.z, dtype=STANDARD_PRECISION),
-            x=jnp.asarray(data.x, dtype=STANDARD_PRECISION),
-            y=jnp.asarray(data.y, dtype=STANDARD_PRECISION),
+            z=jnp.asarray(a=data.z, dtype=STD_PREC),
+            x=jnp.asarray(a=data.x, dtype=STD_PREC),
+            y=jnp.asarray(a=data.y, dtype=STD_PREC),
         )
 
 
@@ -80,20 +74,19 @@ class TrainSplit:
     meta_fields=[],
 )
 @dataclass(frozen=True, eq=False, slots=True)
-class EvalSplit:
+class EvalSplit[NB: IntVar, B: IntVar, D: IntVar]:
     """A pre-batched device-resident split; padding rows carry `mask == 0`."""
 
-    z: Float[Array, "nb bs d"]
-    x: Float[Array, "nb bs d"]
-    y: Float[Array, "nb bs"]
-    mask: Float[Array, "nb bs"]
+    z: Array[[NB, B, D]]
+    x: Array[[NB, B, D]]
+    y: Array[[NB, B]]
+    mask: Array[[NB, B]]
 
     @property
     def n_batches(self) -> int:
         return self.z.shape[0]
 
     @classmethod
-    @static_jaxtyping("padded")
     def from_zxy(cls, data: ZXY, /, *, batch_size: int) -> Self:
         n: int = len(data)
         size: int = min(batch_size, n)
@@ -101,26 +94,25 @@ class EvalSplit:
         pad: int = n_batches * size - n
         dim: int = data.z.shape[1]
 
-        @static_jaxtyping("nb bs d")
-        def _pad2d(arr: EventArray) -> Float[Array, "nb bs d"]:
+        def _pad2d(arr: EventArray) -> Array[[NB, B, D]]:
             # Edge padding repeats a real row; `mask` keeps it out of every
             # sum, so the value only has to be finite.
-            flat: Float[Array, "padded d"] = jnp.pad(
-                array=jnp.asarray(a=arr, dtype=STANDARD_PRECISION),
+            flat: Array[[NB * B, D]] = jnp.pad(  # ty: ignore[unsupported-operator]
+                array=jnp.asarray(a=arr, dtype=STD_PREC),
                 pad_width=((0, pad), (0, 0)),
                 mode="edge",
             )
             return flat.reshape(n_batches, size, dim)
 
-        y: Float[Array, " padded"] = jnp.pad(
-            array=jnp.asarray(a=data.y, dtype=STANDARD_PRECISION),
+        y: Array[[NB * B]] = jnp.pad(  # ty: ignore[unsupported-operator]
+            array=jnp.asarray(a=data.y, dtype=STD_PREC),
             pad_width=(0, pad),
             mode="edge",
         )
-        mask: Float[Array, " padded"] = jnp.concatenate(
+        mask: Array[[NB * B]] = jnp.concatenate(  # ty: ignore[unsupported-operator]
             arrays=[
-                jnp.ones(shape=n, dtype=STANDARD_PRECISION),
-                jnp.zeros(shape=pad, dtype=STANDARD_PRECISION),
+                jnp.ones(shape=n, dtype=STD_PREC),
+                jnp.zeros(shape=pad, dtype=STD_PREC),
             ]
         )
         return cls(
@@ -131,12 +123,13 @@ class EvalSplit:
         )
 
 
-class DeviceSplits(NamedTuple):
+class DeviceSplits[D: IntVar](NamedTuple):
     """The whole dataset on device, plus the seed that drives batch order."""
 
-    train: TrainSplit
-    val: EvalSplit
-    test: EvalSplit
+    # All splits share the feature dimension. Each eval split clamps its own batch size.
+    train: TrainSplit[Any, D]
+    val: EvalSplit[Any, Any, D]
+    test: EvalSplit[Any, Any, D]
     data_seed: int
 
     @classmethod
@@ -149,8 +142,7 @@ class DeviceSplits(NamedTuple):
     ) -> Self:
         """Move a host `DatasetSplits` to device. The one H2D transfer.
 
-        The train split stays flat: its batching is decided per epoch by
-        `train_indices`.
+        The train split stays flat: batching is decided per epoch by `train_indices`.
         """
         return cls(
             train=TrainSplit.from_zxy(splits.train.as_arrays()),
@@ -165,9 +157,7 @@ class DeviceSplits(NamedTuple):
 def grouping(n: int, batch_size: int, n_disc_steps: int) -> tuple[int, int]:
     """Split one pass over `n` events into `(groups, disc steps per group)`.
 
-    `n_disc_steps` is clamped to the number of whole batches available. A split
-    too small to fill one group still trains -- it becomes a single group with
-    every batch in it, and one generator update.
+    `n_disc_steps` is clamped to the number of whole batches available.
     """
     n_batches: int = n // batch_size
     if n_batches < 1:
@@ -179,32 +169,28 @@ def grouping(n: int, batch_size: int, n_disc_steps: int) -> tuple[int, int]:
     return n_batches // per_group, per_group
 
 
-@static_jaxtyping("groups disc batch n")
 def train_indices(
-    key: PRNGKeyArray, n: int, batch_size: int, n_disc_steps: int
-) -> Int[Array, "groups disc batch"]:
-    """One epoch's batch order, grouped so the update rhythm is structural.
+    key: Array[[]], n: int, batch_size: int, n_disc_steps: int
+) -> Array[[int, int, int]]:
+    """One epoch's batch order with shape `(groups, steps per group, batch size)`.
 
-    Each group is `n_disc_steps` discriminator batches; the generator updates
-    once per group, on the group's first batch. The tail that does not fill a
-    whole group is dropped. Because the permutation is redrawn every epoch, it
-    is a different random tail each pass.
+    Each group is `n_disc_steps` discriminator batches; generator updates once per group
+    on the group's first batch. A tail that doesn't fill a whole group is dropped.
+    Because the permutation is redrawn every epoch, it is a different pass.
     """
     groups, per_group = grouping(n, batch_size, n_disc_steps)
     keep: int = groups * per_group * batch_size
-    order: Int[Array, " n"] = jax.random.permutation(key, x=n)
+    order: Array[[int]] = jax.random.permutation(key, x=n)
     return order[:keep].reshape(groups, per_group, batch_size)
 
 
-@static_jaxtyping("b d")
-def gather(
-    split: TrainSplit, idx: Int[Array, " b"], /
-) -> tuple[Float[Array, "b d"], Float[Array, "b d"], Float[Array, " b"]]:
+def gather[N: IntVar, D: IntVar, B: IntVar](
+    split: TrainSplit[N, D], idx: Array[[B]], /
+) -> tuple[Array[[B, D]], Array[[B, D]], Array[[B]]]:
     """Pull one batch out of the flat split, fused into the first matmul.
 
     Returns:
-        The batch's particle-level features, detector-level features and
-        labels.
+        The batch's particle-level features, detector-level features and labels.
     """
     return (
         jnp.take(a=split.z, indices=idx, axis=0),

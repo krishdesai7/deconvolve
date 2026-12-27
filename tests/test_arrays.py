@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import STANDARD_PRECISION, Split
+from deconvolve.coretypes import STD_PREC, Split
 from deconvolve.data import coerce_events, split_events, standardize
 
 from tests._api import toy_arrays
@@ -55,7 +55,7 @@ def test_any_real_input_becomes_the_package_precision(
     )
     assert raw.z_truth is not None
     for array in (raw.z_gen, raw.x_sim, raw.x_data, raw.z_truth):
-        assert array.dtype == STANDARD_PRECISION
+        assert array.dtype == STD_PREC
         assert array.flags.c_contiguous
     assert names == ("dim_0", "dim_1")
 
@@ -70,7 +70,7 @@ def test_one_dimensional_input_is_one_feature() -> None:
 
 def test_later_edits_do_not_reach_the_events() -> None:
     arrays = toy_arrays()
-    z_gen = arrays["z_gen"].astype(STANDARD_PRECISION)
+    z_gen = arrays["z_gen"].astype(STD_PREC)
     raw, _ = coerce_events(z_gen, arrays["x_sim"], arrays["x_data"])
     before = raw.z_gen.copy()
     z_gen[:] = 0
@@ -140,7 +140,7 @@ def test_any_unit_can_be_standardized(unit: float) -> None:
         assert before is not None
         assert after is not None
         np.testing.assert_allclose(after, before, atol=1e-3)
-    assert {type(value) for column in scale for value in column} == {STANDARD_PRECISION}
+    assert {type(value) for column in scale for value in column} == {STD_PREC}
 
 
 def test_dataframes_may_name_their_levels_differently() -> None:

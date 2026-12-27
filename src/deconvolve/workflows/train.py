@@ -10,6 +10,8 @@ from ..coretypes import (
     OBSERVABLES_FILE,
     RUN_CONFIG_FILE,
     DatasetName,
+    GaussianParams,
+    JetData,
     Objective,
     VarInfo,
     artifacts_dir,
@@ -95,10 +97,10 @@ def var_info(
     `None` for a Gaussian toy that nobody has described, which gets the
     dimension-numbered panels instead.
     """
-    if sample.dataset == DatasetName.gaussian and not given:
+    if isinstance(sample.dataset, GaussianParams) and not given:
         return None
     described: dict[str, Observable] = describe(
-        sample.dataset, sample.variables, given or {}
+        sample.dataset.name, sample.variables, given or {}
     )
     return [
         VarInfo(name=name, observable=described[name], mu=float(mu), sigma=float(sigma))
@@ -195,7 +197,7 @@ def draw_figures(
                 baselines=baselines,
                 # Only the jets have an order of their own to be shown in.
                 variables=(
-                    sample.variables if sample.dataset == DatasetName.jets else None
+                    sample.variables if isinstance(sample.dataset, JetData) else None
                 ),
             )
         plot_losses(history, save_path=artifacts / "losses.pdf", objective=objective)

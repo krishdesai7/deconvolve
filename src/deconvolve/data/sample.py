@@ -13,13 +13,14 @@ import numpy as np
 
 from ..coretypes import (
     ARTIFACTS_DIR,
-    STANDARD_PRECISION,
-    DatasetName,
+    STD_PREC,
+    ArrayData,
+    GaussianParams,
+    JetData,
     MissingTruthError,
     artifacts_dir,
 )
 from .arrays import RawEvents, standardize
-from .config import gaussian_config_from_params
 from .datasets import DeconvolveDataset, split_events
 from .jets import load_jet_events
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Final
 
-    from ..coretypes import DatasetSplits, GaussianConfig, GaussianParams, RunConfig
+    from ..coretypes import Dataset, DatasetSplits, RunConfig
     from .arrays import Scale
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -46,31 +47,32 @@ class Sample(NamedTuple):
             these are the physical values.
         scale: What takes `standardized` back to `raw`, per column.
         splits: `standardized`, shuffled and cut into train, val and test.
-        variables: The columns' names.
-        gaussian_params: Present exactly when `dataset` is Gaussian.
+        dataset: What `config.json` records about where the events come from.
     """
 
     raw: RawEvents
     standardized: RawEvents
     scale: Scale
     splits: DatasetSplits
-    dataset: DatasetName
-    variables: tuple[str, ...]
-    gaussian_params: GaussianParams | None = None
+    dataset: Dataset
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        """The columns' names."""
+        return self.dataset.variable_names
 
     @property
     def dim(self) -> int:
         """How many features the events have."""
-        return len(self.variables)
+        return self.dataset.dim
 
 
 def sample_from_events(
     raw: RawEvents,
-    variables: tuple[str, ...],
+    dataset: Dataset,
     *,
     batch_size: int,
     data_seed: int,
-    dataset: DatasetName = DatasetName.arrays,
 ) -> Sample:
     """Standardize and split events in physical units."""
     standardized, scale = standardize(raw)
@@ -80,7 +82,6 @@ def sample_from_events(
         scale=scale,
         splits=split_events(standardized, batch_size, data_seed),
         dataset=dataset,
-        variables=variables,
     )
 
 
@@ -95,15 +96,14 @@ def jet_sample(
     """The jets, downloaded first if they are not cached."""
     return sample_from_events(
         load_jet_events(n_samples, variables=variables, mc_ratio=mc_ratio),
-        variables,
+        JetData(variables=variables),
         batch_size=batch_size,
         data_seed=data_seed,
-        dataset=DatasetName.jets,
     )
 
 
 def gaussian_sample(
-    params: GaussianConfig,
+    params: GaussianParams,
     *,
     n_samples: int,
     mc_ratio: float,
@@ -114,18 +114,16 @@ def gaussian_sample(
     raw: RawEvents = DeconvolveDataset(batch_size, data_seed).gaussian_events(
         params, n_samples, mc_ratio
     )
-    unscaled: tuple[STANDARD_PRECISION, STANDARD_PRECISION] = (
-        STANDARD_PRECISION(0),
-        STANDARD_PRECISION(1),
+    unscaled: tuple[STD_PREC, STD_PREC] = (
+        STD_PREC(0),
+        STD_PREC(1),
     )
     return Sample(
         raw=raw,
         standardized=raw,
         scale=(unscaled,) * params.dim,
         splits=split_events(raw, batch_size, data_seed),
-        dataset=DatasetName.gaussian,
-        variables=tuple(f"dim_{i}" for i in range(params.dim)),
-        gaussian_params=params.to_params(),
+        dataset=params,
     )
 
 
@@ -152,7 +150,7 @@ def check_truth(config: RunConfig, run_dir: Path) -> None:
 
     Only a user's own arrays can lack one.
     """
-    if config.dataset != DatasetName.arrays:
+    if not isinstance(config.dataset, ArrayData):
         return
     with np.load(file=_events_path(run_dir), allow_pickle=False) as saved:
         if "z_truth" not in saved.files:
@@ -176,19 +174,19 @@ def load_events(run_dir: Path, /) -> RawEvents:
 
 def load_sample(config: RunConfig, run_dir: Path) -> Sample:
     """Rebuild exactly the events a run was trained on."""
-    logger.info("Loading dataset: %s", config.dataset)
-    if config.dataset == DatasetName.gaussian:
+    logger.info("Loading dataset: %s", config.dataset.name)
+    if isinstance(config.dataset, GaussianParams):
         return gaussian_sample(
-            gaussian_config_from_params(config.require_gaussian_params()),
+            config.dataset,
             n_samples=config.n_samples,
             mc_ratio=config.mc_ratio,
             batch_size=config.batch_size,
             data_seed=config.data_seed,
         )
-    if config.dataset == DatasetName.jets:
+    if isinstance(config.dataset, JetData):
         return jet_sample(
             # In the recorded order: a permuted list is a different dataset.
-            config.variable_names,
+            config.dataset.variables,
             n_samples=config.n_samples,
             mc_ratio=config.mc_ratio,
             batch_size=config.batch_size,
@@ -196,7 +194,7 @@ def load_sample(config: RunConfig, run_dir: Path) -> Sample:
         )
     return sample_from_events(
         load_events(run_dir),
-        config.variable_names,
+        config.dataset,
         batch_size=config.batch_size,
         data_seed=config.data_seed,
     )

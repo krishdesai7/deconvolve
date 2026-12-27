@@ -18,7 +18,6 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from importlib import resources
 from typing import TYPE_CHECKING, NamedTuple, cast
 
-import msgspec
 import numpy as np
 
 from ..coretypes import (
@@ -27,8 +26,10 @@ from ..coretypes import (
     JET_VARIABLE_GROUPS,
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
-    DatasetName,
+    GaussianParams,
+    JetData,
     artifacts_dir,
+    config_to_builtins,
     describe,
     display_order,
     figure_pages,
@@ -195,7 +196,7 @@ def _variables_cell(names: Sequence[str], labels: Labels, /) -> str:
 
 
 def _gaussian_params_cell(params: Mapping[str, Any], /) -> str:
-    """A Gaussian run's `dim`/`mu_*`/`cov_*` as text.
+    """A Gaussian run's means and covariances as text.
 
     There is no scalar slot for a mean vector or a covariance matrix, so the whole dict
     is rendered `key=value` and spans the row like `variables` does for a jet run.
@@ -253,6 +254,21 @@ def _wide_lines(entries: Mapping[str, Any], labels: Labels, /) -> list[str]:
         if key in entries
     )
     return lines
+
+
+def _report_settings(config: RunConfig) -> dict[str, Any]:
+    """Give the dataset name and dimension scalar cells and its payload a wide row."""
+    entries = config_to_builtins(config)
+    dataset = entries["dataset"]
+    entries["dataset"] = config.dataset.name.value
+    entries["dim"] = config.dim
+    if isinstance(config.dataset, GaussianParams):
+        entries["gaussian_params"] = {
+            k: v for k, v in dataset.items() if k not in {"name", "dim"}
+        }
+    else:
+        entries["variables"] = config.dataset.variables
+    return entries
 
 
 def config_rows(
@@ -672,8 +688,8 @@ def render(run_dir: Path, /) -> str:
     skipped: frozenset[str] = skipped_variables(run_dir, ibu)
     variables: tuple[str, ...] = config.variable_names
     labels = Labels(
-        describe(config.dataset, variables, read_observables(run_dir)),
-        jets=config.dataset == DatasetName.jets,
+        describe(config.dataset.name, variables, read_observables(run_dir)),
+        jets=isinstance(config.dataset, JetData),
     )
     has_particle: bool = bool(
         deconvolve and any(k.startswith("particle_") for k in deconvolve)
@@ -683,7 +699,7 @@ def render(run_dir: Path, /) -> str:
     source: str = load_template()
     for token, value in (
         ("<<RUN_NAME>>", run_dir.name),
-        ("<<CONFIG_ROWS>>", config_rows(msgspec.to_builtins(config), timings, labels)),
+        ("<<CONFIG_ROWS>>", config_rows(_report_settings(config), timings, labels)),
         ("<<TIMINGS_ROWS>>", timings_body(timed) if timed else ""),
         *(
             (

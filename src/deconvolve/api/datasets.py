@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 
-from ..coretypes import JET_OBS, SUBSTRUCTURE_VARIABLES, GaussianConfig
+from ..coretypes import JET_OBS, SUBSTRUCTURE_VARIABLES, GaussianParams
 from ..data import (
     DeconvolveDataset,
     load_jet_events,
@@ -54,9 +54,9 @@ def _event_arrays(raw: RawEvents, variables: Sequence[str], /) -> EventArrays:
     )
 
 
-def _quickstart() -> GaussianConfig:
+def _quickstart() -> GaussianParams:
     """The toy in `params/1d_default.yaml`, which an installed package lacks."""
-    return GaussianConfig(
+    return GaussianParams(
         dim=1,
         mu_gen=np.array([0.5]),
         mu_true=np.array([0.0]),
@@ -88,7 +88,7 @@ def gaussian(
         mc_ratio: MC events for each data event.
         seed: Decides the events, as `--data-seed` does.
     """
-    params: GaussianConfig = (
+    params: GaussianParams = (
         _quickstart()
         if config is None
         else parse_gaussian_config(Path(config).expanduser())

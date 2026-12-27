@@ -18,17 +18,20 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
-    STANDARD_PRECISION,
+    STD_PREC,
     ZXY,
+    ArrayData,
     DatasetName,
     Events,
+    GaussianParams,
     Objective,
     Populations,
     Split,
+    config_to_builtins,
+    convert_config,
     load_run_config,
 )
 from deconvolve.data import (
@@ -37,6 +40,7 @@ from deconvolve.data import (
     parse_gaussian_config,
     sample_from_events,
 )
+from deconvolve.data import sample as sample_module
 from deconvolve.evaluation.evaluate import evaluate_run
 from deconvolve.evaluation.runs import load_splits
 from deconvolve.training.engine import train
@@ -52,8 +56,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import DatasetSplits, EventArray, GaussianConfig
-    from deconvolve.data import Sample
+    from deconvolve.coretypes import DatasetSplits, EventArray
+    from deconvolve.data import RawEvents, Sample
     from deconvolve.evaluation.plotting import BaselineOverlay
     from numpy.typing import NDArray
 
@@ -150,14 +154,29 @@ def _reload(run_dir: Path) -> None:
     )
 
 
-def _write_run(
-    tmp_path: Path, gaussian_params: dict[str, Any], **overrides: object
-) -> Path:
+def _write_run(tmp_path: Path, dataset: dict[str, Any], **overrides: object) -> Path:
     run_dir = tmp_path / "runs" / "2026-08-06T000000Z"
     run_dir.mkdir(parents=True)
-    config = run_config_dict(gaussian_params=gaussian_params, **overrides)
+    config = run_config_dict(dataset=dataset) | overrides
     _ = (run_dir / "config.json").write_text(data=json.dumps(obj=config))
     return run_dir
+
+
+def test_reload_uses_saved_jet_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_heavy: Recorded
+) -> None:
+    run_dir = _write_run(tmp_path, dataset={"name": "jets", "variables": ["w", "m"]})
+    seen: list[tuple[str, ...]] = []
+
+    def load_jets(_n: int, *, variables: tuple[str, ...], mc_ratio: float) -> RawEvents:
+        del mc_ratio
+        seen.append(variables)
+        return coerce_events(**toy_arrays(n_nature=200, n_mc=200))[0]
+
+    monkeypatch.setattr(sample_module, "load_jet_events", load_jets)
+    _reload(run_dir)
+    assert seen == [("w", "m")]
+    assert stub_heavy.evaluated == (run_dir, False)
 
 
 @pytest.mark.writes_default_cache
@@ -167,10 +186,8 @@ def test_load_run_reads_a_config_written_by_write_run(
     """The round trip that matters: what write_run writes, run() must read."""
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, dataset=config_to_builtins(params))
 
     _reload(run_dir)
 
@@ -193,7 +210,7 @@ def test_load_run_forwards_recorded_seed_and_size(
     params = parse_gaussian_config(tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=msgspec.to_builtins(params.to_params()),
+        dataset=config_to_builtins(params),
         data_seed=7,
         n_samples=600,
         mc_ratio=2.0,
@@ -338,11 +355,11 @@ class TestParticleCurve:
         measurement's would be -- see `tests/test_datasets.py`.
         """
         rng: np.random.Generator = np.random.default_rng(seed=51)
-        z_gen: EventArray = rng.normal(size=(n, 1)).astype(dtype=STANDARD_PRECISION)
+        z_gen: EventArray = rng.normal(size=(n, 1)).astype(dtype=STD_PREC)
         x_sim: EventArray = (z_gen + rng.normal(0, 0.4, size=(n, 1))).astype(
-            dtype=STANDARD_PRECISION
+            dtype=STD_PREC
         )
-        x_data: EventArray = rng.normal(size=(n, 1)).astype(dtype=STANDARD_PRECISION)
+        x_data: EventArray = rng.normal(size=(n, 1)).astype(dtype=STD_PREC)
         pops: Populations = Populations.create(mc=Events(z_gen, x_sim), data=x_data)
         assert not pops.has_truth
         return DeconvolveDataset(batch_size=32, seed=9).splits_from_data(
@@ -373,10 +390,8 @@ class TestParticleCurve:
         """
         rng: np.random.Generator = np.random.default_rng(seed=52)
         n = 384
-        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STANDARD_PRECISION)
-        x: EventArray = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(
-            dtype=STANDARD_PRECISION
-        )
+        z: EventArray = rng.normal(size=(2 * n, 1)).astype(dtype=STD_PREC)
+        x: EventArray = (z + rng.normal(0, 0.4, size=(2 * n, 1))).astype(dtype=STD_PREC)
         y: NDArray[np.ubyte] = np.concatenate(
             [np.ones(n, dtype=np.ubyte), np.zeros(n, dtype=np.ubyte)]
         )
@@ -410,7 +425,9 @@ def test_run_omits_val_mmd_particle_without_truth(
     monkeypatch.chdir(tmp_path)
     arrays = toy_arrays(n_nature=200, n_mc=200, dim=1)
     raw, names = coerce_events(arrays["z_gen"], arrays["x_sim"], arrays["x_data"])
-    sample: Sample = sample_from_events(raw, names, batch_size=32, data_seed=51)
+    sample: Sample = sample_from_events(
+        raw, ArrayData(variables=names), batch_size=32, data_seed=51
+    )
     monkeypatch.setattr(workflow, "_generate_sample", lambda *_a, **_k: sample)
 
     workflow.run(
@@ -444,7 +461,9 @@ def test_run_omits_val_mmd_particle_without_truth(
 
 def _toy_sample() -> Sample:
     raw, names = coerce_events(**toy_arrays(n_nature=20, n_mc=20))
-    return sample_from_events(raw, names, batch_size=4, data_seed=0)
+    return sample_from_events(
+        raw, ArrayData(variables=names), batch_size=4, data_seed=0
+    )
 
 
 class TestDrawFiguresSelection:
@@ -486,7 +505,9 @@ class TestDrawFiguresSelection:
 
         workflow.draw_figures(
             tmp_path,
-            _toy_sample()._replace(dataset=DatasetName.gaussian),
+            _toy_sample()._replace(
+                dataset=convert_config(run_config_dict()["dataset"], GaussianParams)
+            ),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
             -1,
@@ -586,10 +607,10 @@ def test_reload_sources_best_epoch_from_recorded_config(
     from `config.json` (`RunConfig.best_epoch`), not from a training result.
     """
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
     run_dir: Path = _write_run(
         tmp_path,
-        gaussian_params=msgspec.to_builtins(params.to_params()),
+        dataset=config_to_builtins(params),
         best_epoch=7,
     )
 
@@ -694,10 +715,8 @@ def test_timing_writes_a_phase_breakdown_into_the_run_dir(
 
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, dataset=config_to_builtins(params))
 
     timing.enable(True)
     try:
@@ -728,10 +747,8 @@ def test_no_timings_file_when_timing_is_off(
 
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
-    params: GaussianConfig = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
-    run_dir: Path = _write_run(
-        tmp_path, gaussian_params=msgspec.to_builtins(params.to_params())
-    )
+    params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
+    run_dir: Path = _write_run(tmp_path, dataset=config_to_builtins(params))
 
     was_enabled: bool = timing.is_enabled()
     timing.enable(False)
@@ -765,7 +782,7 @@ class TestBaselineDiscovery:
         """OmniFold without IBU must work; the two are independent."""
         np.savez(
             file=self._artifacts(tmp_path) / "omnifold_weights.npz",
-            weights=np.asarray([1.0, 2.0, 3.0], dtype=STANDARD_PRECISION),
+            weights=np.asarray([1.0, 2.0, 3.0], dtype=STD_PREC),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(
@@ -781,12 +798,12 @@ class TestBaselineDiscovery:
         artifacts: Path = self._artifacts(tmp_path)
         np.savez(
             file=artifacts / "ibu_weights.npz",
-            weights_0=np.asarray(a=[1.0, 1.0], dtype=STANDARD_PRECISION),
-            weights_1=np.asarray(a=[2.0, 2.0], dtype=STANDARD_PRECISION),
+            weights_0=np.asarray(a=[1.0, 1.0], dtype=STD_PREC),
+            weights_1=np.asarray(a=[2.0, 2.0], dtype=STD_PREC),
         )
         np.savez(
             file=artifacts / "omnifold_weights.npz",
-            weights=np.asarray(a=[3.0, 3.0], dtype=STANDARD_PRECISION),
+            weights=np.asarray(a=[3.0, 3.0], dtype=STD_PREC),
         )
 
         overlays: list[BaselineOverlay] = workflow._load_baseline_weights(

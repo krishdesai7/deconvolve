@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from deconvolve import cli
-from deconvolve.coretypes import DatasetName, Objective, load_run_config
+from deconvolve.coretypes import (
+    ArrayData,
+    JetData,
+    Objective,
+    load_run_config,
+)
 from deconvolve.data import coerce_events, load_events, sample_from_events
 from deconvolve.evaluation.runs import get_weights
 from deconvolve.workflows.fitting import TrainSettings, fit, write_run
@@ -32,7 +37,9 @@ def _sample(*, truth: bool = True) -> Sample:
     if not truth:
         arrays["z_truth"] = None
     raw, names = coerce_events(**arrays)
-    return sample_from_events(raw, names, batch_size=64, data_seed=42)
+    return sample_from_events(
+        raw, ArrayData(variables=names), batch_size=64, data_seed=42
+    )
 
 
 def _weights(fitted: Fitted, sample: Sample) -> EventArray:
@@ -50,9 +57,8 @@ def test_the_callback_sees_every_epoch_and_changes_nothing() -> None:
 
 def test_the_config_describes_the_fit() -> None:
     config = fit(_sample(), SMALL).config
-    assert config.dataset == DatasetName.arrays
+    assert config.dataset == ArrayData(variables=("dim_0", "dim_1"))
     assert (config.n_samples, config.n_samples_mc) == (600, 901)
-    assert config.variables == ("dim_0", "dim_1")
     assert (config.seed, config.data_seed, config.n_epochs) == (1, 42, 2)
     assert config.origins is None
 
@@ -82,7 +88,7 @@ def test_a_written_run_carries_its_own_events(tmp_path: Path) -> None:
 
 
 def test_a_generated_sample_is_not_stored(tmp_path: Path) -> None:
-    sample = _sample()._replace(dataset=DatasetName.jets)
+    sample = _sample()._replace(dataset=JetData(variables=("m", "w")))
     run_dir = write_run(fit(sample, SMALL), sample, tmp_path / "run")
     assert not (run_dir / "artifacts" / "events.npz").exists()
 

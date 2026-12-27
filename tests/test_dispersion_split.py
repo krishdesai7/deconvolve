@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import STD_PREC
 from deconvolve.training.models import set_random_seed
 
 from benchmarks.dispersion_split import _load_configs, _ratio
@@ -35,13 +35,13 @@ def test_the_reference_ratio_survives_unequal_classes(n_mc: int) -> None:
     """Keras holds out the last rows, which must not be all of one class."""
     rng = np.random.default_rng(seed=0)
     set_random_seed(0)
-    nature = rng.normal(loc=0.5, size=(4_000, 1)).astype(STANDARD_PRECISION)
-    mc = rng.normal(size=(n_mc, 1)).astype(STANDARD_PRECISION)
+    nature = rng.normal(loc=0.5, size=(4_000, 1)).astype(STD_PREC)
+    mc = rng.normal(size=(n_mc, 1)).astype(STD_PREC)
     args = argparse.Namespace(
         width=32, depth=2, epochs=15, batch_size=256, lr=3e-3, seed=0, verbose=False
     )
 
-    z = np.linspace(-1.5, 1.5, num=61, dtype=STANDARD_PRECISION)[:, None]
+    z = np.linspace(-1.5, 1.5, num=61, dtype=STD_PREC)[:, None]
     fitted = _ratio(nature, mc, args)(z)
 
     # The analytic ratio of the two unit Gaussians, on `_ratio`'s mean-1 scale.

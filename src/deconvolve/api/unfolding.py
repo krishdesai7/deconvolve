@@ -31,8 +31,9 @@ from ..coretypes import (
     ARTIFACTS_DIR,
     DEFAULT_PURITY_THRESHOLD,
     RUN_CONFIG_FILE,
-    STANDARD_PRECISION,
-    DatasetName,
+    STD_PREC,
+    ArrayData,
+    JetData,
     MissingTruthError,
     Objective,
     describe,
@@ -277,7 +278,7 @@ class Unfolding:
                 split_populations(self._sample.splits),
                 self._sample.variables,
                 n_iterations=_count("n_iterations", n_iterations),
-                purity_threshold=STANDARD_PRECISION(purity_threshold),
+                purity_threshold=STD_PREC(purity_threshold),
             )
         self._ran_ibu = _Ran(result, recorder)
         self._unwritten.add("ibu")
@@ -506,7 +507,7 @@ class Unfolding:
         if given is None:
             return {} if self._run_dir is None else read_observables(self._run_dir)
         # For its check of the names.
-        _ = describe(self._config.dataset, self._config.variable_names, given)
+        _ = describe(self._config.dataset.name, self._config.variable_names, given)
         return dict(given)
 
     # Writing.
@@ -598,7 +599,7 @@ class Unfolding:
                 baselines=overlays,
                 # Only the jets have an order of their own to be shown in.
                 variables=(
-                    sample.variables if sample.dataset == DatasetName.jets else None
+                    sample.variables if isinstance(sample.dataset, JetData) else None
                 ),
             )
         ]
@@ -739,7 +740,7 @@ def unfold(
             raw, names = coerce_events(z_gen, x_sim, x_data, z_truth, variables)
             sample: Sample = sample_from_events(
                 raw,
-                names,
+                ArrayData(variables=names),
                 batch_size=settings.batch_size,
                 data_seed=settings.data_seed,
             )

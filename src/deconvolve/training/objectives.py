@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, NamedTuple, Protocol
 import jax.numpy as jnp
 from beartype import beartype
 from jaxtyping import Array, Float, jaxtyped
+from shape_extensions import static_jaxtyping
 
 from ..coretypes import Objective
-from ..coretypes.shapes import static_jaxtyping
 from .models import epsilon
 
 if TYPE_CHECKING:

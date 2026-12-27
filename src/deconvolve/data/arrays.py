@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 
 import numpy as np
 
-from ..coretypes import EXTENDED_PRECISION, STANDARD_PRECISION, Events, Populations
+from ..coretypes import EXT_PREC, STD_PREC, Events, Populations
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ..coretypes import EventArray
 
 
-type Scale = tuple[tuple[STANDARD_PRECISION, STANDARD_PRECISION], ...]
+type Scale = tuple[tuple[STD_PREC, STD_PREC], ...]
 """Each column's `(mu, sigma)`: `physical = standardized * sigma + mu`."""
 
 
@@ -83,13 +83,13 @@ def _narrow(name: str, values: object, /) -> EventArray:
     # Overflow is reported below, with the rows it affects.
     with np.errstate(over="ignore"):
         narrowed: EventArray = np.array(
-            object=array, dtype=STANDARD_PRECISION, order="C", copy=True
+            object=array, dtype=STD_PREC, order="C", copy=True
         )
     bad: int = int(np.count_nonzero(~np.isfinite(narrowed).all(axis=1)))
     if bad:
         raise ValueError(
             f"{name} has NaN or infinite values in {_plural(bad, 'row')} "
-            f"(as {np.dtype(STANDARD_PRECISION)}); remove those events first"
+            f"(as {np.dtype(STD_PREC)}); remove those events first"
         )
     return narrowed
 
@@ -215,24 +215,22 @@ def coerce_events(
     return raw, names
 
 
-def _mean_and_width(
-    column: EventArray, /
-) -> tuple[STANDARD_PRECISION, STANDARD_PRECISION]:
+def _mean_and_width(column: EventArray, /) -> tuple[STD_PREC, STD_PREC]:
     """A column's mean and standard deviation, whatever units it is in.
 
     In units such as eV the squares leave the range of the package's precision,
     where the width would come out as infinity or 0. Only then is the sum done
-    in `EXTENDED_PRECISION`, since doing it always would move every result.
+    in `EXT_PREC`, since doing it always would move every result.
     """
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        mu: STANDARD_PRECISION = column.mean()
-        sigma: STANDARD_PRECISION = column.std()
-    limits: np.finfo[STANDARD_PRECISION] = np.finfo(STANDARD_PRECISION)
+        mu: STD_PREC = column.mean()
+        sigma: STD_PREC = column.std()
+    limits: np.finfo[STD_PREC] = np.finfo(STD_PREC)
     smallest: float = math.sqrt(limits.tiny / limits.eps)
     if np.isfinite(mu) and np.isfinite(sigma) and sigma > smallest:
         return mu, sigma
-    wide: NDArray[EXTENDED_PRECISION] = column.astype(EXTENDED_PRECISION)
-    return STANDARD_PRECISION(wide.mean()), STANDARD_PRECISION(wide.std())
+    wide: NDArray[EXT_PREC] = column.astype(EXT_PREC)
+    return STD_PREC(wide.mean()), STD_PREC(wide.std())
 
 
 def _check_step(sample: str, name: str, column: EventArray, width: float, /) -> None:
@@ -242,12 +240,12 @@ def _check_step(sample: str, name: str, column: EventArray, width: float, /) -> 
     whose width is 100.
     """
     # The median, since one outlier's own rounding does no harm.
-    typical = STANDARD_PRECISION(np.median(np.abs(column)))
+    typical = STD_PREC(np.median(np.abs(column)))
     step = float(np.spacing(typical))
     if step > _COARSEST_STEP * width:
         raise ValueError(
             f"{sample}'s column {name!r} loses its detail at the package's "
-            f"precision ({np.dtype(STANDARD_PRECISION)}): values near "
+            f"precision ({np.dtype(STD_PREC)}): values near "
             f"{float(typical):.3g} are stored in steps of {step:.3g}, and z_gen's "
             f"width is {width:.3g}; subtract a large offset from it at every level "
             "first"
@@ -261,10 +259,10 @@ def _check_detail(raw: RawEvents, names: tuple[str, ...], /) -> None:
         if column.min() == column.max():
             raise ValueError(
                 f"z_gen's column {name!r} is constant at the package's precision "
-                f"({np.dtype(STANDARD_PRECISION)}), so it cannot be standardized; "
+                f"({np.dtype(STD_PREC)}), so it cannot be standardized; "
                 "drop it, or subtract a large offset first"
             )
-        width = float(column.astype(EXTENDED_PRECISION).std())
+        width = float(column.astype(EXT_PREC).std())
         for sample, array in raw._asdict().items():
             if array is not None:
                 _check_step(sample, name, array[:, i], width)
@@ -276,7 +274,7 @@ def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
     Only the MC decides the scale, so nothing about the measurement or its
     truth leaks into what the networks see.
     """
-    scale: list[tuple[STANDARD_PRECISION, STANDARD_PRECISION]] = []
+    scale: list[tuple[STD_PREC, STD_PREC]] = []
     scaled: list[EventArray | None] = [
         None if array is None else np.empty_like(array) for array in raw
     ]

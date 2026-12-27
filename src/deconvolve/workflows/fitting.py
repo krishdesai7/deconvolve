@@ -20,7 +20,7 @@ from ..coretypes import (
     DEFAULT_LAMBDA_DISPERSION,
     LAMBDA_GP,
     RUN_CONFIG_FILE,
-    DatasetName,
+    ArrayData,
     Objective,
     RunConfig,
     artifacts_dir,
@@ -186,7 +186,6 @@ def fit(
             batch_size=settings.batch_size,
             n_samples=n_nature,
             mc_ratio=len(sample.raw.z_gen) / n_nature,
-            dim=sample.dim,
             dataset=sample.dataset,
             seed=result.seed,
             data_seed=settings.data_seed,
@@ -204,10 +203,6 @@ def fit(
             mmd_sigmas_particle=sigmas_particle,
             mmd_test=result.mmd_test,
             best_epoch=result.best_epoch,
-            gaussian_params=sample.gaussian_params,
-            variables=(
-                None if sample.gaussian_params is not None else sample.variables
-            ),
         ),
     )
 
@@ -270,7 +265,7 @@ def write_run(fitted: Fitted, sample: Sample, run_dir: Path | None = None) -> Pa
             allow_pickle=False,
             **{k: np.array(object=v) for k, v in fitted.history.items()},
         )
-        if sample.dataset == DatasetName.arrays:
+        if isinstance(sample.dataset, ArrayData):
             _ = save_events(run_dir, sample.raw)
         # Last, because `config.json` is what marks the directory as a run.
         _ = write_run_config(run_dir, fitted.config)

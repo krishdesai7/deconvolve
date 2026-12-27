@@ -1,8 +1,4 @@
-"""What the baselines share: their events, and when to skip a finished run.
-
-A baseline attempts the same task Deconvolve does, so it rebuilds the same run's
-dataset. IBU and OmniFold both load it here, so neither is fitted on test events.
-"""
+"""Functions shared by the baselines."""
 
 from __future__ import annotations
 
@@ -22,10 +18,10 @@ if TYPE_CHECKING:
 
 
 def split_populations(splits: DatasetSplits, /) -> UnfoldingPopulations:
-    """What a baseline fits on and is scored on.
+    """Divide a sample for baselines to fit and be scored on.
 
-    `fit` is `Split.FIT`, never `Split.ALL`: Deconvolve's weights cannot depend on
-    the test split, so a baseline fitted on it would be compared unfairly.
+    `fit` is `Split.FIT`: Deconvolve's weights cannot depend on the test split, so a
+    baseline fitted on it would be compared unfairly.
     """
     return UnfoldingPopulations(
         fit=splits.select(Split.FIT).partition(),
@@ -41,15 +37,15 @@ def load_populations(config: RunConfig, run_dir: Path) -> UnfoldingPopulations:
 def cached_metrics(
     run_dir: Path, metrics_path: Path, companion: Path, /, *, force: bool, log: Logger
 ) -> dict[str, Any] | None:
-    """The metrics an earlier pass saved, or None if the baseline has to run.
-
-    `companion` is the other file that pass writes. Both have to exist: metrics
-    without it are a miss, so an interrupted pass is redone rather than trusted.
+    """The metrics an earlier pass saved, or None if the baseline has to run. An
+    interrupted pass is redone.
     """
     finished: bool = metrics_path.exists() and companion.exists()
     if force or not finished:
         return None
     log.info("%s: %s exists, skipping (use --force)", run_dir.name, metrics_path.name)
     existing: dict[str, Any] = json.loads(s=metrics_path.read_text(encoding="utf-8"))
-    warn_if_no_joint(run_dir.name, metrics_path.name, existing)
+    warn_if_no_joint(
+        run_name=run_dir.name, filename=metrics_path.name, metrics=existing
+    )
     return existing

@@ -8,7 +8,7 @@ import msgspec
 import numpy as np
 import pytest
 from deconvolve.cli import app
-from deconvolve.coretypes import DatasetName, RunConfig
+from deconvolve.coretypes import ArrayData, RunConfig
 from deconvolve.data import (
     coerce_events,
     load_events,
@@ -55,15 +55,15 @@ def test_an_arrays_run_names_its_columns() -> None:
 
 
 def test_an_arrays_run_must_have_variables_and_no_gaussian_params() -> None:
-    gaussian = run_config_dict()
+    gaussian = run_config_dict()["dataset"]
     values = run_config_dict(dataset="arrays")
-    with pytest.raises(msgspec.ValidationError, match="gaussian_params"):
-        _ = msgspec.convert(
-            {**values, "gaussian_params": gaussian["gaussian_params"]}, type=RunConfig
-        )
-    del values["variables"]
-    with pytest.raises(msgspec.ValidationError, match="variables"):
-        _ = msgspec.convert(values, type=RunConfig)
+    mixed = {**values["dataset"], "mu_gen": gaussian["mu_gen"]}
+    with pytest.raises(msgspec.ValidationError, match="mu_gen"):
+        _ = msgspec.convert({**values, "dataset": mixed}, type=RunConfig)
+    empty: list[str] = []
+    for bad in ({"name": "arrays"}, {"name": "arrays", "variables": empty}):
+        with pytest.raises(msgspec.ValidationError, match="variable"):
+            _ = msgspec.convert({**values, "dataset": bad}, type=RunConfig)
 
 
 def test_events_round_trip(tmp_path: Path) -> None:
@@ -85,13 +85,17 @@ def test_absent_truth_stays_absent(tmp_path: Path) -> None:
 def test_a_run_rebuilds_the_splits_it_was_trained_on(tmp_path: Path) -> None:
     raw = _raw(n_mc=901)
     _ = save_events(tmp_path, raw)
-    config = _config(n_samples=600, mc_ratio=901 / 600, data_seed=5)
+    config = _config(
+        n_samples=600, mc_ratio=901 / 600, data_seed=5, variables=["a", "b"]
+    )
     assert config.n_samples_mc == 901
 
-    built = sample_from_events(raw, ("a", "b"), batch_size=64, data_seed=5)
+    built = sample_from_events(
+        raw, ArrayData(variables=("a", "b")), batch_size=64, data_seed=5
+    )
     rebuilt = load_sample(config, tmp_path)
 
-    assert rebuilt.dataset == DatasetName.arrays
+    assert rebuilt.dataset == ArrayData(variables=("a", "b"))
     for ours, theirs in zip(_rows(built.splits), _rows(rebuilt.splits), strict=True):
         np.testing.assert_array_equal(ours, theirs)
 

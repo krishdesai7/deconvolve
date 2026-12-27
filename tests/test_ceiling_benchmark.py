@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 import numpy as np
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import STD_PREC
 from deconvolve.training import weighted_bce
 
 from benchmarks.ceiling import _class_balance
@@ -12,8 +12,8 @@ from benchmarks.ceiling import _class_balance
 
 def test_the_balanced_keras_reduction_is_the_training_loss() -> None:
     rng = np.random.default_rng(seed=0)
-    y = np.repeat(np.array([1, 0], dtype=STANDARD_PRECISION), [100, 500])
-    d = rng.uniform(low=0.05, high=0.95, size=600).astype(STANDARD_PRECISION)
+    y = np.repeat(np.array([1, 0], dtype=STD_PREC), [100, 500])
+    d = rng.uniform(low=0.05, high=0.95, size=600).astype(STD_PREC)
     w = np.ones_like(y)
     w[100:] = rng.uniform(low=0.5, high=1.5, size=500)
     w[100:] /= w[100:].mean()
@@ -27,5 +27,5 @@ def test_the_balanced_keras_reduction_is_the_training_loss() -> None:
 
 
 def test_equal_classes_are_left_alone() -> None:
-    y = np.repeat(np.array([1, 0], dtype=STANDARD_PRECISION), 50)
+    y = np.repeat(np.array([1, 0], dtype=STD_PREC), 50)
     np.testing.assert_allclose(_class_balance(y), 1.0)

@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 from . import arrays, config, datasets, device, download, jets, sample
 from .arrays import RawEvents, Scale, coerce_events, standardize, standardize_like
 from .config import (
-    gaussian_config_from_params,
     parse_gaussian_config,
     sigma_to_covariance,
 )
@@ -70,7 +69,6 @@ __all__: Final[Sequence[str]] = (
     "download",
     "download_jet_data",
     "gather",
-    "gaussian_config_from_params",
     "gaussian_sample",
     "grouping",
     "jet_sample",

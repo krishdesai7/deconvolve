@@ -13,17 +13,20 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from deconvolve.coretypes import STANDARD_PRECISION
+from deconvolve.coretypes import EXT_PREC, STD_PREC
 from deconvolve.evaluation.metrics import (
     DeviceSamples,
+    MetricSet,
     _bin_edges,
     _js_from_histograms,
     _normalized_histograms,
     _sliced_directions,
     _sliced_wasserstein,
     _triangular_from_histograms,
+    improvement,
     joint_entry,
     js_per_dim,
+    metric_entry,
     metrics_per_dim,
     triangular_per_dim,
     wd_per_dim,
@@ -52,6 +55,30 @@ def _scipy_wd_per_dim(
             for i in range(ref_2d.shape[1])
         ]
     )
+
+
+def test_metric_entry_preserves_small_improvements_until_json() -> None:
+    def scores(value: int) -> MetricSet[1]:  # ty: ignore[invalid-type-form]
+        wd = np.array([value], dtype=STD_PREC)
+        divergence = np.array([value], dtype=EXT_PREC)
+        return MetricSet(wd, divergence, divergence)
+
+    before = STD_PREC(10000)
+    after = STD_PREC(9999)
+    pct = improvement(before, after)
+    assert isinstance(pct, EXT_PREC)
+    assert pct == pytest.approx(0.01)
+    record = metric_entry(scores(10000), scores(9999), index=0)
+    assert all(type(value) is float for value in record.values())
+    np.testing.assert_equal(record["wasserstein_improvement_pct"], float(pct))
+    np.testing.assert_equal(record["jensenshannon_improvement_pct"], float(pct))
+    np.testing.assert_equal(record["triangular_improvement_pct"], float(pct))
+
+
+def test_zero_baseline_has_zero_improvement() -> None:
+    pct = improvement(STD_PREC(0), STD_PREC(1))
+    assert isinstance(pct, EXT_PREC)
+    assert pct == 0
 
 
 class TestNormalizedHistograms:
@@ -106,9 +133,9 @@ class TestNormalizedHistograms:
         of it; absolute mass is what the divergences sum.
         """
         rng = np.random.default_rng(0)
-        ref = rng.normal(size=(4000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(4000, 3)) * 1.4).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=4000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(4000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(4000, 3)) * 1.4).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=4000).astype(STD_PREC)
 
         p, q = _normalized_histograms(_on_device(ref, comp, weights=weights), n_bins=64)
         edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 64)
@@ -122,11 +149,11 @@ class TestNormalizedHistograms:
             np.testing.assert_allclose(q[i], h_comp / h_comp.sum(), atol=1e-7)
 
     def test_leaves_an_empty_histogram_unnormalized(self) -> None:
-        ref = np.array([[0.0], [1.0]], dtype=STANDARD_PRECISION)
-        comp = np.array([[0.0], [1.0]], dtype=STANDARD_PRECISION)
+        ref = np.array([[0.0], [1.0]], dtype=STD_PREC)
+        comp = np.array([[0.0], [1.0]], dtype=STD_PREC)
 
         _, q = _normalized_histograms(
-            _on_device(ref, comp, weights=np.zeros(2, dtype=STANDARD_PRECISION)),
+            _on_device(ref, comp, weights=np.zeros(2, dtype=STD_PREC)),
             n_bins=2,
         )
 
@@ -136,8 +163,8 @@ class TestNormalizedHistograms:
 class TestBinEdges:
     def test_spans_each_column_s_combined_range(self) -> None:
         rng = np.random.default_rng(20)
-        ref = rng.normal(size=(500, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(500, 3)) * 2.0).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(500, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(500, 3)) * 2.0).astype(STD_PREC)
 
         edges = _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 32)
 
@@ -146,7 +173,7 @@ class TestBinEdges:
             lo = min(ref[:, i].min(), comp[:, i].min())
             hi = max(ref[:, i].max(), comp[:, i].max())
             np.testing.assert_array_equal(
-                edges[i], np.linspace(lo, hi, 33, dtype=STANDARD_PRECISION)
+                edges[i], np.linspace(lo, hi, 33, dtype=STD_PREC)
             )
 
     def test_edges_are_at_the_pin(self) -> None:
@@ -155,21 +182,18 @@ class TestBinEdges:
         numbers. Deciding the dtype here is what stops that.
         """
         rng = np.random.default_rng(21)
-        ref = rng.normal(size=(100, 2)).astype(STANDARD_PRECISION)
-        comp = rng.normal(size=(100, 2)).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(100, 2)).astype(STD_PREC)
+        comp = rng.normal(size=(100, 2)).astype(STD_PREC)
 
-        assert (
-            _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 8).dtype
-            == STANDARD_PRECISION
-        )
+        assert _bin_edges(jnp.asarray(ref), jnp.asarray(comp), 8).dtype == STD_PREC
 
 
 class TestDeviceSamples:
     def test_unweighted_reuses_the_uploaded_events(self) -> None:
         """Before and after share one upload; only the weights differ."""
-        ref = np.zeros((3, 2), dtype=STANDARD_PRECISION)
-        comp = np.ones((4, 2), dtype=STANDARD_PRECISION)
-        after = _on_device(ref, comp, np.arange(4, dtype=STANDARD_PRECISION))
+        ref = np.zeros((3, 2), dtype=STD_PREC)
+        comp = np.ones((4, 2), dtype=STD_PREC)
+        after = _on_device(ref, comp, np.arange(4, dtype=STD_PREC))
 
         before = after.unweighted()
 
@@ -182,9 +206,9 @@ class TestDeviceSamples:
 class TestWassersteinPerDim:
     def test_matches_scipy_on_weighted_columns(self) -> None:
         rng = np.random.default_rng(1)
-        ref = rng.normal(size=(5000, 4)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(5000, 4)) * 1.3 + 0.2).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=5000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(5000, 4)).astype(STD_PREC)
+        comp = (rng.normal(size=(5000, 4)) * 1.3 + 0.2).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=5000).astype(STD_PREC)
 
         np.testing.assert_allclose(
             wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
@@ -194,8 +218,8 @@ class TestWassersteinPerDim:
 
     def test_matches_scipy_unweighted(self) -> None:
         rng = np.random.default_rng(2)
-        ref = rng.normal(size=(5000, 4)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(5000, 4)) * 1.3 + 0.2).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(5000, 4)).astype(STD_PREC)
+        comp = (rng.normal(size=(5000, 4)) * 1.3 + 0.2).astype(STD_PREC)
 
         np.testing.assert_allclose(
             wd_per_dim(_on_device(ref=ref, comp=comp)),
@@ -211,9 +235,9 @@ class TestWassersteinPerDim:
         because the gaps it multiplies are zero. Integers force the case.
         """
         rng = np.random.default_rng(3)
-        ref = rng.integers(0, 8, size=(3000, 2)).astype(STANDARD_PRECISION)
-        comp = rng.integers(0, 8, size=(3000, 2)).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=3000).astype(STANDARD_PRECISION)
+        ref = rng.integers(0, 8, size=(3000, 2)).astype(STD_PREC)
+        comp = rng.integers(0, 8, size=(3000, 2)).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=3000).astype(STD_PREC)
 
         np.testing.assert_allclose(
             wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
@@ -223,9 +247,9 @@ class TestWassersteinPerDim:
 
     def test_is_invariant_to_rescaling_the_weights(self) -> None:
         rng = np.random.default_rng(4)
-        ref = rng.normal(size=(2000, 2)).astype(STANDARD_PRECISION)
-        comp = rng.normal(size=(2000, 2)).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=2000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(2000, 2)).astype(STD_PREC)
+        comp = rng.normal(size=(2000, 2)).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=2000).astype(STD_PREC)
 
         np.testing.assert_allclose(
             wd_per_dim(_on_device(ref=ref, comp=comp, weights=weights)),
@@ -235,8 +259,8 @@ class TestWassersteinPerDim:
 
     def test_handles_a_flat_1d_sample(self) -> None:
         rng = np.random.default_rng(5)
-        ref = rng.normal(size=2000).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=2000) + 0.5).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=2000).astype(STD_PREC)
+        comp = (rng.normal(size=2000) + 0.5).astype(STD_PREC)
 
         result = wd_per_dim(_on_device(ref=ref, comp=comp))
 
@@ -291,9 +315,9 @@ class TestDivergencesPerDim:
         `test_js_reduces_over_histogram_bins`.
         """
         rng = np.random.default_rng(6)
-        ref = rng.normal(size=(4000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(4000, 3)) * 1.4).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=4000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(4000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(4000, 3)) * 1.4).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=4000).astype(STD_PREC)
 
         p, q = _normalized_histograms(
             _on_device(ref, comp, weights=weights), n_bins=100
@@ -356,9 +380,9 @@ class TestFloat32Histograms:
         replaced -- so a regression to that would still fail here.
         """
         rng = np.random.default_rng(11)
-        ref = rng.normal(size=(20000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(20000, 3)) * 1.4).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=20000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(20000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(20000, 3)) * 1.4).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=20000).astype(STD_PREC)
 
         p, q = _normalized_histograms(
             _on_device(ref, comp, weights=weights), n_bins=100
@@ -378,7 +402,7 @@ class TestFloat32Histograms:
         )
 
     @pytest.mark.skipif(
-        np.finfo(STANDARD_PRECISION).bits > 32,
+        np.finfo(STD_PREC).bits > 32,
         reason="at a float64 pin neither path rounds enough to compare",
     )
     def test_beats_the_float32_numpy_path_it_replaced(self) -> None:
@@ -389,9 +413,9 @@ class TestFloat32Histograms:
         only one of them sums residuals.
         """
         rng = np.random.default_rng(12)
-        ref = rng.normal(size=(20000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(20000, 3)) * 1.4).astype(STANDARD_PRECISION)
-        weights = rng.gamma(2.0, size=20000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(20000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(20000, 3)) * 1.4).astype(STD_PREC)
+        weights = rng.gamma(2.0, size=20000).astype(STD_PREC)
 
         _, q = _normalized_histograms(
             _on_device(ref, comp, weights=weights), n_bins=100
@@ -434,8 +458,8 @@ class TestFusedMetrics:
 
     def test_agrees_with_the_individual_helpers(self) -> None:
         rng = np.random.default_rng(7)
-        ref = rng.normal(size=(4000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(4000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STD_PREC)
 
         fused = metrics_per_dim(_on_device(ref, comp))
 
@@ -451,9 +475,9 @@ class TestFusedMetrics:
 
     def test_agrees_with_the_individual_helpers_when_weighted(self) -> None:
         rng = np.random.default_rng(8)
-        ref = rng.normal(size=(4000, 3)).astype(STANDARD_PRECISION)
-        comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STANDARD_PRECISION)
-        w = rng.gamma(2.0, size=4000).astype(STANDARD_PRECISION)
+        ref = rng.normal(size=(4000, 3)).astype(STD_PREC)
+        comp = (rng.normal(size=(4000, 3)) * 1.4 + 0.1).astype(STD_PREC)
+        w = rng.gamma(2.0, size=4000).astype(STD_PREC)
 
         fused = metrics_per_dim(_on_device(ref, comp, weights=w))
 
@@ -486,18 +510,18 @@ class TestSlicedWasserstein:
         rng = np.random.default_rng(seed)
         # Wildly different scales per axis: what the standardization is for.
         scales = np.array([1.0, 10.0, 100.0, 0.1])
-        ref: EventArray = (rng.normal(size=(n, 4)) * scales).astype(STANDARD_PRECISION)
+        ref: EventArray = (rng.normal(size=(n, 4)) * scales).astype(STD_PREC)
         comp: EventArray = ((rng.normal(size=(n, 4)) * 1.3 + 0.2) * scales).astype(
-            STANDARD_PRECISION
+            STD_PREC
         )
-        w = rng.gamma(2.0, size=n).astype(STANDARD_PRECISION)
+        w = rng.gamma(2.0, size=n).astype(STD_PREC)
         return ref, comp, w
 
     def test_draws_the_benchmarks_directions(self) -> None:
         from benchmarks.sliced import _directions
 
         np.testing.assert_allclose(
-            _sliced_directions(5, n_projections=64, seed=3),
+            _sliced_directions(5, n_projections=64, seed=3),  # ty: ignore[invalid-argument-type]
             _directions(3, 5, 64).T,
             rtol=1e-6,
         )
@@ -523,7 +547,7 @@ class TestSlicedWasserstein:
     def test_is_invariant_to_rescaling_an_observable(self) -> None:
         """Standardized against the reference, so units cannot pick the winner."""
         ref, comp, _ = self._samples(3)
-        stretch = np.array([1.0, 1e3, 1.0, 1.0], dtype=STANDARD_PRECISION)
+        stretch = np.array([1.0, 1e3, 1.0, 1.0], dtype=STD_PREC)
         assert _sliced_wasserstein(
             _on_device(ref * stretch, comp * stretch)
         ) == pytest.approx(_sliced_wasserstein(_on_device(ref, comp)), rel=1e-4)
@@ -534,11 +558,9 @@ class TestSlicedWasserstein:
         n = 20_000
         cov_pos = np.array([[1.0, 0.8], [0.8, 1.0]])
         cov_neg = np.array([[1.0, -0.8], [-0.8, 1.0]])
-        a = rng.multivariate_normal([0, 0], cov_pos, size=n).astype(STANDARD_PRECISION)
-        b = rng.multivariate_normal([0, 0], cov_neg, size=n).astype(STANDARD_PRECISION)
-        same = rng.multivariate_normal([0, 0], cov_pos, size=n).astype(
-            STANDARD_PRECISION
-        )
+        a = rng.multivariate_normal([0, 0], cov_pos, size=n).astype(STD_PREC)
+        b = rng.multivariate_normal([0, 0], cov_neg, size=n).astype(STD_PREC)
+        same = rng.multivariate_normal([0, 0], cov_pos, size=n).astype(STD_PREC)
 
         per_axis_gap = wd_per_dim(_on_device(a, b)).max()
         per_axis_floor = wd_per_dim(_on_device(a, same)).max()
@@ -563,9 +585,10 @@ class TestSlicedWasserstein:
 
         entry = joint_entry(_on_device(ref, comp, w))
 
-        assert entry["sliced_wasserstein_before"] == pytest.approx(
-            _sliced_wasserstein(_on_device(ref, comp))
-        )
+        before = _sliced_wasserstein(_on_device(ref, comp))
+        assert isinstance(before, STD_PREC)
+        assert all(type(value) is float for value in entry.values())
+        assert entry["sliced_wasserstein_before"] == pytest.approx(before)
         assert entry["sliced_wasserstein_after"] == pytest.approx(
             _sliced_wasserstein(_on_device(ref, comp, w))
         )

@@ -11,7 +11,7 @@ import matplotlib as mpl
 import numpy as np
 import pytest
 from deconvolve.api.plots import Plot
-from deconvolve.coretypes import STANDARD_PRECISION, DatasetName, Split
+from deconvolve.coretypes import STD_PREC, ArrayData, Split
 from deconvolve.data import coerce_events, sample_from_events
 from deconvolve.evaluation import plotting
 from deconvolve.instrumentation import settings
@@ -60,12 +60,12 @@ def _level() -> list[Figure]:
         **toy_arrays(n_nature=80, n_mc=80), variables=("jet_mass", "cost_$")
     )
     sample = sample_from_events(
-        raw, names, batch_size=4, data_seed=0, dataset=DatasetName.arrays
+        raw, ArrayData(variables=names), batch_size=4, data_seed=0
     )
     test = sample.splits.select(Split.TEST).partition()
     return plotting.level_figures(
         test,
-        np.ones(len(test.mc), dtype=STANDARD_PRECISION),
+        np.ones(len(test.mc), dtype=STD_PREC),
         "detector",
         var_info=var_info(sample),
     )

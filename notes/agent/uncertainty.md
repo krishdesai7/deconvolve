@@ -3,11 +3,11 @@
 `src/deconvolve/uncertainty/` measures the variance budget: a `B x S` grid of
 bootstrap datasets crossed with initialization seeds, one cell per invocation.
 
-```bash
+```shell
 deconvolve uncertainty freeze runs/unc_x -B 8 -S 8   # once, on the login node
 deconvolve uncertainty run 0 runs/unc_x              # per cell; reads design.json
 deconvolve uncertainty collect runs/unc_x
-bash scripts/submit_uncertainty.zsh                       # freeze + packed 8x8 array on SLURM
+zsh scripts/submit_uncertainty.zsh                       # freeze + packed 8x8 array on SLURM
 ```
 
 **`freeze` runs once, before the array exists.** A design is B x S independent
