@@ -32,6 +32,7 @@ from deconvolve.evaluation import metrics as m
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Protocol
 
     from deconvolve.coretypes import JointMetricRecord
     from jax import Array
@@ -39,6 +40,13 @@ if TYPE_CHECKING:
     from shape_extensions import IntVar
 
     type Samples = m.DeviceSamples[Any, Any, Any]
+
+    class _Device(Protocol):
+        @property
+        def platform(self) -> str: ...
+
+        @property
+        def device_kind(self) -> str: ...
 
 
 RTOL = 1e-5
@@ -169,6 +177,13 @@ def _check(samples: Samples) -> dict[str, Any]:
     }
 
 
+def _time_call[T](method: Callable[[Samples], T], samples: Samples) -> tuple[float, T]:
+    """Time through the host read that synchronizes device work."""
+    start = perf_counter_ns()
+    result = method(samples)
+    return _elapsed_ms(start), result
+
+
 def _measure[T](
     samples: Samples,
     repeats: int,
@@ -177,22 +192,20 @@ def _measure[T](
     paired: Callable[[Samples], T],
 ) -> tuple[dict[str, Any], list[tuple[T, T]]]:
     """Time host-returning methods, alternating order and excluding warmups."""
-    methods = (existing, paired)
-    pairs: list[tuple[T, T]] = []
     for array in samples:
         _ = array.block_until_ready()
-    results: dict[int, T] = {}
+    pairs: list[tuple[T, T]] = []
     times = np.empty((repeats, 2), dtype=np.double)
     for i in range(-warmups, repeats):
-        for j in (0, 1) if i % 2 == 0 else (1, 0):
-            start = perf_counter_ns()
-            result = methods[j](samples)
-            # All outputs have crossed to NumPy before the clock stops.
-            elapsed = _elapsed_ms(start)
-            if i >= 0:
-                times[i, j] = elapsed
-            results[j] = result
-        pairs.append((results[0], results[1]))
+        if i % 2 == 0:
+            existing_ms, baseline = _time_call(existing, samples)
+            paired_ms, candidate = _time_call(paired, samples)
+        else:
+            paired_ms, candidate = _time_call(paired, samples)
+            existing_ms, baseline = _time_call(existing, samples)
+        pairs.append((baseline, candidate))
+        if i >= 0:
+            times[i] = existing_ms, paired_ms
     medians = np.median(times, axis=0)
     return {
         "ref_shape": samples.ref.shape,
@@ -256,7 +269,7 @@ def benchmark_per_dim(
     return {**timing, "agreement": agreement, "passed": passed}
 
 
-def main() -> None:
+def _parse_args() -> tuple[argparse.Namespace, _Device]:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument(
         "--run-dir", type=Path, help="Regenerate IBU weights and score both levels"
@@ -283,9 +296,14 @@ def main() -> None:
         )
     if min(args.events, args.dim, args.warmups, args.repeats) < 1:
         parser.error("sizes, warmups and repeats must be positive")
-    device = cast("Any", jax.devices()[0])
+    device = cast("_Device", jax.devices()[0])
     if device.platform != "gpu" and not args.allow_cpu:
         parser.error(f"Expected a GPU, got {device}. Use --allow-cpu for local checks.")
+    return args, device
+
+
+def main() -> None:
+    args, device = _parse_args()
     print(f"JAX {jax.__version__} on {device.device_kind}", flush=True)
     inputs, marginal_weights = _inputs(args)
     report = {

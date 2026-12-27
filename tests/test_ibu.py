@@ -97,24 +97,33 @@ def test_response_counts_repeated_pairs_and_keeps_empty_rows() -> None:
     )
 
 
+def _direct_purity_edge(
+    gen: EventArray, sim: EventArray, lo: STD_PREC, cutoff: STD_PREC
+) -> STD_PREC | None:
+    for hi in np.linspace(lo + 1 / 100, gen.max(), 100, dtype=STD_PREC):
+        truth = (lo <= gen) & (gen < hi)
+        total = np.count_nonzero(truth)
+        if not total:
+            continue
+        both = truth & (lo <= sim) & (sim < hi)
+        if STD_PREC(np.count_nonzero(both) / total) > cutoff:
+            return STD_PREC(hi)
+    return None
+
+
 @pytest.mark.parametrize("threshold", [0.0, 0.5, 2 / 3, 1.0])
 def test_purity_edges_match_direct_paired_counts(threshold: float) -> None:
     # Ties and migrations across both boundaries exercise the half-open intervals.
     gen = np.array([0, 0, 0, 1, 1, 2, 2, 3, 4], dtype=STD_PREC)
     sim = np.array([0, 0, 1, 0, 1, 2, 3, 2, 4], dtype=STD_PREC)
     cutoff = STD_PREC(threshold)
+
     expected = [gen.min()]
     while expected[-1] < gen.max():
-        lo = expected[-1]
-        for hi in np.linspace(lo + 1 / 100, gen.max(), 100, dtype=STD_PREC):
-            truth = (lo <= gen) & (gen < hi)
-            both = truth & (lo <= sim) & (sim < hi)
-            total = np.count_nonzero(truth)
-            if total and STD_PREC(np.count_nonzero(both) / total) > cutoff:
-                expected.append(hi)
-                break
-        else:
+        edge = _direct_purity_edge(gen, sim, expected[-1], cutoff)
+        if edge is None:
             break
+        expected.append(edge)
     np.testing.assert_array_equal(
         ibu._purity_bins(gen, sim, cutoff), np.asarray(expected), strict=True
     )
