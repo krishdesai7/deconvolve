@@ -1,0 +1,482 @@
+{
+  "device": "NVIDIA A100-SXM4-80GB",
+  "backend": "gpu",
+  "python": "3.14.9",
+  "jax": "0.12.1",
+  "jaxlib": "0.12.1",
+  "numpy": "2.5.5",
+  "dtype": "float32",
+  "jax_enable_x64": false,
+  "cache_dir": null,
+  "xla_flags": null,
+  "slurm_job": "63862890",
+  "run_dir": "runs/2026-12-24T191219Z",
+  "warmups": 2,
+  "repeats": 10,
+  "rtol": 1e-05,
+  "atol": 1e-06,
+  "kernels": {
+    "existing": {
+      "lower_ms": 86.724352,
+      "compile_or_load_ms": 408.807431,
+      "temporary_bytes": 3255080
+    },
+    "paired": {
+      "lower_ms": 44.390941,
+      "compile_or_load_ms": 398.878835,
+      "temporary_bytes": 3201320
+    }
+  },
+  "mode": "per_dim",
+  "n_bins": 100,
+  "levels": {
+    "detector_dim_0": {
+      "ref_shape": [
+        99964,
+        1
+      ],
+      "comp_shape": [
+        100036,
+        1
+      ],
+      "existing_ms": [
+        4.367862,
+        4.409384,
+        4.372672,
+        4.391628,
+        4.385567,
+        4.386569,
+        4.379245,
+        4.349667,
+        4.394495,
+        4.376119
+      ],
+      "paired_ms": [
+        2.256748,
+        2.224375,
+        2.230838,
+        2.241027,
+        2.229585,
+        2.247059,
+        2.267599,
+        2.224586,
+        2.228102,
+        2.257299
+      ],
+      "existing_median_ms": 4.382406,
+      "paired_median_ms": 2.2359324999999997,
+      "speedup": 1.9599902948769699,
+      "agreement": {
+        "wasserstein_before": {
+          "existing": [
+            0.20709186792373657
+          ],
+          "paired": [
+            0.20709186792373657
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_before": {
+          "existing": [
+            0.006676251812288862
+          ],
+          "paired": [
+            0.006676251914404716
+          ],
+          "max_abs_by_axis": [
+            1.0211585396713296e-10
+          ],
+          "mismatches": 0
+        },
+        "triangular_before": {
+          "existing": [
+            0.0261667106510855
+          ],
+          "paired": [
+            0.02616671105756438
+          ],
+          "max_abs_by_axis": [
+            4.064788783342266e-10
+          ],
+          "mismatches": 0
+        },
+        "wasserstein_after": {
+          "existing": [
+            0.007804385386407375
+          ],
+          "paired": [
+            0.007804385386407375
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_after": {
+          "existing": [
+            0.00029365133458655467
+          ],
+          "paired": [
+            0.0002936521440790219
+          ],
+          "max_abs_by_axis": [
+            1.2855295211037891e-09
+          ],
+          "mismatches": 0
+        },
+        "triangular_after": {
+          "existing": [
+            0.001150387619465069
+          ],
+          "paired": [
+            0.001150390856715341
+          ],
+          "max_abs_by_axis": [
+            5.137992629663038e-09
+          ],
+          "mismatches": 0
+        }
+      },
+      "passed": true
+    },
+    "detector_dim_1": {
+      "ref_shape": [
+        99964,
+        1
+      ],
+      "comp_shape": [
+        100036,
+        1
+      ],
+      "existing_ms": [
+        4.37133,
+        4.376279,
+        4.337194,
+        4.395556,
+        4.392691,
+        4.380617,
+        4.401037,
+        4.415996,
+        4.381829,
+        4.395968
+      ],
+      "paired_ms": [
+        2.239935,
+        2.230427,
+        2.236589,
+        2.251187,
+        2.255275,
+        2.237792,
+        2.255977,
+        2.226239,
+        2.238653,
+        2.254704
+      ],
+      "existing_median_ms": 4.3872599999999995,
+      "paired_median_ms": 2.239294,
+      "speedup": 1.959215717096549,
+      "agreement": {
+        "wasserstein_before": {
+          "existing": [
+            0.23008108139038086
+          ],
+          "paired": [
+            0.23008108139038086
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_before": {
+          "existing": [
+            0.005197631461994501
+          ],
+          "paired": [
+            0.005197631453402579
+          ],
+          "max_abs_by_axis": [
+            8.591922312506384e-12
+          ],
+          "mismatches": 0
+        },
+        "triangular_before": {
+          "existing": [
+            0.02021800944071879
+          ],
+          "paired": [
+            0.020218009405035115
+          ],
+          "max_abs_by_axis": [
+            3.5683674765030204e-11
+          ],
+          "mismatches": 0
+        },
+        "wasserstein_after": {
+          "existing": [
+            0.027453016489744186
+          ],
+          "paired": [
+            0.027453016489744186
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_after": {
+          "existing": [
+            0.0006583911506630076
+          ],
+          "paired": [
+            0.0006583910951214725
+          ],
+          "max_abs_by_axis": [
+            1.8956487996078103e-10
+          ],
+          "mismatches": 0
+        },
+        "triangular_after": {
+          "existing": [
+            0.0025063570251783844
+          ],
+          "paired": [
+            0.0025063567909287595
+          ],
+          "max_abs_by_axis": [
+            7.671723447483236e-10
+          ],
+          "mismatches": 0
+        }
+      },
+      "passed": true
+    },
+    "particle_dim_0": {
+      "ref_shape": [
+        99964,
+        1
+      ],
+      "comp_shape": [
+        100036,
+        1
+      ],
+      "existing_ms": [
+        4.374345,
+        4.42306,
+        4.430584,
+        4.406317,
+        4.419022,
+        4.378514,
+        4.345108,
+        4.380196,
+        4.394264,
+        4.388102
+      ],
+      "paired_ms": [
+        2.259994,
+        2.259874,
+        2.261036,
+        2.281236,
+        2.252881,
+        2.258371,
+        2.235757,
+        2.221068,
+        2.269312,
+        2.249935
+      ],
+      "existing_median_ms": 4.391183,
+      "paired_median_ms": 2.2591225,
+      "speedup": 1.9437560380191865,
+      "agreement": {
+        "wasserstein_before": {
+          "existing": [
+            0.20477887988090515
+          ],
+          "paired": [
+            0.20477887988090515
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_before": {
+          "existing": [
+            0.008733619419896801
+          ],
+          "paired": [
+            0.008733619449557643
+          ],
+          "max_abs_by_axis": [
+            2.9660841491252476e-11
+          ],
+          "mismatches": 0
+        },
+        "triangular_before": {
+          "existing": [
+            0.034051007767221045
+          ],
+          "paired": [
+            0.034051007886389616
+          ],
+          "max_abs_by_axis": [
+            1.1916857084459664e-10
+          ],
+          "mismatches": 0
+        },
+        "wasserstein_after": {
+          "existing": [
+            0.02016800455749035
+          ],
+          "paired": [
+            0.02016800455749035
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_after": {
+          "existing": [
+            0.0019297551303230761
+          ],
+          "paired": [
+            0.0019297550547613459
+          ],
+          "max_abs_by_axis": [
+            1.0633692472568346e-10
+          ],
+          "mismatches": 0
+        },
+        "triangular_after": {
+          "existing": [
+            0.007634861760272939
+          ],
+          "paired": [
+            0.00763486145797116
+          ],
+          "max_abs_by_axis": [
+            4.2523500432684047e-10
+          ],
+          "mismatches": 0
+        }
+      },
+      "passed": true
+    },
+    "particle_dim_1": {
+      "ref_shape": [
+        99964,
+        1
+      ],
+      "comp_shape": [
+        100036,
+        1
+      ],
+      "existing_ms": [
+        4.342453,
+        4.357773,
+        4.369435,
+        4.360308,
+        4.333686,
+        4.333927,
+        4.338907,
+        4.354196,
+        4.337765,
+        4.328216
+      ],
+      "paired_ms": [
+        2.241067,
+        2.231017,
+        2.220668,
+        2.227361,
+        2.22209,
+        2.202893,
+        2.213794,
+        2.200578,
+        2.217331,
+        2.209305
+      ],
+      "existing_median_ms": 4.34068,
+      "paired_median_ms": 2.2189995,
+      "speedup": 1.9561428472606688,
+      "agreement": {
+        "wasserstein_before": {
+          "existing": [
+            0.2419532984495163
+          ],
+          "paired": [
+            0.2419532984495163
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_before": {
+          "existing": [
+            0.00810037950551484
+          ],
+          "paired": [
+            0.008100379634488404
+          ],
+          "max_abs_by_axis": [
+            1.289735644671719e-10
+          ],
+          "mismatches": 0
+        },
+        "triangular_before": {
+          "existing": [
+            0.03134655128372449
+          ],
+          "paired": [
+            0.03134655178157823
+          ],
+          "max_abs_by_axis": [
+            4.978537443411923e-10
+          ],
+          "mismatches": 0
+        },
+        "wasserstein_after": {
+          "existing": [
+            0.04816855862736702
+          ],
+          "paired": [
+            0.04816855862736702
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "jensenshannon_after": {
+          "existing": [
+            0.0027457823069188233
+          ],
+          "paired": [
+            0.0027457823069188233
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        },
+        "triangular_after": {
+          "existing": [
+            0.010776808247840235
+          ],
+          "paired": [
+            0.010776808247840235
+          ],
+          "max_abs_by_axis": [
+            0.0
+          ],
+          "mismatches": 0
+        }
+      },
+      "passed": true
+    }
+  }
+}

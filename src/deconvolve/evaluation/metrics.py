@@ -132,10 +132,10 @@ def _bin_edges[N: IntVar, M: IntVar, D: IntVar](
     return np.linspace(start=lo, stop=hi, num=n_bins + 1, axis=-1, dtype=STD_PREC)
 
 
-def _counts[M: IntVar, D: IntVar, E: IntVar](
+def _paired_counts[M: IntVar, D: IntVar, E: IntVar](
     x: Array[[M, D]], edges: Array[[D, E]], weights: _Weights[M, D]
-) -> _Counts[D, E]:
-    """Weighted bin counts per column, `(dim, n_bins)`.
+) -> tuple[_Counts[D, E], _Counts[D, E]]:
+    """Unweighted and weighted bin counts per column, `(dim, n_bins)`.
 
     `searchsorted(..., "right") - 1` reproduces `np.histogram`'s placement against
     explicit edges; the clip is its closed last bin, which is where the maxima land.
@@ -161,7 +161,9 @@ def _counts[M: IntVar, D: IntVar, E: IntVar](
     """
     n_bins: int = edges.shape[1] - 1
 
-    def one_column(col: Array[[M]], col_edges: Array[[E]], w: Array[[M]]) -> _Bins[E]:
+    def one_column(
+        col: Array[[M]], col_edges: Array[[E]], w: Array[[M]]
+    ) -> tuple[_Bins[E], _Bins[E]]:
         mean_weight: Array[[]] = jnp.mean(a=w)
         residuals: Array[[M]] = w - mean_weight
         index: Array[[M]] = jnp.clip(
@@ -172,14 +174,21 @@ def _counts[M: IntVar, D: IntVar, E: IntVar](
         empty: _Bins[E] = jnp.zeros(shape=(n_bins,), dtype=STD_PREC)
         count: _Bins[E] = empty.at[index].add(values=jnp.ones_like(a=residuals))
         residual: _Bins[E] = empty.at[index].add(values=residuals)
-        return count * mean_weight + residual
+        return count, count * mean_weight + residual
 
     # Map the rows of IBU weights alongside the columns of x.
     weight_axis = None if _shared_weights(weights) else 0
-    counts: _Counts[D, E] = jax.vmap(one_column, in_axes=(1, 0, weight_axis))(
-        x, edges, weights
-    )
+    counts: tuple[_Counts[D, E], _Counts[D, E]] = jax.vmap(
+        one_column, in_axes=(1, 0, weight_axis)
+    )(x, edges, weights)
     return counts
+
+
+def _counts[M: IntVar, D: IntVar, E: IntVar](
+    x: Array[[M, D]], edges: Array[[D, E]], weights: _Weights[M, D]
+) -> _Counts[D, E]:
+    """Use the same centered scatter for a single weighting."""
+    return _paired_counts(x, edges, weights)[1]
 
 
 def _shared_weights[M: IntVar, D: IntVar](
@@ -223,6 +232,17 @@ def _cdf_gap_integral[N: IntVar, M: IntVar, D: IntVar](
     return jnp.sum(a=jnp.abs(gap[:-1]) * jnp.diff(a=values, axis=0), axis=0)
 
 
+def _paired_w1[N: IntVar, M: IntVar, D: IntVar](
+    ref: Array[[N, D]], comp: Array[[M, D]], weights: _Weights[M, D]
+) -> Array[[2, D]]:
+    """Map over the signed masses while keeping the pooled order shared."""
+    both = jnp.stack((jnp.ones_like(weights), weights))
+    distances: Array[[2, D]] = jax.vmap(_cdf_gap_integral, in_axes=(None, None, 0))(
+        ref, comp, both
+    )
+    return distances
+
+
 @_jit
 def _histogram_kernel[N: IntVar, M: IntVar, D: IntVar, E: IntVar](
     ref: Array[[N, D]],
@@ -247,6 +267,19 @@ def _metrics_kernel[N: IntVar, M: IntVar, D: IntVar, E: IntVar](
         _counts(ref, edges, weights=_unit_weights(ref)),
         _counts(comp, edges, weights),
     )
+
+
+@_jit
+def _paired_metrics_kernel[N: IntVar, M: IntVar, D: IntVar, E: IntVar](
+    ref: Array[[N, D]],
+    comp: Array[[M, D]],
+    weights: _Weights[M, D],
+    edges: Array[[D, E]],
+) -> tuple[Array[[2, D]], _Counts[D, E], _Counts[D, E], _Counts[D, E]]:
+    """Compute both distances and the three distinct histograms in one pass."""
+    reference = _counts(ref, edges, _unit_weights(ref))
+    before, after = _paired_counts(comp, edges, weights)
+    return _paired_w1(ref, comp, weights), reference, before, after
 
 
 def _normalize[D: IntVar, B: IntVar](
@@ -366,34 +399,50 @@ class MetricSet[D: IntVar](NamedTuple):
     triangular: _Vector[D, EXT_PREC]
 
 
+def _metric_set[D: IntVar, B: IntVar](
+    distance: _Vector[D, STD_PREC], p: _Masses[D, B], q: _Masses[D, B]
+) -> MetricSet[D]:
+    return MetricSet(
+        wasserstein=distance,
+        jensenshannon=_js_from_histograms(p, q),
+        triangular=_triangular_from_histograms(p, q),
+    )
+
+
 def metrics_per_dim[N: IntVar, M: IntVar, D: IntVar](
     samples: DeviceSamples[N, M, D],
     n_bins: int = 100,
     *,
     marginal_weights: Array[[D, M]] | None = None,
 ) -> MetricSet[D]:
-    """All three metrics in one device pass.
-
-    Optional (dim, n_mc) weights override the shared event weights for
-    these one-dimensional comparisons.
-
-    The two divergences read the *same* pair of histograms. Called through
-    `js_per_dim` and `triangular_per_dim` they would each build their own,
-    which is two identical scatters over the full sample for two reductions
-    over `dim x n_bins` values -- the reason `evaluate_run` goes through here
-    and the single-metric helpers stay for the callers that want one number.
-    """
+    """All three marginal metrics for a single weighting."""
     ref, comp, weights = samples
     edges: Array[[D, int]] = jnp.asarray(_bin_edges(ref, comp, n_bins))
     distance, h_ref, h_comp = _metrics_kernel(
         ref, comp, weights if marginal_weights is None else marginal_weights, edges
     )
-    p = _normalize(counts=h_ref)
-    q = _normalize(counts=h_comp)
-    return MetricSet(
-        wasserstein=np.asarray(a=distance, dtype=STD_PREC),
-        jensenshannon=_js_from_histograms(p, q),
-        triangular=_triangular_from_histograms(p, q),
+    return _metric_set(
+        np.asarray(distance, dtype=STD_PREC), _normalize(h_ref), _normalize(h_comp)
+    )
+
+
+def paired_metrics_per_dim[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
+    n_bins: int = 100,
+    *,
+    marginal_weights: Array[[D, M]] | None = None,
+) -> tuple[MetricSet[D], MetricSet[D]]:
+    """Score both weightings together, using IBU's per-column weights when supplied."""
+    ref, comp, weights = samples
+    edges: Array[[D, int]] = jnp.asarray(_bin_edges(ref, comp, n_bins))
+    distances, reference, before, after = _paired_metrics_kernel(
+        ref, comp, weights if marginal_weights is None else marginal_weights, edges
+    )
+    p = _normalize(reference)
+    wd = np.asarray(distances, dtype=STD_PREC)
+    return (
+        _metric_set(wd[0], p, _normalize(before)),
+        _metric_set(wd[1], p, _normalize(after)),
     )
 
 
@@ -433,6 +482,13 @@ def _sliced_directions[D: IntVar](
     return unit.T.astype(STD_PREC)
 
 
+def _project[N: IntVar, D: IntVar, P: IntVar](
+    values: Array[[N, D]], directions: Array[[D, P]]
+) -> Array[[N, P]]:
+    # Keep TF32 rounding on A100 from changing the order of nearby projections.
+    return jnp.matmul(values, directions, precision=jax.lax.Precision.HIGHEST)
+
+
 @_jit
 def _projected_w1[N: IntVar, M: IntVar, D: IntVar, P: IntVar](
     ref: Array[[N, D]],
@@ -440,16 +496,50 @@ def _projected_w1[N: IntVar, M: IntVar, D: IntVar, P: IntVar](
     weights: Array[[M]],
     directions: Array[[D, P]],
 ) -> Array[[P]]:
-    """1D Wasserstein distance along each column of `directions`.
-
-    `HIGHEST`, because XLA's default float32 matmul on an A100 is TF32 which adds ~1e-3
-    relative error into every projected coordinate before the distance is even taken.
-    """
     return _cdf_gap_integral(
-        jnp.matmul(a=ref, b=directions, precision=jax.lax.Precision.HIGHEST),
-        jnp.matmul(a=comp, b=directions, precision=jax.lax.Precision.HIGHEST),
-        weights,
+        _project(ref, directions), _project(comp, directions), weights
     )
+
+
+@_jit
+def _paired_projected_w1[N: IntVar, M: IntVar, D: IntVar, P: IntVar](
+    ref: Array[[N, D]],
+    comp: Array[[M, D]],
+    weights: Array[[M]],
+    directions: Array[[D, P]],
+) -> Array[[2, P]]:
+    return _paired_w1(_project(ref, directions), _project(comp, directions), weights)
+
+
+def _standardize[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D],
+) -> DeviceSamples[N, M, D]:
+    """Use the reference scale for both samples and both weightings."""
+    ref, comp, weights = samples
+    centre: Array[[D]] = jnp.mean(a=ref, axis=0)
+    spread: Array[[D]] = jnp.std(a=ref, axis=0)
+    scale: Array[[D]] = jnp.where(spread > 0, spread, 1.0)
+    ref_std: Array[[N, D]] = (ref - centre) / scale
+    comp_std: Array[[M, D]] = (comp - centre) / scale
+
+    return DeviceSamples(ref_std, comp_std, weights)
+
+
+def _sliced_distances[N: IntVar, M: IntVar, D: IntVar](
+    samples: DeviceSamples[N, M, D], n_projections: int, seed: int, *, paired: bool
+) -> _Vector[Any, STD_PREC] | _Matrix[2, Any, STD_PREC]:
+    """Return projections on the last axis, in blocks to bound sort scratch."""
+    scaled = _standardize(samples)
+    directions = _sliced_directions(samples.ref.shape[1], n_projections, seed)
+    kernel = _paired_projected_w1 if paired else _projected_w1
+    parts = [
+        np.asarray(
+            kernel(*scaled, jnp.asarray(directions[:, i : i + _SLICED_BLOCK])),
+            dtype=STD_PREC,
+        )
+        for i in range(0, n_projections, _SLICED_BLOCK)
+    ]
+    return np.concatenate(parts, axis=-1)
 
 
 def _sliced_wasserstein[N: IntVar, M: IntVar, D: IntVar](
@@ -467,39 +557,16 @@ def _sliced_wasserstein[N: IntVar, M: IntVar, D: IntVar](
     scale dominates every projection. The result is therefore in units of the
     reference's standard deviations, not comparable to the raw per-axis distances.
     """
-    ref, comp, weights = samples
-    centre: Array[[D]] = jnp.mean(a=ref, axis=0)
-    spread: Array[[D]] = jnp.std(a=ref, axis=0)
-    scale: Array[[D]] = jnp.where(spread > 0, spread, 1.0)
-    ref_std: Array[[N, D]] = (ref - centre) / scale
-    comp_std: Array[[M, D]] = (comp - centre) / scale
-
-    directions = _sliced_directions(ref.shape[1], n_projections, seed)
-    distances: list[_Vector[Any, STD_PREC]] = [
-        np.asarray(
-            a=_projected_w1(
-                ref_std,
-                comp_std,
-                weights,
-                jnp.asarray(a=directions[:, start : start + _SLICED_BLOCK]),
-            ),
-            dtype=STD_PREC,
-        )
-        for start in range(0, n_projections, _SLICED_BLOCK)
-    ]
-    return np.mean(a=np.concatenate(distances), dtype=STD_PREC)
+    distances = _sliced_distances(samples, n_projections, seed, paired=False)
+    return np.mean(distances, dtype=STD_PREC)
 
 
 def joint_entry[N: IntVar, M: IntVar, D: IntVar](
     samples: DeviceSamples[N, M, D],
 ) -> JointMetricRecord:
-    """One level's record under `metrics.json`'s `JOINT_METRICS_KEY`.
-
-    Shared with the baselines, so every method is scored over the same
-    directions.
-    """
-    was = _sliced_wasserstein(samples.unweighted())
-    now = _sliced_wasserstein(samples)
+    """Share projections and sort order across the two joint scores."""
+    distances = _sliced_distances(samples, SLICED_PROJECTIONS, SLICED_SEED, paired=True)
+    was, now = np.mean(distances, axis=1, dtype=STD_PREC)
     pct = improvement(before=was, after=now)
     return {
         "sliced_wasserstein_before": float(was),

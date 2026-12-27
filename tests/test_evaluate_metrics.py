@@ -28,6 +28,7 @@ from deconvolve.evaluation.metrics import (
     js_per_dim,
     metric_entry,
     metrics_per_dim,
+    paired_metrics_per_dim,
     triangular_per_dim,
     wd_per_dim,
 )
@@ -434,7 +435,7 @@ class TestFloat32Histograms:
 
 
 class TestFusedMetrics:
-    """`metrics_per_dim` is the path `evaluate_run` takes.
+    """`metrics_per_dim` scores one weighting for independent queries.
 
     It shares one histogram between the two divergences instead of building it
     twice, so what has to hold is that sharing changed no number.
@@ -493,6 +494,31 @@ class TestFusedMetrics:
             fused.triangular,
             triangular_per_dim(_on_device(ref, comp, weights=w)),
             rtol=1e-6,
+        )
+
+
+def test_paired_metrics_against_independent_two_bin_scores() -> None:
+    # Both the interior edge and the maximum belong to the second bin.
+    ref = np.array([[0, 0], [1, 0], [2, 0], [2, 2]], dtype=STD_PREC)
+    comp = np.array([[0, 2], [1, 0], [2, 1]], dtype=STD_PREC)
+    weights = np.array([0, 2, 1], dtype=STD_PREC)
+    before, after = paired_metrics_per_dim(_on_device(ref, comp, weights), n_bins=2)
+    p = np.array([[1, 3], [3, 1]], dtype=np.double) / 4
+    for result, mass, expected in (
+        (before, None, [[1, 2], [1, 2]]),
+        (after, weights, [[0, 3], [2, 1]]),
+    ):
+        q = np.asarray(expected, dtype=np.double) / 3
+        np.testing.assert_allclose(
+            result.wasserstein, _scipy_wd_per_dim(ref, comp, mass), atol=1e-6
+        )
+        np.testing.assert_allclose(
+            result.jensenshannon,
+            np.array([jensenshannon(p[i], q[i]) ** 2 for i in range(2)]),
+            atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            result.triangular, np.sum((p - q) ** 2 / (p + q), axis=1), atol=1e-12
         )
 
 
@@ -591,6 +617,12 @@ class TestSlicedWasserstein:
         assert entry["sliced_wasserstein_before"] == pytest.approx(before)
         assert entry["sliced_wasserstein_after"] == pytest.approx(
             _sliced_wasserstein(_on_device(ref, comp, w))
+        )
+        assert entry["sliced_wasserstein_before"] == pytest.approx(
+            _reference_sliced(ref, comp, seed=0), rel=1e-5
+        )
+        assert entry["sliced_wasserstein_after"] == pytest.approx(
+            _reference_sliced(ref, comp, seed=0, comp_weights=w), rel=1e-5
         )
         assert entry["sliced_wasserstein_improvement_pct"] == pytest.approx(
             (1 - entry["sliced_wasserstein_after"] / entry["sliced_wasserstein_before"])

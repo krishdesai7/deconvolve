@@ -10,6 +10,7 @@ from .metrics import (
     DeviceSamples,
     MetricSet,
     joint_entry,
+    paired_metrics_per_dim,
 )
 from .plotting import (
     ALPHA_DECONVOLVE,
@@ -71,6 +72,7 @@ __all__: Final = (
     "loss_figure",
     "metrics",
     "omnifold_overlay",
+    "paired_metrics_per_dim",
     "plot_levels",
     "plot_losses",
     "plot_selection",

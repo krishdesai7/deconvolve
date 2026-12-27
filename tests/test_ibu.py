@@ -78,6 +78,57 @@ def test_assign_bins_saturates_underflow_and_overflow() -> None:
     np.testing.assert_array_equal(ibu._bin_counts(indices, 2), [3.0, 3.0])
 
 
+@pytest.mark.parametrize("n_bins", [1, 6, 17, 18, 50])
+def test_bin_indices_match_saturated_digitize(n_bins: int) -> None:
+    edges = np.linspace(-2, 2, n_bins + 1, dtype=STD_PREC)
+    values = np.concatenate((edges - 1, edges, edges + 1))[::-1]
+    expected = np.clip(np.digitize(values, edges), 1, n_bins) - 1
+    np.testing.assert_array_equal(
+        ibu._assign_bins(values, edges), expected, strict=True
+    )
+
+
+def test_response_counts_repeated_pairs_and_keeps_empty_rows() -> None:
+    truth = np.array([0, 0, 0, 2], dtype=np.intp)
+    reco = np.array([1, 1, 2, 0], dtype=np.intp)
+    expected = np.array([[0, 2 / 3, 1 / 3], [0, 0, 0], [1, 0, 0]], dtype=STD_PREC)
+    np.testing.assert_array_equal(
+        ibu._build_response(truth, reco, 3), expected, strict=True
+    )
+
+
+def _direct_purity_edge(
+    gen: EventArray, sim: EventArray, lo: STD_PREC, cutoff: STD_PREC
+) -> STD_PREC | None:
+    for hi in np.linspace(lo + 1 / 100, gen.max(), 100, dtype=STD_PREC):
+        truth = (lo <= gen) & (gen < hi)
+        total = np.count_nonzero(truth)
+        if not total:
+            continue
+        both = truth & (lo <= sim) & (sim < hi)
+        if STD_PREC(np.count_nonzero(both) / total) > cutoff:
+            return STD_PREC(hi)
+    return None
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.5, 2 / 3, 1.0])
+def test_purity_edges_match_direct_paired_counts(threshold: float) -> None:
+    # Ties and migrations across both boundaries exercise the half-open intervals.
+    gen = np.array([0, 0, 0, 1, 1, 2, 2, 3, 4], dtype=STD_PREC)
+    sim = np.array([0, 0, 1, 0, 1, 2, 3, 2, 4], dtype=STD_PREC)
+    cutoff = STD_PREC(threshold)
+
+    expected = [gen.min()]
+    while expected[-1] < gen.max():
+        edge = _direct_purity_edge(gen, sim, expected[-1], cutoff)
+        if edge is None:
+            break
+        expected.append(edge)
+    np.testing.assert_array_equal(
+        ibu._purity_bins(gen, sim, cutoff), np.asarray(expected), strict=True
+    )
+
+
 def test_saturating_counts_conserve_observed_population() -> None:
     edges = np.array([0.0, 1.0, 2.0], dtype=STD_PREC)
     observed = np.array([-2.0, 0.5, 4.0], dtype=STD_PREC)

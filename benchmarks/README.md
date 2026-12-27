@@ -844,3 +844,75 @@ This is the tool behind
 `notes/working-notes/2026-10-residual-dispersion.md`. That note tested
 penalising only the residual, and the idea was dropped: it lost to the
 total-variance penalty on jets by 3.5 points, beyond seed noise.
+
+## Paired sliced Wasserstein on a GPU
+
+From the repository root inside a single-GPU Slurm allocation, run either
+workload. The first needs no dataset. The second reconstructs the test split
+and fits IBU with ten iterations and the default purity threshold, independent
+of archived weights. Set `RUN_DIR` to a run trained with the current nested
+`config.json` schema. Neither workload modifies the saved run.
+
+```sh
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --output "paired-synthetic-${SLURM_JOB_ID}.json"
+
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --run-dir "$RUN_DIR" --output "paired-gaussian-${SLURM_JOB_ID}.json"
+```
+
+The synthetic case uses 100,000 events per population in six dimensions by
+default (`--events`, `--dim`). The script requires a GPU unless `--allow-cpu`
+is set for local smoke tests. It respects the job's JAX cache configuration.
+
+Each timed call computes both sliced W1 scores on device-resident inputs.
+The baseline runs the original two passes. Production `joint_entry` standardizes once
+and maps over the two weight vectors with common projected coordinates.
+Both use 128 directions, seed 0, blocks of 32, and synchronous host reads.
+Input preparation, compilation probes and numerical checks are outside the
+timings. After two warmups per method, ten paired repetitions alternate the
+first method. Set `--warmups` and `--repeats` to adjust these counts.
+
+In the JSON, `levels.*.speedup` is the existing median divided by the paired
+median. Each timing array preserves trial order. Compare only passing runs.
+The script checks the two means on every call pair and all projected distances
+in a separate pass (absolute tolerance 1e-6, relative tolerance 1e-5). A finite
+mismatch writes the measurements and exits unsuccessfully. The percentage
+improvement is reported separately because it is unstable near zero distance.
+Kernel compilation times include possible cache loads. Temporary bytes are
+compiler estimates for one block, not measured peak GPU memory.
+
+## Paired per-dimension metrics on a GPU
+
+Use the same Slurm allocation and benchmark driver with `--per-dim`.
+
+```sh
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --per-dim --output "metrics-synthetic-${SLURM_JOB_ID}.json"
+
+srun -N1 -n1 --gpus-per-task=1 uv run --locked benchmarks/paired_wasserstein.py \
+  --per-dim --run-dir "$RUN_DIR" \
+  --output "metrics-gaussian-${SLURM_JOB_ID}.json"
+```
+
+The synthetic case scores all six columns together with one weight vector,
+as Deconvolve and OmniFold do. The saved run scores all columns together at each level
+using IBU's fitted weight matrix of shape `(dim, n_mc)`.
+Each row measures a complete before/after pair on device-resident samples,
+including bin edge construction, kernel execution, transfers and host reductions.
+
+The control calls production `metrics_per_dim` twice. Production `paired_metrics_per_dim`
+shares the pooled sort, 100-bin edges, reference histogram and comparison bin
+assignments. It preserves the centered scatter and host-side extended precision
+for both divergences.
+
+The archived `metrics-gaussian.json` predates vectorized IBU scoring. Its
+timings cover one variable per call. Use a fresh run for timings of the
+current all-column implementation.
+
+For Wasserstein-1, Jensen-Shannon divergence and triangular discrimination,
+`levels.*.agreement` records the final scores, mismatch counts and maximum
+absolute errors per axis across warmups and timed pairs. The same tolerances
+and exit status apply as above. Compilation and temporary memory estimates
+cover one invocation of each kernel. The control invokes its kernel twice
+per timed pair.
