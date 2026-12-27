@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from itertools import combinations
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -252,20 +252,34 @@ def _check_step(sample: str, name: str, column: EventArray, width: float, /) -> 
         )
 
 
+def _width_of(name: str, column: EventArray, /) -> float:
+    """The width of one of `z_gen`'s columns, refusing a constant one."""
+    if column.min() == column.max():
+        raise ValueError(
+            f"z_gen's column {name!r} is constant at the package's precision "
+            f"({np.dtype(STD_PREC)}), so it cannot be standardized; "
+            "drop it, or subtract a large offset first"
+        )
+    return float(column.astype(EXT_PREC).std())
+
+
 def _check_detail(raw: RawEvents, names: tuple[str, ...], /) -> None:
     """Refuse a column the package's precision is too coarse for."""
+    given: dict[str, EventArray] = {
+        sample: array for sample, array in raw._asdict().items() if array is not None
+    }
     for i, name in enumerate(iterable=names):
-        column: EventArray = raw.z_gen[:, i]
-        if column.min() == column.max():
-            raise ValueError(
-                f"z_gen's column {name!r} is constant at the package's precision "
-                f"({np.dtype(STD_PREC)}), so it cannot be standardized; "
-                "drop it, or subtract a large offset first"
-            )
-        width = float(column.astype(EXT_PREC).std())
-        for sample, array in raw._asdict().items():
-            if array is not None:
-                _check_step(sample, name, array[:, i], width)
+        width: float = _width_of(name, raw.z_gen[:, i])
+        for sample, array in given.items():
+            _check_step(sample, name, array[:, i], width)
+
+
+def _rescaled(array: EventArray, scale: Scale, /) -> EventArray:
+    """A copy with every column shifted and scaled."""
+    scaled: EventArray = np.empty_like(array)
+    for i, (mu, sigma) in enumerate(iterable=scale):
+        scaled[:, i] = (array[:, i] - mu) / sigma
+    return scaled
 
 
 def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
@@ -274,20 +288,18 @@ def standardize(raw: RawEvents, /) -> tuple[RawEvents, Scale]:
     Only the MC decides the scale, so nothing about the measurement or its
     truth leaks into what the networks see.
     """
-    scale: list[tuple[STD_PREC, STD_PREC]] = []
-    scaled: list[EventArray | None] = [
-        None if array is None else np.empty_like(array) for array in raw
-    ]
-    for i in range(raw.z_gen.shape[1]):
-        # One column at a time: `mean(axis=0)` adds in a different order, and
-        # would move every result.
-        column: EventArray = raw.z_gen[:, i]
-        mu, sigma = _mean_and_width(column)
-        scale.append((mu, sigma))
-        for source, target in zip(raw, scaled, strict=True):
-            if source is not None and target is not None:
-                target[:, i] = (source[:, i] - mu) / sigma
-    return RawEvents(*cast(typ="list[EventArray]", val=scaled)), tuple(scale)
+    # One column at a time: `mean(axis=0)` adds in a different order, and would
+    # move every result.
+    scale: Scale = tuple(
+        _mean_and_width(raw.z_gen[:, i]) for i in range(raw.z_gen.shape[1])
+    )
+    standardized = RawEvents(
+        z_gen=_rescaled(raw.z_gen, scale),
+        x_sim=_rescaled(raw.x_sim, scale),
+        x_data=_rescaled(raw.x_data, scale),
+        z_truth=None if raw.z_truth is None else _rescaled(raw.z_truth, scale),
+    )
+    return standardized, scale
 
 
 def standardize_like(
@@ -305,6 +317,4 @@ def standardize_like(
             f"{len(scale)}; give one row per event, even for a single event"
         )
     _check_column_order({"z_gen": variables, "z": _column_names(values)})
-    for i, (mu, sigma) in enumerate(iterable=scale):
-        array[:, i] = (array[:, i] - mu) / sigma
-    return array
+    return _rescaled(array, scale)

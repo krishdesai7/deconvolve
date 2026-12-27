@@ -215,9 +215,10 @@ def _canonical_variables(chosen: list[str] | None, /) -> tuple[str, ...]:
 
 def _check_mc_ratio(value: float | None) -> float | None:
     """Reject a ratio that is not finite and positive, from any config layer."""
-    if value is not None and not (math.isfinite(value) and value > 0):
-        raise typer.BadParameter("must be a finite number above 0")
-    return value
+    # Written so that NaN, which fails every comparison, is refused too.
+    if value is None or 0 < value < math.inf:
+        return value
+    raise typer.BadParameter("must be a finite number above 0")
 
 
 _MC_RATIO: Any = typer.Option(

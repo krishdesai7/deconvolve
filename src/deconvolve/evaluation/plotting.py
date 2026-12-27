@@ -424,6 +424,20 @@ def _hist_ratio_panel(
     _ = ax_r.set_xlabel(xlabel)
 
 
+def _check_label(name: str, field: str, text: str | None, /) -> None:
+    """Typeset one title or symbol, if it was given, on a page of its own."""
+    if text is None:
+        return
+    figure = Figure()
+    _ = figure.text(x=0.5, y=0.5, s=text)
+    try:
+        figure.savefig(fname=io.BytesIO(), format="pdf")
+    except (RuntimeError, ValueError) as error:
+        raise ValueError(
+            f"the {field} given for {name!r} cannot be drawn: {text}"
+        ) from error
+
+
 def check_labels(observables: Mapping[str, Observable], /) -> None:
     """Typeset every title and symbol, to find a mistake before it is recorded.
 
@@ -432,18 +446,8 @@ def check_labels(observables: Mapping[str, Observable], /) -> None:
     """
     with figure_style():
         for name, observable in observables.items():
-            for field in ("title", "symbol"):
-                text: str | None = getattr(observable, field)
-                if text is None:
-                    continue
-                figure = Figure()
-                _ = figure.text(x=0.5, y=0.5, s=text)
-                try:
-                    figure.savefig(fname=io.BytesIO(), format="pdf")
-                except (RuntimeError, ValueError) as error:
-                    raise ValueError(
-                        f"the {field} given for {name!r} cannot be drawn: {text}"
-                    ) from error
+            _check_label(name, "title", observable.title)
+            _check_label(name, "symbol", observable.symbol)
 
 
 def save_figure(figure: Figure, save_path: Path) -> None:
