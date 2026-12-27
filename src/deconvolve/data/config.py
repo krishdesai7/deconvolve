@@ -18,15 +18,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 import yaml
 
-from ..coretypes import EXT_PREC, REQUIRED_KEYS, GaussianConfig
+from ..coretypes import EXT_PREC, REQUIRED_KEYS, GaussianParams
+from ..coretypes.configs import validate_covariance
 
 if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
     from numpy.typing import ArrayLike, NDArray
-
-    from ..coretypes import GaussianParams
 
 
 def _check_dim(dim: int, /) -> None:
@@ -36,40 +35,16 @@ def _check_dim(dim: int, /) -> None:
         raise ValueError(f"dim must be at least 1, got {dim}")
 
 
-def _scalar_covariance(arr: NDArray[EXT_PREC], dim: int) -> NDArray[EXT_PREC]:
-    """Cov = σ²·I  from a single sigma, `0.5`, `[0.5]` or `[[0.5]]`."""
-    val: EXT_PREC = arr.ravel()[0]
-    if val <= 0:
-        raise ValueError(f"sigma scalar must be positive, got {val}")
-    return val**2 * np.identity(n=dim, dtype=EXT_PREC)
-
-
 def _diagonal_covariance(arr: NDArray[EXT_PREC], dim: int) -> NDArray[EXT_PREC]:
-    """Cov = diag(σ²) from a per-dimension σ vector."""
-    if arr.shape[0] != dim:
-        raise ValueError(f"sigma vector has length {arr.shape[0]}, expected {dim = }")
-    if np.any(a=arr <= 0):
-        raise ValueError("sigma vector elements must be positive")
-    return np.diag(v=arr**2).astype(dtype=EXT_PREC)
-
-
-def _full_covariance(arr: NDArray[EXT_PREC], dim: int, /) -> NDArray[EXT_PREC]:
-    """An already-formed covariance matrix, checked for shape, symmetry and PD.
-
-    The other two branches build their matrix from strictly positive sigmas, so are
-    valid by construction; a full matrix is the only one that can arrive without it.
-    The factorisation is called for its side effect: `LinAlgError` on a non-PD matrix.
-
-    This is also the `cov_*` reader for `gaussian_config_from_params`, which calls it
-    directly rather than through `sigma_to_covariance`.
-    """
-    _check_dim(dim)
-    if arr.shape != (dim, dim):
-        raise ValueError(f"sigma matrix has shape {arr.shape}, expected {dim = }")
-    if not np.allclose(a=arr, b=arr.T):
-        raise ValueError("sigma matrix must be symmetric")
-    _ = np.linalg.cholesky(arr)
-    return arr
+    """Cov = diag(σ²) from a shared or per-dimension standard deviation."""
+    sigmas = arr.ravel()
+    if sigmas.size not in (1, dim):
+        raise ValueError(
+            f"sigma vector has length {sigmas.size}, expected 1 or {dim = }"
+        )
+    if np.any(sigmas <= 0):
+        raise ValueError("sigma values must be positive")
+    return np.diag(np.broadcast_to(sigmas**2, (dim,)))
 
 
 def sigma_to_covariance(
@@ -84,40 +59,19 @@ def sigma_to_covariance(
     """
     _check_dim(dim)
     arr: NDArray[EXT_PREC] = np.asarray(a=sigma, dtype=EXT_PREC)
-    if arr.size == 1:
-        return _scalar_covariance(arr, dim)
-    if arr.ndim == 1:
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("sigma values must be finite")
+    if arr.size == 1 or arr.ndim == 1:
         return _diagonal_covariance(arr, dim)
     if arr.ndim == 2:
-        return _full_covariance(arr, dim)
+        validate_covariance(arr, dim, "sigma matrix")
+        return arr
     raise ValueError(
         f"sigma must be a single scalar, 1D vector, or 2D matrix, got {arr.ndim = }"
     )
 
 
-def gaussian_config_from_params(params: GaussianParams, /) -> GaussianConfig:
-    """Rebuild the arrays a run's `config.json` recorded in `gaussian_params`."""
-    dim: int = params.dim
-
-    def _mean(name: str, values: list[float], /) -> NDArray[EXT_PREC]:
-        if len(values) != dim:
-            raise ValueError(f"{name} has length {len(values)}, expected {dim = }")
-        return np.asarray(a=values, dtype=EXT_PREC)
-
-    def _covariance(values: list[list[float]], /) -> NDArray[EXT_PREC]:
-        return _full_covariance(np.asarray(a=values, dtype=EXT_PREC), dim)
-
-    return GaussianConfig(
-        dim,
-        mu_gen=_mean("mu_gen", params.mu_gen),
-        mu_true=_mean("mu_true", params.mu_true),
-        cov_gen=_covariance(params.cov_gen),
-        cov_true=_covariance(params.cov_true),
-        cov_detector=_covariance(params.cov_detector),
-    )
-
-
-def parse_gaussian_config(config_path: Path) -> GaussianConfig:
+def parse_gaussian_config(config_path: Path) -> GaussianParams:
     """Parse a Gaussian YAML config file, promoting each sigma to a covariance."""
     with config_path.open(encoding="utf-8") as f:
         raw: dict[str, Any] = yaml.safe_load(stream=f)
@@ -137,11 +91,11 @@ def parse_gaussian_config(config_path: Path) -> GaussianConfig:
     cov_true: NDArray[EXT_PREC] = sigma_to_covariance(raw["sigma_true"], dim)
     cov_detector: NDArray[EXT_PREC] = sigma_to_covariance(raw["sigma_detector"], dim)
 
-    return GaussianConfig(
-        dim,
-        mu_gen,
-        mu_true,
-        cov_gen,
-        cov_true,
-        cov_detector,
+    return GaussianParams(
+        dim=dim,
+        mu_gen=mu_gen,
+        mu_true=mu_true,
+        cov_gen=cov_gen,
+        cov_true=cov_true,
+        cov_detector=cov_detector,
     )

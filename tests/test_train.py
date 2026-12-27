@@ -1016,8 +1016,8 @@ class TestFusion:
         splits: DatasetSplits = self._splits()
         n_val: int = splits.val.size
         assert n_val % 7 != 0, "want a size that does not divide evenly"
-        exact: DeviceSplits = DeviceSplits.from_splits(splits, eval_batch_size=n_val)
-        padded: DeviceSplits = DeviceSplits.from_splits(splits, eval_batch_size=7)
+        exact = DeviceSplits.from_splits(splits, eval_batch_size=n_val)
+        padded = DeviceSplits.from_splits(splits, eval_batch_size=7)
         assert padded.val.n_batches > exact.val.n_batches
         assert int(padded.val.mask.sum()) == n_val
         assert int(exact.val.mask.sum()) == n_val

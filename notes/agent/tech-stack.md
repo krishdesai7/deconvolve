@@ -22,7 +22,8 @@
 - ruff (lint + format), tombi (TOML), pyrefly (types, `--min-severity info`) + `ty check`, complexipy (max 10), zizmor (workflow security), pyscn (structure report, never a gate)
 - `jax-pyrefly-stubs` for static array shapes, a dev dependency. Where beartype
   checks a function at run time (`training/objectives.py`, `training/steps.py`), keep jaxtyping's syntax
-  and declare its dimensions with `coretypes.shapes.static_jaxtyping`; use `""`
+  and declare its dimensions with `shape_extensions.static_jaxtyping` from
+  the runtime dependency `pyrefly-shape-extensions`. Use `""`
   if it has none, since an undeclared function is not shape-checked. Elsewhere
   (`training/mmd.py`) use Pyrefly's own `Array[[N, D]]` with `IntVar` type
   parameters. A module-level `type` alias needs the native syntax too: jaxtyping

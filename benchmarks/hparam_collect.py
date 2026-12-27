@@ -60,13 +60,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-import msgspec
 import numpy as np
 from deconvolve.coretypes import (
     EXT_PREC,
     RUN_CONFIG_FILE,
     STD_PREC,
     artifacts_dir,
+    config_to_builtins,
     load_run_config,
 )
 from deconvolve.instrumentation.logging_config import configure_logging
@@ -222,7 +222,7 @@ def load_records(root: Path) -> list[RunRecord]:
         if not particle:
             logger.warning("%s: no particle-level metrics, skipping", run_dir.name)
             continue
-        config: dict[str, Any] = msgspec.to_builtins(load_run_config(run_dir))
+        config: dict[str, Any] = config_to_builtins(load_run_config(run_dir))
         # Where each setting came from is not itself a setting to compare arms by.
         _ = config.pop("_origin", None)
         records.append(

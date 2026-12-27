@@ -36,28 +36,15 @@ if TYPE_CHECKING:
 logger: Logger = logging.getLogger(name=__name__)
 
 
-def _reject_unordered(variables: Sequence[str], /) -> None:
-    """Refuse containers that silently lose column order.
-
-    A `set` costs nothing to iterate and everything to reproduce; a duplicate name would
-    quietly give two columns the same data under one label; an unknown name would only
-    surface as a `KeyError` deep in the load. All three are cheap to catch here and
-    expensive to debug from a metrics table.
-    """
-    if isinstance(variables, (set, frozenset)):
-        raise TypeError(
-            "variables must be an ordered sequence, not a set: column order is "
-            "recorded in config.json and has to survive into another process"
-        )
+def _validate_variables(variables: Sequence[str], /) -> None:
+    if not variables:
+        raise ValueError("variables must name at least one observable")
     if len(set(variables)) != len(variables):
-        raise ValueError(f"variables contains duplicates: {list(variables)}")
-    unknown: list[str] = [v for v in variables if v not in CACHE_FILENAMES]
-    if unknown:
+        raise ValueError(f"variables contains duplicates: {variables}")
+    if unknown := [v for v in variables if v not in CACHE_FILENAMES]:
         raise ValueError(
             f"unknown jet variables {unknown}; expected from {list(CACHE_FILENAMES)}"
         )
-    if not variables:
-        raise ValueError("variables must name at least one observable")
 
 
 def missing_jet_caches(
@@ -76,11 +63,15 @@ def load_jet_dataset(
     variables: Sequence[str] = SUBSTRUCTURE_VARIABLES,
     seed: int = 42,
 ) -> tuple[DatasetSplits, int, dict[str, tuple[STD_PREC, STD_PREC]]]:
-    """Build jet splits from `variables`.
+    """Build jet splits with column `i` taken from `variables[i]`.
 
-    Each substructure variable is z-scored standardized using the mean and std of
-    `z_gen`. The same parameters are applied to all four arrays to avoid leaking
-    information leakage and preserve correlations.
+    Training and evaluation must use the same column order recorded in
+    `config.json`. Variable names must be unique and known to the cache.
+
+    Each selected substructure variable is z-score standardized using the MC
+    gen-level (`z_gen`) mean and std. The same parameters are applied to all
+    four arrays (`z_true`, `x_data`, `z_gen`, `x_sim`) to avoid information
+    leakage and preserve correlations.
 
     Args:
         n_samples: Number of events to use per class (data and MC).
@@ -94,7 +85,7 @@ def load_jet_dataset(
         The splits, the feature dimensionality, and the standardization
             parameters `{var_name: (mu, sigma)}`.
     """
-    _reject_unordered(variables)
+    _validate_variables(variables)
     scalar: np.dtype[STD_PREC] = np.dtype(dtype=STD_PREC)
 
     if missing_jet_caches(variables, cache_dir):

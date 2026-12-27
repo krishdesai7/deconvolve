@@ -17,7 +17,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -43,6 +43,9 @@ if TYPE_CHECKING:
         RunConfig,
         UnfoldingPopulations,
     )
+    from ..coretypes.constants import OMNIFOLD_TIMING_DTYPE
+
+    type WorkerTimings = Mapping[str, NDArray[OMNIFOLD_TIMING_DTYPE]]
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -174,10 +177,10 @@ def unfold(
                 device: str = (
                     str(object=handle["device"]) if "device" in handle else "unknown"
                 )
-                # Only the timing entries are read through this view.
-                _record_worker_timings(
-                    cast(typ="Mapping[str, NDArray[np.floating]]", val=handle)
-                )
+                timings: WorkerTimings = {
+                    key: handle[key] for key in handle.files if key.endswith("_seconds")
+                }
+                _record_worker_timings(timings)
 
     _warn_if_on_cpu(device)
     return weights
@@ -191,8 +194,8 @@ _WORKER_PHASES: Final = (
 )
 
 
-def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
-    """Fold worker's breakdown into run's timing tree.
+def _record_worker_timings(result: WorkerTimings, /) -> None:
+    """Fold the worker's breakdown into this run's timing tree.
 
     Measured in another interpreter, so `timing.record` enters directly rather than
     wrapping a block. Called inside `with timing.phase("omnifold")`, nested under it.
@@ -213,7 +216,7 @@ def _record_worker_timings(result: Mapping[str, NDArray[np.floating]], /) -> Non
         logger.info("OmniFold worker timings: %s", ", ".join(logged))
 
 
-def _record_iteration_timings(result: Mapping[str, NDArray[np.floating]], /) -> None:
+def _record_iteration_timings(result: WorkerTimings, /) -> None:
     """One row per MultiFold iteration per step, siblings of `unfold`.
 
     `timing`'s tree is one level deep so these render beside `unfold` rather than under
@@ -258,7 +261,9 @@ def evaluate_single(
         n_epochs,
     )
 
-    detail: str = f"{config.dataset.value} (n={config.n_samples}, dim={config.dim})"
+    detail: str = (
+        f"{config.dataset.name.value} (n={config.n_samples}, dim={config.dim})"
+    )
     with timing.phase("data", detail=detail):
         data: UnfoldingPopulations = load_populations(config)
 

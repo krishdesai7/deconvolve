@@ -28,13 +28,7 @@ from ..coretypes import (
     artifacts_dir,
     load_run_config,
 )
-from ..evaluation import (
-    DeviceSamples,
-    apply_to_runs,
-    joint_entry,
-    render_metrics,
-)
-from ..evaluation.metrics import metric_entry, metrics_per_dim
+from ..evaluation import apply_to_runs, render_metrics, score_populations
 from ..instrumentation import timing
 from ..training import EPS
 from ._shared import cached_metrics, load_populations
@@ -44,13 +38,10 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from numpy._typing import _DTypeLikeFloat
     from numpy.typing import NDArray
 
     from ..coretypes import (
         EventArray,
-        JointMetricRecord,
-        MetricRecord,
         Populations,
         RunConfig,
     )
@@ -82,8 +73,8 @@ class VariableUnfolding:
     outcome: VariableOutcome
 
     def weights_for(self, gen: EventArray) -> EventArray:
-        if not self.reweighting:
-            return np.ones(gen.shape[0], dtype=gen.dtype)
+        if self.reweighting is None:
+            return np.ones(shape=gen.shape[0], dtype=STD_PREC)
         return self.reweighting.weights_for(gen)
 
 
@@ -130,7 +121,7 @@ def _unfolded_to_bin_weights(unfolded: EventArray, prior: EventArray) -> EventAr
     if np.any(a=zero_prior_mass):
         raise ValueError("unfolded mass in a zero-prior bin")
 
-    weights: EventArray = np.zeros_like(a=unfolded)
+    weights: EventArray = np.zeros_like(a=unfolded, dtype=STD_PREC)
     _ = np.divide(unfolded, prior, out=weights, where=prior > 0)
     return weights
 
@@ -176,7 +167,7 @@ def _next_pure_edge(
         start=lo + 1 / n_candidates,
         stop=gen_max,
         num=n_candidates,
-        dtype=gen_sorted.dtype,
+        dtype=STD_PREC,
     )
 
     # Denominator = count(lo <= gen < candidate) for every candidate.
@@ -244,7 +235,7 @@ def _purity_bins(
     lower_by_upper: EventArray = lower[upper_order]
 
     # max_bins bins require at most max_bins + 1 edges.
-    edges: EventArray = np.empty(shape=max_bins + 1, dtype=gen.dtype)
+    edges: EventArray = np.empty(shape=max_bins + 1, dtype=STD_PREC)
     edges[0] = gen.min()
     n_edges = 1
 
@@ -271,11 +262,10 @@ def _build_response(
     gen_bins: NDArray[np.intp],
     sim_bins: NDArray[np.intp],
     n_bins: int,
-    dtype: _DTypeLikeFloat,
     /,
 ) -> EventArray:
     """Build row-normalized response matrix R[t,r] = P(reco=r | truth=t)."""
-    response: EventArray = np.zeros(shape=(n_bins, n_bins), dtype=dtype)
+    response: EventArray = np.zeros(shape=(n_bins, n_bins), dtype=STD_PREC)
     np.add.at(response, (gen_bins, sim_bins), 1)
     row_sums: EventArray = response.sum(axis=1, keepdims=True)
     row_sums[row_sums == 0] = 1
@@ -303,7 +293,7 @@ def _ibu(
     Returns:
         Unfolded truth histogram, shape `(n_bins,)`.
     """
-    posterior: EventArray = prior.copy()
+    posterior: EventArray = prior.astype(dtype=STD_PREC, copy=True)
 
     for _ in range(n_iterations):
         marginal: EventArray = response.T @ posterior
@@ -313,7 +303,7 @@ def _ibu(
                 "Observed data has zero support under the response and prior"
             )
         # `out=` makes the value of the skipped entries zero.
-        likelihood: EventArray = np.zeros_like(a=posterior)
+        likelihood: EventArray = np.zeros_like(a=posterior, dtype=STD_PREC)
         _ = np.divide(
             data_hist,
             marginal,
@@ -353,7 +343,6 @@ def unfold_variable(
         recording whether the fit was successful. Its `weights_for(gen)` gives per-event
         weights for whichever sample is being scored.
     """
-    dtype: np.dtype[STD_PREC] = mc_gen.dtype
     bins: EventArray = _purity_bins(mc_gen, mc_sim, purity_threshold)
     n_bins: int = bins.size - 1
     if n_bins < 2:
@@ -372,9 +361,9 @@ def unfold_variable(
     mc_sim_bins: NDArray[np.intp] = _assign_bins(mc_sim, bins)
     observed_bins: NDArray[np.intp] = _assign_bins(observed, bins)
 
-    response: EventArray = _build_response(mc_gen_bins, mc_sim_bins, n_bins, dtype)
-    prior: EventArray = _bin_counts(mc_gen_bins, n_bins).astype(dtype)
-    data_hist: EventArray = _bin_counts(observed_bins, n_bins).astype(dtype)
+    response: EventArray = _build_response(mc_gen_bins, mc_sim_bins, n_bins)
+    prior: EventArray = _bin_counts(mc_gen_bins, n_bins).astype(dtype=STD_PREC)
+    data_hist: EventArray = _bin_counts(observed_bins, n_bins).astype(dtype=STD_PREC)
     # Accumulated in extended precision: integer counts that standard precision may stop
     # representing past a point which would fail the comparison on sample size alone.
     prior_count: EXT_PREC = prior.sum(dtype=EXT_PREC)
@@ -413,37 +402,6 @@ def joint_weights(weights: EventArray) -> EventArray:
     return _normalize_weights(weights=(product / product.mean()).astype(dtype=STD_PREC))
 
 
-def evaluate_dimension(
-    reference: EventArray,
-    comparison: EventArray,
-    weights: EventArray,
-) -> MetricRecord:
-    """Score one dimension before and after reweighting `comparison`."""
-    after: DeviceSamples = DeviceSamples.from_host(reference, comparison, weights)
-    return metric_entry(
-        before=metrics_per_dim(samples=after.unweighted()),
-        after=metrics_per_dim(samples=after),
-        index=0,
-    )
-
-
-def evaluate_joint(
-    test: Populations, weights: EventArray
-) -> dict[str, JointMetricRecord]:
-    """Both levels' joint (sliced Wasserstein) records, for `JOINT_METRICS_KEY`.
-
-    `weights` is one weight per test event, applied to every observable.
-    """
-    return {
-        "detector": joint_entry(
-            samples=DeviceSamples.from_host(test.data, test.mc.x, weights)
-        ),
-        "particle": joint_entry(
-            samples=DeviceSamples.from_host(test.require_truth(), test.mc.z, weights)
-        ),
-    }
-
-
 def _run_and_evaluate(
     config: RunConfig,
     purity_threshold: STD_PREC,
@@ -457,16 +415,14 @@ def _run_and_evaluate(
 
     fit: Populations
     test: Populations
-    detail: str = f"{config.dataset.value} (n={config.n_samples}, dim={config.dim})"
+    detail: str = (
+        f"{config.dataset.name.value} (n={config.n_samples}, dim={config.dim})"
+    )
     with timing.phase("data", detail=detail):
         fit, test = load_populations(config)
-    test_truth: EventArray = test.require_truth()
     weights: EventArray = np.empty(shape=(config.dim, len(test.mc)), dtype=STD_PREC)
-    detector: dict[str, MetricRecord] = {}
-    particle: dict[str, MetricRecord] = {}
     outcomes: list[VariableOutcome] = []
 
-    # Two loops so the unfolding and the scoring are timed apart
     with timing.phase("ibu", detail=f"niter={n_iterations}"):
         for dimension, variable_name in enumerate(iterable=config.variable_names):
             unfolding: VariableUnfolding = unfold_variable(
@@ -481,24 +437,13 @@ def _run_and_evaluate(
             outcomes.append(unfolding.outcome)
 
     with timing.phase("evaluate", detail=f"{config.dim} variables"):
-        for dimension, variable_name in enumerate(iterable=config.variable_names):
-            detector[f"detector_{variable_name}"] = evaluate_dimension(
-                test.data[:, dimension],
-                test.mc.x[:, dimension],
-                weights[dimension],
-            )
-            particle[f"particle_{variable_name}"] = evaluate_dimension(
-                test_truth[:, dimension],
-                test.mc.z[:, dimension],
-                weights[dimension],
-            )
-        joint: dict[str, JointMetricRecord] = evaluate_joint(
-            test, joint_weights(weights)
+        metrics = score_populations(
+            test,
+            joint_weights(weights),
+            config.variable_names,
+            marginal_weights=weights,
         )
-
-    # Every detector entry, then every particle entry, matching the key order
-    # `evaluation.evaluate_run` writes to metrics.json.
-    metrics: dict[str, MetricRecord] = detector | particle
+    joint = metrics.pop(JOINT_METRICS_KEY)
 
     return IBUResult(
         metrics,

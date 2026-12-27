@@ -14,7 +14,8 @@
     "keras>=3.5.0,<=3.16",
     "matplotlib>=3.8.4,<=3.11.2",
     "msgspec>=0.20.0,<=0.23.0",
-    "numpy>=2.2.0,<=2.5.5",
+    "numpy>=2.4.0,<=2.5.5",
+    "pyrefly-shape-extensions==1.5.3",
     "pyyaml>=6.0.1,<=6.0.5",
     "typer>=0.16.0,<=0.29.5",
   ]
@@ -38,7 +39,7 @@
 # Each floor is the oldest release compatible with this project.
 #   complexipy    8.0.0  first to honour `cache-dir`; 5.x-7.x score the same but write `.complexipy_cache/` into the repo root
 #   prek          0.6.0  first to read `[tool.prek]` from `pyproject.toml`
-#   pyrefly       1.5.3  exact, because `jax-pyrefly-stubs` is released in lockstep with it; bump the two and the prek `rev` together
+#   pyrefly       1.5.3  bump together with `jax-pyrefly-stubs`, `pyrefly-shape-extensions` and the prek `rev`
 #   ruff          0.17.7 first to know the renamed rules `cast-with-unquoted-type` and `hardcoded-password-argument`; 0.17.6 and older reject those selectors
 #   rust-just     1.35.0 oldest on PyPI; the recipes use nothing newer
 #   types-pyyaml  6.0.12 the whole dated 6.0.12.* line type-checks identically

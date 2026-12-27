@@ -56,7 +56,6 @@ import json
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
-import msgspec
 import numpy as np
 
 from ..coretypes import (
@@ -67,6 +66,7 @@ from ..coretypes import (
     Populations,
     Resample,
     Split,
+    config_to_builtins,
 )
 from ..data import DeconvolveDataset, load_jet_dataset, parse_gaussian_config
 
@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from ..coretypes import DatasetSplits, EventArray, GaussianConfig
+    from ..coretypes import DatasetSplits, EventArray, GaussianParams
     from ..training import TrainResult
 
 logger: Logger = logging.getLogger(name=__name__)
@@ -220,7 +220,7 @@ def base_populations(
     batch_size: int,
     data_seed: int,
     variables: tuple[str, ...] = SUBSTRUCTURE_VARIABLES,
-    params: GaussianConfig | None = None,
+    params: GaussianParams | None = None,
 ) -> tuple[Populations, int]:
     """The undisturbed sample the design bootstraps, plus its dimensionality.
 
@@ -283,7 +283,7 @@ def run_cell(
     from ..training.engine import train
 
     b, s = spec.cell_of_index(index)
-    params: GaussianConfig | None = (
+    params: GaussianParams | None = (
         parse_gaussian_config(config_path=config)
         if dataset == DatasetName.gaussian and config is not None
         else None
@@ -351,9 +351,7 @@ def run_cell(
                     "dim": dim,
                     "dataset": dataset.value,
                     "variables": list(variables),
-                    "gaussian_params": (
-                        msgspec.to_builtins(params.to_params()) if params else None
-                    ),
+                    "gaussian_params": (config_to_builtins(params) if params else None),
                     "hidden_units": hidden_units,
                     "n_layers": n_layers,
                     "n_epochs": n_epochs,

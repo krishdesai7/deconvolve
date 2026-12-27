@@ -19,7 +19,7 @@ from deconvolve.coretypes import (
     ZXY,
     DatasetSplits,
     Events,
-    GaussianConfig,
+    GaussianParams,
     Populations,
     Split,
     constants,
@@ -31,8 +31,8 @@ def _write_config(params: dict[str, Any], tmp_path: Path) -> Path:
     """Write a config in the YAML *input* format: mu_* plus sigma_* keys.
 
     `parse_gaussian_config` promotes the sigmas to the covariance matrices of a
-    `GaussianConfig`, so that type is its output, never its input. The `params=`
-    argument below is the one that takes a `GaussianConfig` -- that is the
+    `GaussianParams`, so that type is its output, never its input. The `params=`
+    argument below is the one that takes a `GaussianParams` -- that is the
     already-promoted path a reloaded run uses.
     """
     p: Path = tmp_path / "config.yaml"
@@ -80,7 +80,7 @@ class TestGenerateGaussianDataset:
     @pytest.mark.writes_default_cache
     def test_params_dict_interface(self) -> None:
         """Passing promoted params directly should work (for --load_run)."""
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -93,7 +93,7 @@ class TestGenerateGaussianDataset:
         assert splits.train is not None
 
     def test_dtype_controls_generated_array_runtime_type(self, tmp_path: Path) -> None:
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -120,7 +120,7 @@ class TestGenerateGaussianDataset:
             "sigma_detector": 0.5,
         }
         path = _write_config(cfg, tmp_path)
-        params = GaussianConfig(
+        params = GaussianParams(
             dim=1,
             mu_gen=np.array([0.0]),
             mu_true=np.array([0.5]),
@@ -181,7 +181,7 @@ class TestGenerateGaussianDataset:
 
         `sigma_gen: [1.0, 1.5]` promotes to diag(1.0, 2.25) and
         `sigma_detector: [0.5, 0.8]` to diag(0.25, 0.64) -- exactly the
-        covariances the reloaded `GaussianConfig` below carries. Hashing the
+        covariances the reloaded `GaussianParams` below carries. Hashing the
         promoted matrices, not the raw sigma form, is what makes a reloaded run
         hit the cache its original YAML filled.
         """
@@ -200,7 +200,7 @@ class TestGenerateGaussianDataset:
         cache_files_after_yaml = set(cache_dir.glob("gaussian_*.npz"))
         assert len(cache_files_after_yaml) == 1
 
-        reload_params = GaussianConfig(
+        reload_params = GaussianParams(
             dim=2,
             mu_gen=np.array([0.0, 1.0]),
             mu_true=np.array([0.2, 0.8]),

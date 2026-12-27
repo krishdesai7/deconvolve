@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 import jax
 import jax.numpy as jnp
 import numpy as np
+from shape_extensions import static_jaxtyping
 
-from ..coretypes.shapes import static_jaxtyping
 from .mmd import bandwidths, build_cache, mmd_curve, subsample_indices, weighted_mmd
 from .state import EpochParams, restore
 

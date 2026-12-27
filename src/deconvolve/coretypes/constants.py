@@ -28,6 +28,9 @@ STD_PREC = np.single
 # A bare assignment for the same reason as `STD_PREC`.
 EXT_PREC = np.double
 
+# Fixed by the isolated OmniFold worker's NPZ format, independent of event dtype.
+OMNIFOLD_TIMING_DTYPE = np.single
+
 """The dispersion penalty's tuned coefficient for each objective. Wasserstein at 0.015
 scores ~4 points below BCE, and BCE at 0.5 barely reweights at all. See "The Wasserstein
 objective" in `benchmarks/README.md`.
@@ -265,10 +268,10 @@ exact in every IEEE binary format down to float16, and far enough inside
 float16's range (65504) that it survives a narrowing cast instead of becoming
 `±inf`, which would put `0 * inf = nan` right back.
 """
-TRUTH_SENTINEL: Final = float(np.iinfo(int_type=np.short).min)
+TRUTH_SENTINEL: Final = STD_PREC(np.iinfo(int_type=np.short).min)
 
 # The value `deconvolve leakage-check --poison` overwrites z_true with. Any
 # far-off-manifold value distinct from TRUTH_SENTINEL works.
-POISON_SENTINEL: Final = -999.0
+POISON_SENTINEL: Final = STD_PREC(-999.0)
 
 LOG2: Final = np.log(2.0, dtype=STD_PREC)

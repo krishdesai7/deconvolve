@@ -17,6 +17,8 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
+import jax.numpy as jnp
+
 from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
 from .metrics import DeviceSamples, joint_entry, metric_entry, metrics_per_dim
 from .runs import apply_to_runs, get_weights, load_splits, warn_if_no_joint
@@ -36,31 +38,39 @@ if TYPE_CHECKING:
         Populations,
         RunConfig,
     )
-    from .metrics import MetricSet
 
 
 logger: Logger = logging.getLogger(name=__name__)
 
 
 def score_populations(
-    test: Populations, weights: EventArray, var_names: Sequence[str]
+    test: Populations,
+    weights: EventArray,
+    var_names: Sequence[str],
+    *,
+    marginal_weights: EventArray | None = None,
 ) -> dict[str, Any]:
-    """Everything a metrics file records, for one weight per test MC event.
+    """Score both levels with one joint weight per MC event.
 
-    Deconvolve and OmniFold are both scored here. IBU is not: it has a different
-    weight vector for each variable.
+    By default each marginal uses the same event weights. IBU supplies its
+    independent unfoldings as (dim, n_mc) rows and uses their normalized
+    product only for the joint score.
     """
+    if marginal_weights is not None and marginal_weights.shape != test.mc.z.T.shape:
+        raise ValueError(
+            f"Expected marginal_weights shape {test.mc.z.T.shape}, "
+            f"got {marginal_weights.shape}"
+        )
+    marginal = None if marginal_weights is None else jnp.asarray(marginal_weights)
     metrics: dict[str, Any] = {}
     joint: dict[str, JointMetricRecord] = {}
     for level, data, mc in [
         ("detector", test.data, test.mc.x),
         ("particle", test.require_truth(), test.mc.z),
     ]:
-        samples: DeviceSamples = DeviceSamples.from_host(
-            ref=data, comp=mc, weights=weights
-        )
-        before: MetricSet = metrics_per_dim(samples=samples.unweighted())
-        after: MetricSet = metrics_per_dim(samples)
+        samples = DeviceSamples.from_host(ref=data, comp=mc, weights=weights)
+        before = metrics_per_dim(samples.unweighted())
+        after = metrics_per_dim(samples, marginal_weights=marginal)
         for i, var in enumerate(iterable=var_names):
             metrics[f"{level}_{var}"] = metric_entry(before, after, index=i)
         joint[level] = joint_entry(samples)

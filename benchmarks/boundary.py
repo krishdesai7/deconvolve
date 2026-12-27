@@ -98,7 +98,7 @@ def _sample(rng: np.random.Generator) -> Populations:
 def _time_metrics(test: Populations, weights: EventArray) -> None:
     """Three metrics, two levels, before and after: 12 passes, timed by metric."""
     with phase("  evaluate: host -> device transfer (2 levels)"):
-        levels: list[DeviceSamples] = [
+        levels = [
             DeviceSamples.from_host(ref=test.data, comp=test.mc.x, weights=weights),
             DeviceSamples.from_host(
                 ref=test.require_truth(), comp=test.mc.z, weights=weights
@@ -132,7 +132,7 @@ def main() -> None:
 
     # --- device side: scales with the accelerator ---
     with phase("host -> device transfer (once per run)"):
-        split: TrainSplit = TrainSplit.from_zxy(splits.train.as_arrays())
+        split = TrainSplit.from_zxy(splits.train.as_arrays())
         jax.block_until_ready(x=split.z)
 
     with phase("train(n_epochs=1)   [compile + 1 epoch]"):

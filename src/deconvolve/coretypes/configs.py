@@ -9,19 +9,27 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Annotated, NamedTuple
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    ClassVar,
+    Literal,
+    get_args,
+    get_origin,
+    override,
+)
 
 import msgspec
+import numpy as np
+from numpy.typing import NDArray
 
+from .constants import EXT_PREC
 from .enums import DatasetName, Objective
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import Final
+    from typing import Any, Final
 
-    from numpy.typing import NDArray
-
-    from .constants import EXT_PREC
 
 REQUIRED_KEYS: Final = frozenset(
     (
@@ -36,30 +44,57 @@ REQUIRED_KEYS: Final = frozenset(
 RUN_CONFIG_FILE: Final = "config.json"
 
 
-class GaussianParams(
-    msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True
+def validate_covariance(matrix: NDArray[EXT_PREC], dim: int, name: str) -> None:
+    """Validate an already squared covariance, including full YAML matrices."""
+    if matrix.shape != (dim, dim):
+        raise ValueError(f"{name} has shape {matrix.shape}, expected {dim = }")
+    if not np.allclose(matrix, matrix.T):
+        raise ValueError(f"{name} must be symmetric")
+    _ = np.linalg.cholesky(matrix)
+
+
+class JetData(
+    msgspec.Struct,
+    frozen=True,
+    kw_only=True,
+    forbid_unknown_fields=True,
+    tag_field="name",
+    tag=DatasetName.jets.value,
 ):
-    """A `GaussianConfig` as JSON holds it: nested lists in place of arrays.
+    """Jet observables in training column order."""
 
-    The `cov_*` are covariances, already squared, unlike the `sigma_*` of the
-    YAML file a user writes.
+    name: ClassVar[Literal[DatasetName.jets]] = DatasetName.jets
+    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...]
+
+    def __post_init__(self) -> None:
+        if not self.variables:
+            raise ValueError("at least one jet variable is required")
+
+    @property
+    def dim(self) -> int:
+        return len(self.variables)
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return self.variables
+
+
+class GaussianParams(
+    msgspec.Struct,
+    frozen=True,
+    kw_only=True,
+    forbid_unknown_fields=True,
+    eq=False,
+    tag_field="name",
+    tag=DatasetName.gaussian.value,
+):
+    """Gaussian means and covariances shared by generation and run replay.
+
+    YAML sigmas have already been promoted to covariances. Extended precision
+    keeps a parameter such as 0.2 from becoming 0.20000000298 on disk.
     """
 
-    dim: int
-    mu_gen: list[float]
-    mu_true: list[float]
-    cov_gen: list[list[float]]
-    cov_true: list[list[float]]
-    cov_detector: list[list[float]]
-
-
-class GaussianConfig(NamedTuple):
-    """A Gaussian parameter set as arrays.
-
-    `EXT_PREC`, because `to_params` writes these to `config.json`:
-    narrowed, a mean of 0.2 would be recorded as 0.20000000298.
-    """
-
+    name: ClassVar[Literal[DatasetName.gaussian]] = DatasetName.gaussian
     dim: int
     mu_gen: NDArray[EXT_PREC]
     mu_true: NDArray[EXT_PREC]
@@ -67,17 +102,44 @@ class GaussianConfig(NamedTuple):
     cov_true: NDArray[EXT_PREC]
     cov_detector: NDArray[EXT_PREC]
 
-    def to_params(self) -> GaussianParams:
-        """The JSON form; `data.gaussian_config_from_params` is the inverse."""
-        return GaussianParams(
-            dim=self.dim,
-            mu_gen=self.mu_gen.tolist(),
-            mu_true=self.mu_true.tolist(),
-            cov_gen=self.cov_gen.tolist(),
-            cov_true=self.cov_true.tolist(),
-            cov_detector=self.cov_detector.tolist(),
+    __hash__: ClassVar[None] = None
+
+    def __post_init__(self) -> None:
+        if self.dim < 1:
+            raise ValueError(f"dim must be at least 1, got {self.dim}")
+        for name in ("mu_gen", "mu_true", "cov_gen", "cov_true", "cov_detector"):
+            values: NDArray[EXT_PREC] = getattr(self, name)
+            if not isinstance(values, np.ndarray) or values.dtype != EXT_PREC:
+                raise TypeError(f"{name} must be an extended-precision array")
+            if name.startswith("cov_"):
+                validate_covariance(values, self.dim, name)
+            elif values.ndim != 1:
+                raise ValueError(f"{name} must be a vector")
+            elif len(values) != self.dim:
+                raise ValueError(
+                    f"{name} has length {len(values)}, expected dim = {self.dim}"
+                )
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return tuple(f"dim_{i}" for i in range(self.dim))
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, GaussianParams):
+            return NotImplemented
+        return self.dim == other.dim and all(
+            np.array_equal(getattr(self, name), getattr(other, name))
+            for name in self.__struct_fields__
+            if name != "dim"
         )
 
+    @override
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+type Dataset = JetData | GaussianParams
 
 type _Positive = Annotated[int, msgspec.Meta(gt=0)]
 
@@ -96,16 +158,14 @@ class RunConfig(
             repeated with `--seed`.
         mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a number.
         best_epoch: Zero-indexed, into the history arrays.
-        gaussian_params: Present when `dataset` is Gaussian.
-        variables: The jet observables. Present when `dataset` is jets.
-        origins: Which config layer supplied each option. Metadata about the run rather
-            than a parameter of the run.
+        dataset: Jet observables or Gaussian parameters in column order.
+        origins: Which config layer supplied each option. Metadata about the
+            run rather than a parameter of it, hence the underscore on disk.
     """
 
     batch_size: _Positive
     n_samples: _Positive
-    dim: _Positive
-    dataset: DatasetName
+    dataset: Dataset
     seed: int
     data_seed: int
     hidden_units: int
@@ -122,38 +182,54 @@ class RunConfig(
     mmd_sigmas_particle: tuple[float, ...]
     mmd_test: float | None
     best_epoch: int
-    gaussian_params: GaussianParams | None = None
-    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...] | None = None
     origins: dict[str, str] | None = msgspec.field(default=None, name="_origin")
 
-    def __post_init__(self) -> None:
-        is_jets: bool = self.dataset == DatasetName.jets
-        if bool(self.variables) != is_jets:
-            raise ValueError("`variables` must be given for jets, and only for jets")
-        if bool(self.gaussian_params) == is_jets:
-            raise ValueError(
-                "`gaussian_params` must be given for a Gaussian dataset, and only then"
-            )
-        described: int = len(self.variable_names)
-        if self.gaussian_params:
-            described: int = self.gaussian_params.dim
-        if described != self.dim:
-            raise ValueError(
-                f"the dataset describes {described} columns, but dim is {self.dim}"
-            )
+    @property
+    def dim(self) -> int:
+        return self.dataset.dim
 
     @property
     def variable_names(self) -> tuple[str, ...]:
-        """The observables' names, one per column."""
-        if self.variables:
-            return self.variables
-        return tuple(f"dim_{i}" for i in range(self.dim))
+        return self.dataset.variable_names
 
-    def require_gaussian_params(self) -> GaussianParams:
-        """`gaussian_params`, for a caller that has checked `dataset`."""
-        if not self.gaussian_params:
-            raise ValueError(f"a {self.dataset} run has no gaussian_params")
-        return self.gaussian_params
+
+def _encode_array(value: object) -> object:
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise NotImplementedError
+
+
+def _decode_array(target: type, value: object) -> NDArray[EXT_PREC]:
+    """Only Gaussian parameters use arrays in the run schema.
+
+    Validate numeric JSON leaves before NumPy can coerce booleans, strings
+    or nulls. GaussianParams checks the shape against the recorded dimension.
+    """
+    if (
+        get_origin(target) is not np.ndarray
+        or get_args(target)[1] != np.dtype[EXT_PREC]
+    ):
+        raise NotImplementedError
+    try:
+        if isinstance(value, list) and value and isinstance(value[0], list):
+            numbers = msgspec.convert(value, type=list[list[float]])
+        else:
+            numbers = msgspec.convert(value, type=list[float])
+    except msgspec.ValidationError as error:
+        # Reattach the enclosing JSON field path when the hook returns to msgspec.
+        raise ValueError(str(error)) from error
+    return np.asarray(numbers, dtype=EXT_PREC)
+
+
+def convert_config[T: (RunConfig, GaussianParams)](value: object, target: type[T]) -> T:
+    """Validate a decoded run or Gaussian parameters from design metadata."""
+    return msgspec.convert(value, type=target, dec_hook=_decode_array)
+
+
+def config_to_builtins(config: RunConfig | GaussianParams) -> dict[str, Any]:
+    """Use the same JSON representation for reports and design metadata."""
+    result: dict[str, Any] = msgspec.to_builtins(config, enc_hook=_encode_array)
+    return result
 
 
 # `msgspec.json.format` has no way to keep one array inline, and a twelve-name variable
@@ -183,7 +259,9 @@ def load_run_config(run_dir: Path, /) -> RunConfig:
     """
     path: Path = run_dir / RUN_CONFIG_FILE
     try:
-        return msgspec.json.decode(path.read_bytes(), type=RunConfig)
+        return msgspec.json.decode(
+            path.read_bytes(), type=RunConfig, dec_hook=_decode_array
+        )
     except msgspec.DecodeError as error:
         raise ValueError(f"{path}: {error}") from error
 
@@ -191,6 +269,8 @@ def load_run_config(run_dir: Path, /) -> RunConfig:
 def write_run_config(run_dir: Path, config: RunConfig, /) -> Path:
     """Write `config` as a run directory's `config.json`, for people to read."""
     path: Path = run_dir / RUN_CONFIG_FILE
-    encoded: bytes = msgspec.json.format(buf=msgspec.json.encode(config), indent=2)
-    _ = path.write_text(data=_compact_variables(encoded.decode()), encoding="utf-8")
+    encoded: bytes = msgspec.json.format(
+        msgspec.json.encode(config, enc_hook=_encode_array), indent=2
+    )
+    _ = path.write_text(_compact_variables(encoded.decode()), encoding="utf-8")
     return path

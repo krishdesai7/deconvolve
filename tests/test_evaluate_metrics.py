@@ -13,17 +13,20 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from deconvolve.coretypes import STD_PREC
+from deconvolve.coretypes import EXT_PREC, STD_PREC
 from deconvolve.evaluation.metrics import (
     DeviceSamples,
+    MetricSet,
     _bin_edges,
     _js_from_histograms,
     _normalized_histograms,
     _sliced_directions,
     _sliced_wasserstein,
     _triangular_from_histograms,
+    improvement,
     joint_entry,
     js_per_dim,
+    metric_entry,
     metrics_per_dim,
     triangular_per_dim,
     wd_per_dim,
@@ -52,6 +55,30 @@ def _scipy_wd_per_dim(
             for i in range(ref_2d.shape[1])
         ]
     )
+
+
+def test_metric_entry_preserves_small_improvements_until_json() -> None:
+    def scores(value: int) -> MetricSet[1]:  # ty: ignore[invalid-type-form]
+        wd = np.array([value], dtype=STD_PREC)
+        divergence = np.array([value], dtype=EXT_PREC)
+        return MetricSet(wd, divergence, divergence)
+
+    before = STD_PREC(10000)
+    after = STD_PREC(9999)
+    pct = improvement(before, after)
+    assert isinstance(pct, EXT_PREC)
+    assert pct == pytest.approx(0.01)
+    record = metric_entry(scores(10000), scores(9999), index=0)
+    assert all(type(value) is float for value in record.values())
+    np.testing.assert_equal(record["wasserstein_improvement_pct"], float(pct))
+    np.testing.assert_equal(record["jensenshannon_improvement_pct"], float(pct))
+    np.testing.assert_equal(record["triangular_improvement_pct"], float(pct))
+
+
+def test_zero_baseline_has_zero_improvement() -> None:
+    pct = improvement(STD_PREC(0), STD_PREC(1))
+    assert isinstance(pct, EXT_PREC)
+    assert pct == 0
 
 
 class TestNormalizedHistograms:
@@ -494,7 +521,7 @@ class TestSlicedWasserstein:
         from benchmarks.sliced import _directions
 
         np.testing.assert_allclose(
-            _sliced_directions(5, n_projections=64, seed=3),
+            _sliced_directions(5, n_projections=64, seed=3),  # ty: ignore[invalid-argument-type]
             _directions(3, 5, 64).T,
             rtol=1e-6,
         )
@@ -558,9 +585,10 @@ class TestSlicedWasserstein:
 
         entry = joint_entry(_on_device(ref, comp, w))
 
-        assert entry["sliced_wasserstein_before"] == pytest.approx(
-            _sliced_wasserstein(_on_device(ref, comp))
-        )
+        before = _sliced_wasserstein(_on_device(ref, comp))
+        assert isinstance(before, STD_PREC)
+        assert all(type(value) is float for value in entry.values())
+        assert entry["sliced_wasserstein_before"] == pytest.approx(before)
         assert entry["sliced_wasserstein_after"] == pytest.approx(
             _sliced_wasserstein(_on_device(ref, comp, w))
         )

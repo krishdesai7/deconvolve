@@ -163,7 +163,11 @@ class EvalStep(Protocol):
 
 
 class MetricRecord(TypedDict):
-    """Before/after scores for one variable at one level."""
+    """JSON schema for one variable at one level in `metrics.json`.
+
+    Fields are Python floats for JSON encoding and decoding. The numerical
+    dtypes used to compute the scores belong to `MetricSet`.
+    """
 
     wasserstein_before: float
     wasserstein_after: float
@@ -177,7 +181,11 @@ class MetricRecord(TypedDict):
 
 
 class JointMetricRecord(TypedDict):
-    """Before/after sliced Wasserstein distance over every variable at one level."""
+    """JSON schema for one level of the `joint` object in `metrics.json`.
+
+    The sliced Wasserstein scores and improvement become Python floats
+    when the record is built.
+    """
 
     sliced_wasserstein_before: float
     sliced_wasserstein_after: float

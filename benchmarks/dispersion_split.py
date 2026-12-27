@@ -57,10 +57,7 @@ if TYPE_CHECKING:
 SHARED_KEYS = (
     "dataset",
     "n_samples",
-    "dim",
-    "variables",
     "data_seed",
-    "gaussian_params",
 )
 
 
@@ -275,7 +272,7 @@ def main() -> None:
     set_random_seed(args.seed)
     configs = _load_configs(args.runs)
 
-    print(f"loading {configs[0].dataset} data ...", flush=True)
+    print(f"loading {configs[0].dataset.name} data ...", flush=True)
     train, test = _populations(configs[0])
 
     omega_test = None

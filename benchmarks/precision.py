@@ -68,7 +68,7 @@ def _check_precision(
     /,
 ) -> None:
     """Refuse to report a precision that training would not run at."""
-    split: TrainSplit = TrainSplit.from_zxy(splits.train.as_arrays())
+    split = TrainSplit.from_zxy(splits.train.as_arrays())
     arrays: dict[str, JaxArray] = {
         "z": split.z,
         "x": split.x,

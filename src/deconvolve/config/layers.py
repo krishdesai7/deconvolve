@@ -11,7 +11,7 @@ import tomllib
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -27,12 +27,14 @@ class ConfigError(Exception):
     """A configuration file exists but cannot be used as written."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Layer:
     """One config file's contribution, with the string that names its source."""
 
     origin: str
     data: dict[str, Any]
+
+    __hash__: ClassVar[None] = None
 
 
 def _parse(path: Path, /) -> dict[str, Any]:
@@ -111,13 +113,15 @@ def discover(cwd: Path, environ: Mapping[str, str]) -> tuple[Layer, ...]:
     return tuple(found)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Resolved:
     """Merged values, where each came from, and the files consulted."""
 
     values: dict[tuple[str, ...], dict[str, Any]]
     origins: dict[tuple[str, ...], dict[str, str]]
     layers: tuple[Layer, ...]
+
+    __hash__: ClassVar[None] = None
 
 
 def _normalize(key: str, /) -> str:

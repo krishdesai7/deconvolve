@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-import msgspec
 import numpy as np
 import pytest
 from deconvolve.baselines import _shared as shared
@@ -17,9 +16,11 @@ from deconvolve.coretypes import (
     Populations,
     RunConfig,
     artifacts_dir,
+    convert_config,
 )
 from deconvolve.data import ArrayDataset, DeconvolveDataset
-from deconvolve.evaluation import evaluate
+from deconvolve.evaluation import DeviceSamples, evaluate, joint_entry
+from deconvolve.evaluation.metrics import metric_entry, metrics_per_dim
 from deconvolve.instrumentation import timing
 from deconvolve.training.models import build_generator
 
@@ -64,7 +65,7 @@ def _splits() -> DatasetSplits:
 
 
 def _config(**overrides: Any) -> RunConfig:
-    return msgspec.convert(run_config_dict(**overrides), type=RunConfig)
+    return convert_config(run_config_dict(**overrides), target=RunConfig)
 
 
 def test_assign_bins_saturates_underflow_and_overflow() -> None:
@@ -190,7 +191,9 @@ def test_unfold_variable_reports_insufficient_bins_as_skip(
     assert result.outcome.skip_reason == "fewer than two purity bins"
     assert result.reweighting is None
     np.testing.assert_array_equal(
-        result.weights_for(np.array([0.4, 0.6], dtype=STD_PREC)), [1.0, 1.0]
+        result.weights_for(np.array([0.4, 0.6], dtype=STD_PREC)),
+        np.ones(shape=2, dtype=STD_PREC),
+        strict=True,
     )
 
 
@@ -324,25 +327,40 @@ def test_unfold_variable_reports_population_count_mismatch(
         )
 
 
-def test_evaluate_dimension_accepts_one_dimensional_arrays() -> None:
-    record = ibu.evaluate_dimension(
-        reference=np.array([0.0, 1.0, 2.0], dtype=STD_PREC),
-        comparison=np.array([0.0, 1.5, 3.0], dtype=STD_PREC),
-        weights=np.ones(3, dtype=STD_PREC),
-    )
+def test_ibu_marginals_match_independent_scores_and_joint_uses_product() -> None:
+    z = np.array([[0, 2], [1, 4], [3, 5], [4, 7]], dtype=STD_PREC)
+    x = z + STD_PREC(0.5)
+    test = Populations(mc=Events(z, x), data=z[:3], truth=x[1:])
+    # Different row sums exercise per-variable normalization.
+    weights = np.array([[1, 2, 4, 1], [3, 1, 1, 1]], dtype=STD_PREC)
+    joint = ibu.joint_weights(weights)
+    names = ("a", "b")
+    scores = evaluate.score_populations(test, joint, names, marginal_weights=weights)
+    assert list(scores) == [
+        "detector_a",
+        "detector_b",
+        "particle_a",
+        "particle_b",
+        "joint",
+    ]
+    for level, ref, comp in (("detector", test.data, x), ("particle", test.truth, z)):
+        expected_joint = joint_entry(DeviceSamples.from_host(ref, comp, joint))
+        assert scores["joint"][level] == pytest.approx(expected_joint)
+        for i, name in enumerate(names):
+            samples = DeviceSamples.from_host(ref[:, i], comp[:, i], weights[i])
+            expected = metric_entry(
+                metrics_per_dim(samples.unweighted()), metrics_per_dim(samples), index=0
+            )
+            assert scores[f"{level}_{name}"] == pytest.approx(expected, abs=1e-5)
 
-    assert set(record) == {
-        "wasserstein_before",
-        "wasserstein_after",
-        "wasserstein_improvement_pct",
-        "jensenshannon_before",
-        "jensenshannon_after",
-        "jensenshannon_improvement_pct",
-        "triangular_before",
-        "triangular_after",
-        "triangular_improvement_pct",
-    }
-    assert all(np.isfinite(cast("float", value)) for value in record.values())
+
+def test_transposed_marginal_weights_are_rejected() -> None:
+    test = _splits().test.as_arrays().partition()
+    weights = np.ones(len(test.mc), dtype=STD_PREC)
+    with pytest.raises(ValueError, match="marginal_weights shape"):
+        _ = evaluate.score_populations(
+            test, weights, ("a",), marginal_weights=weights[:, None]
+        )
 
 
 def test_run_and_evaluate_returns_named_aligned_result(

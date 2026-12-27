@@ -656,7 +656,9 @@ def uncertainty_collect_command(
 @app.command(name="leakage-check")
 def leakage_check_command(
     poison: Annotated[bool, typer.Option("--poison/--clean", "-X/")] = False,
-    sentinel: Annotated[float, typer.Option("--sentinel", "-S")] = POISON_SENTINEL,
+    sentinel: Annotated[float, typer.Option("--sentinel", "-S")] = float(
+        POISON_SENTINEL
+    ),
     seed: int = 42,
     init_seed: int = 0,
 ) -> None:

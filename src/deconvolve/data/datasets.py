@@ -1,3 +1,5 @@
+# Pyrefly checks the array shapes here; ty cannot parse them.
+# ty: ignore[invalid-type-form]
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +19,7 @@ from ..coretypes import (
     ZXY,
     DatasetSplits,
     Events,
-    GaussianConfig,
+    GaussianParams,
     Populations,
 )
 from ..instrumentation import note
@@ -26,11 +28,11 @@ from .config import parse_gaussian_config
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
-    from typing import Final, SupportsFloat
+    from typing import ClassVar, Final, SupportsFloat
 
     from jax import Array
-    from jaxtyping import Float
     from numpy.typing import NDArray
+    from shape_extensions import Int, IntVar
 
     from ..coretypes import EventArray, Nested
 
@@ -67,19 +69,24 @@ def _savez_atomic(path: Path, /, **arrays: NDArray[STD_PREC | np.ubyte]) -> None
         tmp.unlink(missing_ok=True)
 
 
-def _draw_gaussian(
+# Pyrefly treats Int[D] as an integer dimension. Other checkers see a wrapper.
+type _Mean[D: IntVar] = np.ndarray[tuple[Int[D]], np.dtype[EXT_PREC]]  # ty: ignore[invalid-type-arguments]
+type _Covariance[D: IntVar] = np.ndarray[
+    tuple[Int[D], Int[D]], np.dtype[EXT_PREC]  # ty: ignore[invalid-type-arguments]
+]
+
+
+def _draw_gaussian[N: IntVar, D: IntVar](
     seed: int,
     /,
     *,
-    mu_true: NDArray[EXT_PREC],
-    mu_gen: NDArray[EXT_PREC],
-    cov_true: NDArray[EXT_PREC],
-    cov_gen: NDArray[EXT_PREC],
-    cov_detector: NDArray[EXT_PREC],
-    n_samples: int,
-) -> tuple[
-    Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"], Float[Array, "n d"]
-]:
+    mu_true: _Mean[D],
+    mu_gen: _Mean[D],
+    cov_true: _Covariance[D],
+    cov_gen: _Covariance[D],
+    cov_detector: _Covariance[D],
+    n_samples: Int[N],
+) -> tuple[Array[[N, D]], Array[[N, D]], Array[[N, D]], Array[[N, D]]]:
     """Draw the four Gaussian populations: `(z_true, z_gen, x_data, x_sim)`.
 
     Runs on the default device. Sharing a node is handled by the launchers, which give
@@ -89,19 +96,27 @@ def _draw_gaussian(
     k_true, k_gen, k_data, k_sim = jax.random.split(jax.random.key(seed), num=4)
 
     with jax.default_matmul_precision("highest"):
-        z_true: Float[Array, "n d"] = jax.random.multivariate_normal(
-            k_true, mu_true, cov_true, shape=(n_samples,), method="svd"
+        z_true: Array[[N, D]] = jax.random.multivariate_normal(
+            k_true,
+            mu_true,
+            cov_true,
+            shape=(n_samples,),  # ty: ignore[invalid-argument-type]
+            method="svd",
         )
-        z_gen: Float[Array, "n d"] = jax.random.multivariate_normal(
-            k_gen, mu_gen, cov_gen, shape=(n_samples,), method="svd"
+        z_gen: Array[[N, D]] = jax.random.multivariate_normal(
+            k_gen,
+            mu_gen,
+            cov_gen,
+            shape=(n_samples,),  # ty: ignore[invalid-argument-type]
+            method="svd",
         )
 
-        smear: Float[Array, "d d"] = jnp.linalg.cholesky(jnp.asarray(a=cov_detector)).T
+        smear: Array[[D, D]] = jnp.linalg.cholesky(jnp.asarray(a=cov_detector)).T
 
-        x_data: Float[Array, "n d"] = (
+        x_data: Array[[N, D]] = (
             z_true + jax.random.normal(key=k_data, shape=z_true.shape) @ smear
         )
-        x_sim: Float[Array, "n d"] = (
+        x_sim: Array[[N, D]] = (
             z_gen + jax.random.normal(key=k_sim, shape=z_gen.shape) @ smear
         )
     return z_true, z_gen, x_data, x_sim
@@ -161,6 +176,8 @@ class DeconvolveDataset:
         splits: The train/val/test splits, once built.
     """
 
+    dtype: ClassVar[np.dtype[STD_PREC]] = np.dtype(STD_PREC)
+
     def __init__(
         self,
         batch_size: int = 128,
@@ -172,7 +189,6 @@ class DeconvolveDataset:
         self.batch_size: int = batch_size
         self.seed: int = seed
         self.cache_dir: Path = cache_dir
-        self.dtype: np.dtype[STD_PREC] = np.dtype(dtype=STD_PREC)
 
         if test_fraction < 0 or test_fraction > 1:
             raise ValueError("test_fraction must be between 0 and 1")
@@ -195,7 +211,7 @@ class DeconvolveDataset:
             return [DeconvolveDataset._round_nested(v, ndigits) for v in obj]
         return float(np.round(a=float(obj), decimals=ndigits))
 
-    def _cache_key(self, parsed: GaussianConfig, n_samples: int) -> str:
+    def _cache_key(self, parsed: GaussianParams, n_samples: int) -> str:
         """Hash the promoted covariance matrices for a canonical cache key."""
         key_data: dict[str, Nested[float] | str] = {
             "mu_gen": self._round_nested(parsed.mu_gen.tolist()),
@@ -214,7 +230,7 @@ class DeconvolveDataset:
             json.dumps(obj=key_data, sort_keys=True).encode(encoding="utf-8")
         ).hexdigest()[:16]
 
-    def _cache_path(self, parsed: GaussianConfig, n_samples: int) -> Path:
+    def _cache_path(self, parsed: GaussianParams, n_samples: int) -> Path:
         cache_key: str = self._cache_key(parsed, n_samples)
         return self.cache_dir / f"gaussian_{cache_key}.npz"
 
@@ -271,7 +287,7 @@ class DeconvolveDataset:
         self,
         config_path: Path | None = None,
         *,
-        params: GaussianConfig | None = None,
+        params: GaussianParams | None = None,
         n_samples: int = 10**6,
     ) -> DatasetSplits:
         """Generate (or load from cache) a Gaussian dataset and split it.
@@ -286,11 +302,11 @@ class DeconvolveDataset:
         if params is not None:
             if config_path is not None:
                 raise ValueError(_ONE_SOURCE_ONLY)
-            parsed: GaussianConfig = params
+            parsed: GaussianParams = params
         elif config_path is None:
             raise ValueError(_ONE_SOURCE_ONLY)
         else:
-            parsed: GaussianConfig = parse_gaussian_config(config_path)
+            parsed = parse_gaussian_config(config_path)
 
         # `_draw_gaussian` runs at the EXT_PREC the config was parsed in; the
         # sample narrows to STD_PREC once, on the way out, so the Cholesky
@@ -318,7 +334,7 @@ class DeconvolveDataset:
                 cov_true=parsed.cov_true,
                 cov_gen=parsed.cov_gen,
                 cov_detector=parsed.cov_detector,
-                n_samples=n_samples,
+                n_samples=n_samples,  # ty: ignore[invalid-argument-type]
             )
 
             data: ZXY = Populations(
