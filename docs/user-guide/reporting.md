@@ -32,9 +32,13 @@ runs/2026-09-19T164500Z/
     ├── omnifold_weights.npz
     ├── timings_omnifold.json
     ├── timings_shared.json      # drawing the figures, for every method
+    ├── events.npz               # your own events, if the run was made from Python
+    ├── observables.json         # how to present them, if you said
     ├── inputs.json              # hashes of what the figures and report were made from
     └── report.tex               # the report's LaTeX source
 ```
+
+[`result.save()`](python.md#saving-loading-and-the-shell) in Python writes the same directory. A run without `z_truth` has no `metrics.json` and no level figures, and cannot be reported on.
 
 The two timing files are written by default, unless `DECONVOLVE_TIMING=0` is exported (see [Configuration](configuration.md#environment-only-settings)).
 
@@ -50,7 +54,7 @@ The figures are drawn when training finishes, before any baseline exists. Once a
 deconvolve report runs/2026-09-19T164500Z
 ```
 
-This writes `report.pdf` at the top of the run directory. It requires `pdflatex` to be available on `PATH`; without a TeX installation, pass `--no-compile` to stop at `artifacts/report.tex`.
+This writes `report.pdf` at the top of the run directory. It requires `pdflatex` to be available on `PATH` (the figures by themselves do not: without LaTeX they use Matplotlib's STIX fonts); without a TeX installation, pass `--no-compile` to stop at `artifacts/report.tex`.
 
 !!! tip
     `pdflatex` can be loaded on many HPC systems through `module load texlive`.
@@ -73,7 +77,7 @@ deconvolve report runs/2026-09-19T164500Z            # redraws the figures with 
 2. **Timing.** How long each phase of training took, from `timings.json`, followed by the IBU and OmniFold baselines' phases from `timings_ibu.json` and `timings_omnifold.json`, then the work shared by all methods (drawing the figures) from `timings_shared.json`, each when it exists. Each block has its own total. The table is empty if the run was trained with `DECONVOLVE_TIMING=0`.
 3. **Detector-level metrics.** Three tables (Wasserstein, JS divergence, VLC divergence) comparing each method's reweighted Simulation to Data, one row per observable, then a one-row table for the joint sliced Wasserstein distance over all observables (see [Sliced Wasserstein distance](evaluation.md#4-sliced-wasserstein-distance)). The columns are: unweighted Simulation (*Sim.*), IBU, <span style="font-variant: small-caps;">OmniFold</span> and <span style="font-variant: small-caps;">Deconvolve</span>, each method with its improvement over *Sim.* in percent.
 4. **Particle-level metrics.** The same four tables, comparing to Truth, with the unweighted Generation sample (*Gen.*) as the reference.
-5. **Detector- and particle-level figures.** One panel per observable. Each panel overlays the histograms of Nature, Unweighted MC and the Reweighted MC, with a Ratio panel underneath. IBU and <span style="font-variant: small-caps;">OmniFold</span> are overlaid as well, if their results are available.
+5. **Detector- and particle-level figures.** One panel per observable. Each panel overlays the histograms of Nature, Unweighted MC and the Reweighted MC, with a Ratio panel underneath. The histograms are probability densities: events per unit of the observable, divided by the size of the whole sample, including any events outside the plotted range. The number of events therefore affects their statistics and not their height. IBU and <span style="font-variant: small-caps;">OmniFold</span> are overlaid as well, if their results are available.
 6. **Training diagnostics.**
     - The generator and discriminator losses over training (`losses.pdf`), with a reference line at \(\log 2\), the value the loss takes when the discriminator can no longer tell the two samples apart.
     - Checkpoint selection (`selection.pdf`): validation MMD per epoch with the chosen epoch marked, the effective sample size of the weights, and, how well detector-level MMD tracks particle-level MMD.

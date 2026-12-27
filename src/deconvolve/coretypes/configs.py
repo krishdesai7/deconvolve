@@ -8,6 +8,7 @@ with the validated object.
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import (
     TYPE_CHECKING,
@@ -53,8 +54,30 @@ def validate_covariance(matrix: NDArray[EXT_PREC], dim: int, name: str) -> None:
     _ = np.linalg.cholesky(matrix)
 
 
+class _NamedColumns(
+    msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True
+):
+    """A dataset that is described by its observables, in training column order."""
+
+    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...]
+
+    def __post_init__(self) -> None:
+        if not self.variables:
+            raise ValueError(f"at least one {self._noun} is required")
+
+    _noun: ClassVar[str] = "variable"
+
+    @property
+    def dim(self) -> int:
+        return len(self.variables)
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return self.variables
+
+
 class JetData(
-    msgspec.Struct,
+    _NamedColumns,
     frozen=True,
     kw_only=True,
     forbid_unknown_fields=True,
@@ -64,19 +87,20 @@ class JetData(
     """Jet observables in training column order."""
 
     name: ClassVar[Literal[DatasetName.jets]] = DatasetName.jets
-    variables: tuple[Annotated[str, msgspec.Meta(min_length=1)], ...]
+    _noun: ClassVar[str] = "jet variable"
 
-    def __post_init__(self) -> None:
-        if not self.variables:
-            raise ValueError("at least one jet variable is required")
 
-    @property
-    def dim(self) -> int:
-        return len(self.variables)
+class ArrayData(
+    _NamedColumns,
+    frozen=True,
+    kw_only=True,
+    forbid_unknown_fields=True,
+    tag_field="name",
+    tag=DatasetName.arrays.value,
+):
+    """A caller's own observables; the events are stored with the run."""
 
-    @property
-    def variable_names(self) -> tuple[str, ...]:
-        return self.variables
+    name: ClassVar[Literal[DatasetName.arrays]] = DatasetName.arrays
 
 
 class GaussianParams(
@@ -139,7 +163,24 @@ class GaussianParams(
         return not self == other
 
 
-type Dataset = JetData | GaussianParams
+type Dataset = JetData | ArrayData | GaussianParams
+
+
+def mc_sample_count(n_samples: int, mc_ratio: float, /) -> int:
+    """How many MC events accompany `n_samples` nature events.
+
+    The one place the product is rounded, so a run, its reload and its baselines
+    cannot disagree about the size of the sample.
+    """
+    if not (math.isfinite(mc_ratio) and mc_ratio > 0):
+        raise ValueError(f"mc_ratio must be finite and positive, got {mc_ratio}")
+    n_mc: int = round(n_samples * mc_ratio)
+    if n_mc < 1:
+        raise ValueError(
+            f"n_samples={n_samples} with mc_ratio={mc_ratio:g} leaves no MC events"
+        )
+    return n_mc
+
 
 type _Positive = Annotated[int, msgspec.Meta(gt=0)]
 
@@ -154,17 +195,20 @@ class RunConfig(
     """A run's `config.json`, written by `deconvolve train`.
 
     Attributes:
+        n_samples: How many nature events the run used.
+        mc_ratio: MC events per nature event; `n_samples_mc` is the count.
         seed: The resolved weight-init seed, so a run drawn from entropy can still be
             repeated with `--seed`.
         mmd_test: The held-out MMD at `best_epoch`, or `None` if it is not a number.
         best_epoch: Zero-indexed, into the history arrays.
-        dataset: Jet observables or Gaussian parameters in column order.
+        dataset: What the events are, with their columns in order.
         origins: Which config layer supplied each option. Metadata about the
             run rather than a parameter of it, hence the underscore on disk.
     """
 
     batch_size: _Positive
     n_samples: _Positive
+    mc_ratio: Annotated[float, msgspec.Meta(gt=0)]
     dataset: Dataset
     seed: int
     data_seed: int
@@ -187,6 +231,11 @@ class RunConfig(
     @property
     def dim(self) -> int:
         return self.dataset.dim
+
+    @property
+    def n_samples_mc(self) -> int:
+        """How many MC events the run used."""
+        return mc_sample_count(self.n_samples, self.mc_ratio)
 
     @property
     def variable_names(self) -> tuple[str, ...]:

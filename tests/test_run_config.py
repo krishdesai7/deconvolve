@@ -18,6 +18,7 @@ from deconvolve.coretypes import (
     config_to_builtins,
     convert_config,
     load_run_config,
+    mc_sample_count,
     write_run_config,
 )
 
@@ -62,7 +63,7 @@ class TestLoading:
         with pytest.raises(ValueError, match=rf"config\.json.*`{field}`"):
             _ = _load(tmp_path, raw)
 
-    @pytest.mark.parametrize("field", ["n_samples", "batch_size"])
+    @pytest.mark.parametrize("field", ["n_samples", "mc_ratio", "batch_size"])
     def test_sizes_must_be_positive(self, tmp_path: Path, field: str) -> None:
         raw = run_config_dict() | {field: 0}
 
@@ -259,3 +260,35 @@ class TestGaussianParams:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             _ = self._params(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("n", "ratio", "expected"),
+    [
+        (100, 1.0, 100),
+        (100_000, 5.0, 500_000),
+        (300, 1.5, 450),
+        (100, 0.25, 25),
+        (3, 1 / 3, 1),
+    ],
+)
+def test_the_mc_count_is_the_rounded_product(
+    n: int, ratio: float, expected: int
+) -> None:
+    assert mc_sample_count(n, ratio) == expected
+
+
+@pytest.mark.parametrize("ratio", [0.0, -1.0, float("nan"), float("inf")])
+def test_a_ratio_that_is_not_finite_and_positive_is_refused(ratio: float) -> None:
+    with pytest.raises(ValueError, match="mc_ratio must be finite and positive"):
+        _ = mc_sample_count(100, ratio)
+
+
+def test_a_ratio_that_leaves_no_mc_is_refused() -> None:
+    with pytest.raises(ValueError, match="no MC events"):
+        _ = mc_sample_count(10, 0.01)
+
+
+def test_a_run_knows_its_mc_count(tmp_path: Path) -> None:
+    config = _load(tmp_path, run_config_dict(n_samples=400, mc_ratio=2.5))
+    assert config.n_samples_mc == 1000

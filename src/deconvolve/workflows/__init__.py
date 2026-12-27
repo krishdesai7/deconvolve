@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import leakage, plot, report, train
+from . import fitting, leakage, plot, report, train
 from .leakage import run_leakage_check
 from .plot import plot_runs
 from .report import report_run
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from typing import Final
 
 __all__: Final[Sequence[str]] = (
+    "fitting",
     "leakage",
     "plot",
     "plot_runs",

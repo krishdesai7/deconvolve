@@ -47,11 +47,32 @@ Keeping the first two forms on host NumPy is deliberate: they feed SciPy,
 Matplotlib, npz I/O and the IBU baseline, none of which want device arrays.
 Only `src/deconvolve/data/device.py` is device-resident.
 
+## Where events come from
+
+The jets, the Gaussian toys and a user's own arrays all become a `RawEvents`
+(`data/arrays.py`): four arrays in physical units, in the order they were given.
+`standardize` and `split_events` take it from there, so a user who passes in the
+jets gets the same weights as `--dataset jets`. Gaussians are the exception, and
+are not standardized.
+
+A `Sample` (`data/sample.py`) keeps the raw and standardized events, the scale
+between them and the splits. `load_sample(config, run_dir)` is the only thing that
+turns a run back into events. A run of `arrays` cannot be regenerated from its
+settings, so it carries `artifacts/events.npz`, unstandardized and at the
+package's precision. That file has no `z_truth` entry when there was none, and
+`check_truth` looks for the entry without loading anything.
+
+Without truth a run can only be trained: `score_run`, both baselines, the level
+figures and the report raise `MissingTruthError` before they start.
+
+Titles, symbols, groups and display order that belong to the jets apply only
+when `dataset` is `jets`. A user's own column may be called `m` too.
+
 ## Jet Column Order
 
 For `--dataset jets`, the list of observables is an **ordering**, carried as a
 `tuple[str, ...]` and never as a set. `load_jet_dataset` fills column `i` from
-`variables[i]`; `_save_run` records that order in `config.json`; and
+`variables[i]`; `write_run` records that order in `config.json`; and
 `deconvolve evaluate` and the baselines read the recorded list back **as a list**,
 in order.
 
@@ -89,8 +110,9 @@ write one with `write_run_config(run_dir, config)`; nothing else, in `src/` or
   `EXT_PREC`. Only YAML input promotes sigmas. The run JSON stores
   covariances as nested numeric arrays. Use `config_to_builtins` and
   `convert_config` for the same representation in design metadata and reports.
-- `gaussian_params` is present exactly for Gaussian runs, and `variables` exactly
-  for jet runs. `_origin` is omitted when nothing recorded one.
+- `dataset` is one of three tagged structs, told apart by `name`: `JetData` and
+  `ArrayData` hold `variables`, `GaussianParams` the toy's parameters. `dim` and
+  `variable_names` are properties. `_origin` is omitted when nothing recorded one.
 - `mmd_test` is `null`, never `NaN`, when there is no number. `NaN` is not JSON.
 - A `Struct`'s annotations are evaluated at runtime, so their imports cannot sit
   under `TYPE_CHECKING`. `runtime-evaluated-base-classes` in `pyproject.toml`

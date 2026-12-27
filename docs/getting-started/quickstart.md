@@ -8,11 +8,22 @@ This page walks through training, evaluating, and reporting an unfolding run, fi
 
 This example trains on a 1D Gaussian toy model with an analytically known truth. Generation is distributed as \(Z_{\text{Gen.}} \sim \mathcal{N}(\mu = 0.5, \sigma = 0.9)\), while Truth is distributed as \(Z_{\text{Truth}} \sim \mathcal{N}(\mu = 0.0, \sigma = 1.0)\).
 
-```shell
-deconvolve train --config params/1d_default.yaml
-```
+=== "Shell"
 
-This logs per-epoch discriminator/generator loss and validation Maximum Mean Discrepancy, then reports the epoch selected as the best checkpoint. It writes to a run directory `runs/<yyyy-mm-dd>T<hhmmss>Z/`.
+    ```shell
+    deconvolve train --config params/1d_default.yaml
+    ```
+
+=== "Python"
+
+    ```python
+    import deconvolve as dcv
+
+    result = dcv.unfold(**dcv.datasets.gaussian())
+    run_dir = result.save()
+    ```
+
+The command logs per-epoch discriminator/generator loss and validation Maximum Mean Discrepancy, then reports the epoch selected as the best checkpoint. It writes to a run directory `runs/<yyyy-mm-dd>T<hhmmss>Z/`.
 
 ### CLI overrides
 
@@ -32,9 +43,17 @@ See the [CLI Reference](../user-guide/cli.md) for the full list of command line 
 
 ## 2. Evaluate the Run
 
-```shell
-deconvolve evaluate runs/test-run
-```
+=== "Shell"
+
+    ```shell
+    deconvolve evaluate runs/test-run
+    ```
+
+=== "Python"
+
+    ```python
+    result.metrics
+    ```
 
 This computes the following three metrics before and after reweighting,
 
@@ -64,9 +83,17 @@ and writes the result to `<run-dir>/artifacts/metrics.json`.
 
 ## 3. Generate a Report
 
-```shell
-deconvolve report <run-dir>
-```
+=== "Shell"
+
+    ```shell
+    deconvolve report <run-dir>
+    ```
+
+=== "Python"
+
+    ```python
+    result.report()
+    ```
 
 This command generates a report with the computed metrics for before and after reweighting, and plots of the probability density function comparisons, loss curves, and the MMD trajectory, and compiles them into `<run-dir>/report.pdf`.
 
@@ -76,10 +103,24 @@ This command generates a report with the computed metrics for before and after r
 
 This example trains on a set of twelve jet substructure observables (Zenodo, downloaded and cached under `.cache/` on first use):
 
-```shell
-# all twelve variables
-deconvolve train -Djets
+=== "Shell"
 
-# a subset, e.g. mass and width
-deconvolve train -Djets -vm -vw
-```
+    ```shell
+    # all twelve variables
+    deconvolve train -Djets
+
+    # a subset, e.g. mass and width
+    deconvolve train -Djets -vm -vw
+    ```
+
+=== "Python"
+
+    ```python
+    # all twelve variables
+    result = dcv.unfold(**dcv.datasets.jets())
+
+    # a subset, e.g. mass and width
+    result = dcv.unfold(**dcv.datasets.jets(["m", "w"]))
+    ```
+
+To unfold your own events, see [Python and Notebooks](../user-guide/python.md).

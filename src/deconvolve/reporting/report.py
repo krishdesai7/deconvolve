@@ -16,8 +16,7 @@ import shutil
 # One fixed argv, no shell, and the only interpolated element is a path
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 from importlib import resources
-from itertools import starmap
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 import numpy as np
 
@@ -27,12 +26,16 @@ from ..coretypes import (
     JET_VARIABLE_GROUPS,
     JOINT_METRICS_KEY,
     METRIC_DISPLAY_SCALE,
+    GaussianParams,
     JetData,
     artifacts_dir,
     config_to_builtins,
+    describe,
     display_order,
     figure_pages,
+    latex_text,
     load_run_config,
+    read_observables,
 )
 from ..instrumentation import SHARED_TIMINGS_FILE
 from .inputs import changes, hash_files, hash_text, recording
@@ -43,26 +46,13 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from ..coretypes import RunConfig
+    from ..coretypes import Observable, RunConfig
 
 logger: Logger = logging.getLogger(name=__name__)
 
 # `<<[A-Z_]+>>` rather than bare `<<`: the template's header comment documents the
 # replacement contract and contains `<<...>>`.
 TEMPLATE_TOKEN: Final[re.Pattern[str]] = re.compile(pattern=r"<<[A-Z_]+>>")
-
-_LATEX_SPECIALS: Final[dict[str, str]] = {
-    "\\": r"\textbackslash{}",
-    "&": r"\&",
-    "%": r"\%",
-    "$": r"\$",
-    "#": r"\#",
-    "_": r"\_",
-    "{": r"\{",
-    "}": r"\}",
-    "~": r"\textasciitilde{}",
-    "^": r"\textasciicircum{}",
-}
 
 # Enough places for four sig figs of the smallest metric a run produces (~8.294e-5). The
 # template's D column is `table-format=2.8`. It also sets a resolution floor: anything
@@ -105,11 +95,6 @@ def _num(macro: str, value: float, /) -> str:
     return rendered if rendered == _DASH else rf"\{macro}{{{rendered}}}"
 
 
-def latex_text(value: str, /) -> str:
-    """Escape the characters that would end a compile or change the meaning."""
-    return "".join(_LATEX_SPECIALS.get(character, character) for character in value)
-
-
 # Keys whose values span the full row (`\ConfigWide`) rather than pairing two entries
 # per line (`\ConfigPair`): a variable list, a Gaussian's raw parameters, and the MMD
 # bandwidth brackets, all of which are too long or too structured for a narrow cell.
@@ -146,55 +131,68 @@ def _format_value(value: object, /) -> str:
             return str(object=value)
 
 
-def _populated_groups(present: frozenset[str], /) -> list[tuple[str, Sequence[str]]]:
-    """The display groups this run's variables actually populate, in order.
+class Labels(NamedTuple):
+    """How a run's variables are named, grouped and ordered in the report.
 
-    `--var m --var w` leaves the splitting group empty, and an empty group would print a
-    heading with no rows under it.
+    `jets` says whether the names are the jet observables', which have groups
+    and an order of their own. A user's columns can share those names, so the
+    names alone cannot say.
     """
-    return [
-        (label, in_group)
-        for label, members in JET_VARIABLE_GROUPS
-        if (in_group := [v for v in members if v in present])
-    ]
+
+    observables: Mapping[str, Observable] = JET_OBS
+    jets: bool = True
+
+    def symbol(self, name: str, /) -> str:
+        """A variable's LaTeX symbol: its description's if any, else its name."""
+        known: Observable | None = self.observables.get(name)
+        if known is None or known.symbol is None:
+            return latex_text(name)
+        return known.symbol
+
+    def ordered(self, names: Sequence[str], /) -> list[str]:
+        """The names in the order they are shown."""
+        return [names[i] for i in display_order(names)] if self.jets else list(names)
+
+    def groups(self, names: Sequence[str], /) -> list[tuple[str, Sequence[str]]]:
+        """The physics groups with a variable in this run.
+
+        `--var m --var w` leaves the splitting group empty, and an empty group would
+        print a heading with no rows under it.
+        """
+        if not self.jets:
+            return []
+        return [
+            (label, in_group)
+            for label, members in JET_VARIABLE_GROUPS
+            if (in_group := [v for v in members if v in names])
+        ]
 
 
-def _symbol(name: str, /) -> str:
-    """A variable's LaTeX symbol: the jet observable's if known, else its raw name."""
-    return JET_OBS[name].symbol if name in JET_OBS else latex_text(name)
+_JET_LABELS: Final = Labels()
 
 
-def _group_line(label: str, members: Sequence[str], /) -> str:
+def _group_line(label: str, members: Sequence[str], labels: Labels, /) -> str:
     r"""One `\textbf{<label>:} <symbols>` line for a populated group."""
-    symbols: str = ", ".join(_symbol(name) for name in members)
+    symbols: str = ", ".join(labels.symbol(name) for name in members)
     return rf"\textbf{{{label}:}} {symbols}"
 
 
-def _grouped_variables_cell(
-    names: Sequence[str], groups: Sequence[tuple[str, Sequence[str]]], /
-) -> str:
-    r"""The multiline `\textbf{<label>:} <symbols>` cell for a jet run's groups."""
-    formatted: list[str] = list(starmap(_group_line, groups))
-    grouped_names: frozenset[str] = frozenset(
-        v for _, members in groups for v in members
-    )
-    other: list[str] = [v for v in names if v not in grouped_names]
-    if other:
-        formatted.append(_group_line("Other observables", other))
-    return r" \newline\vspace{2pt} ".join(formatted)
-
-
-def _variables_cell(names: Sequence[str], /) -> str:
+def _variables_cell(names: Sequence[str], labels: Labels, /) -> str:
     r"""The observable list formatted by physics group, or flat if non-jet.
 
     Each populated group is rendered multiline: `\textbf{<label>:} <symbols>`.
     """
-    groups: list[tuple[str, Sequence[str]]] = _populated_groups(frozenset(names))
-    if groups:
-        return _grouped_variables_cell(names, groups)
-
-    ordered: tuple[int, ...] = display_order(names)
-    return ", ".join(_symbol(names[i]) for i in ordered)
+    groups: list[tuple[str, Sequence[str]]] = labels.groups(names)
+    if not groups:
+        return ", ".join(labels.symbol(name) for name in labels.ordered(names))
+    formatted: list[str] = [
+        _group_line(label, members, labels) for label, members in groups
+    ]
+    grouped: frozenset[str] = frozenset(v for _, members in groups for v in members)
+    other: list[str] = [v for v in names if v not in grouped]
+    if other:
+        formatted.append(_group_line("Other observables", other, labels))
+    return r" \newline\vspace{2pt} ".join(formatted)
 
 
 def _gaussian_params_cell(params: Mapping[str, Any], /) -> str:
@@ -240,14 +238,13 @@ def _pair_lines(scalars: list[tuple[str, Any]], /) -> list[str]:
     return lines
 
 
-def _wide_lines(entries: Mapping[str, Any], /) -> list[str]:
+def _wide_lines(entries: Mapping[str, Any], labels: Labels, /) -> list[str]:
     r"""`\ConfigWide` rows: the variable list, Gaussian params, MMD sigmas."""
     lines: list[str] = []
     if "variables" in entries:
         # Symbols, since the cell is math, not a detokenized identifier list.
-        lines.append(
-            rf"\ConfigWide{{variables}}{{{_variables_cell(entries['variables'])}}}"
-        )
+        shown: str = _variables_cell(entries["variables"], labels)
+        lines.append(rf"\ConfigWide{{variables}}{{{shown}}}")
     if "gaussian_params" in entries:
         cell: str = _gaussian_params_cell(entries["gaussian_params"])
         lines.append(rf"\ConfigWide{{gaussian_params}}{{{cell}}}")
@@ -265,16 +262,21 @@ def _report_settings(config: RunConfig) -> dict[str, Any]:
     dataset = entries["dataset"]
     entries["dataset"] = config.dataset.name.value
     entries["dim"] = config.dim
-    if isinstance(config.dataset, JetData):
-        entries["variables"] = config.dataset.variables
-    else:
+    if isinstance(config.dataset, GaussianParams):
         entries["gaussian_params"] = {
             k: v for k, v in dataset.items() if k not in {"name", "dim"}
         }
+    else:
+        entries["variables"] = config.dataset.variables
     return entries
 
 
-def config_rows(config: Mapping[str, Any], timings: Mapping[str, Any] | None, /) -> str:
+def config_rows(
+    config: Mapping[str, Any],
+    timings: Mapping[str, Any] | None,
+    /,
+    labels: Labels = _JET_LABELS,
+) -> str:
     """`<<CONFIG_ROWS>>`: two key/value pairs per line, wide values spanning.
 
     `compile_cache_warm` lives at the top level of `timings.json`, not in `config.json`.
@@ -295,7 +297,7 @@ def config_rows(config: Mapping[str, Any], timings: Mapping[str, Any] | None, /)
     scalars: list[tuple[str, Any]] = [
         (k, v) for k, v in entries.items() if k not in _WIDE_KEYS
     ]
-    return "\n".join(_pair_lines(scalars) + _wide_lines(entries))
+    return "\n".join(_pair_lines(scalars) + _wide_lines(entries, labels))
 
 
 def _phase_line(phase: Mapping[str, Any], total: float, /) -> str:
@@ -474,6 +476,7 @@ def _row(
     omnifold: Mapping[str, Any] | None,
     daggered: bool,
     /,
+    labels: Labels = _JET_LABELS,
 ) -> str:
     """One variable's eight cells: label, Sim, then a pair per method.
 
@@ -481,7 +484,7 @@ def _row(
     so the method under test sits where a reader lands, with the baselines in front
     of it. `variable=None` is the level's joint row, which Deconvolve's file must carry.
     """
-    symbol: str = _JOINT_LABEL if variable is None else _symbol(variable)
+    symbol: str = _JOINT_LABEL if variable is None else labels.symbol(variable)
     label: str = rf"{symbol}\(^\dag\)" if daggered else symbol
     ours: Mapping[str, Any] = cast(
         typ="Mapping[str, Any]", val=_entry(deconvolve, level, variable)
@@ -523,16 +526,16 @@ def metrics_table(
     /,
     *,
     include_legend: bool = True,
+    labels: Labels = _JET_LABELS,
 ) -> str:
     """One level's row bodies for one metric.
 
     The template owns the tabular, column spec and header; this owns the initial rule,
     data rows in physics display order, and optional dagger legend.
     """
-    ordered: tuple[int, ...] = display_order(variables)
-    ordered_vars: list[str] = [variables[i] for i in ordered]
+    ordered_vars: list[str] = labels.ordered(variables)
     rows: list[str] = [
-        _row(v, level, metric, deconvolve, ibu, omnifold, v in skipped)
+        _row(v, level, metric, deconvolve, ibu, omnifold, v in skipped, labels)
         for v in ordered_vars
     ]
     lines: list[str] = [r"\midrule", *rows]
@@ -622,6 +625,7 @@ def _table(
     skipped: frozenset[str],
     /,
     *,
+    labels: Labels,
     include_legend: bool = False,
 ) -> str:
     """A metrics body, or the not-found row when there are no metrics."""
@@ -636,6 +640,7 @@ def _table(
         omnifold,
         skipped,
         include_legend=include_legend,
+        labels=labels,
     )
 
 
@@ -682,6 +687,10 @@ def render(run_dir: Path, /) -> str:
     ]
     skipped: frozenset[str] = skipped_variables(run_dir, ibu)
     variables: tuple[str, ...] = config.variable_names
+    labels = Labels(
+        describe(config.dataset.name, variables, read_observables(run_dir)),
+        jets=isinstance(config.dataset, JetData),
+    )
     has_particle: bool = bool(
         deconvolve and any(k.startswith("particle_") for k in deconvolve)
     )
@@ -690,7 +699,7 @@ def render(run_dir: Path, /) -> str:
     source: str = load_template()
     for token, value in (
         ("<<RUN_NAME>>", run_dir.name),
-        ("<<CONFIG_ROWS>>", config_rows(_report_settings(config), timings)),
+        ("<<CONFIG_ROWS>>", config_rows(_report_settings(config), timings, labels)),
         ("<<TIMINGS_ROWS>>", timings_body(timed) if timed else ""),
         *(
             (
@@ -703,6 +712,7 @@ def render(run_dir: Path, /) -> str:
                     ibu,
                     omnifold,
                     skipped,
+                    labels=labels,
                     include_legend=(level == legend_level and metric_tag == "VLC"),
                 ),
             )

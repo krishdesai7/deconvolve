@@ -21,7 +21,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import ibu, omnifold_host
-from .ibu import VariableUnfolding, unfold_variable
+from .ibu import (
+    VariableUnfolding,
+    fit_ibu,
+    ibu_metrics,
+    read_ibu,
+    unfold_variable,
+    write_ibu,
+)
 from .ibu import evaluate_runs as ibu_evaluate_runs
 from .ibu import evaluate_single as ibu_evaluate_single
 from .omnifold_host import (
@@ -29,7 +36,11 @@ from .omnifold_host import (
     DEFAULT_N_EPOCHS,
     DEFAULT_N_ITERATIONS,
     WORKER_TIMEOUT_SECONDS,
+    OmniFoldResult,
+    fit_omnifold,
+    read_omnifold,
     worker_script,
+    write_omnifold,
 )
 from .omnifold_host import evaluate_runs as omnifold_evaluate_runs
 from .omnifold_host import evaluate_single as omnifold_evaluate_single
@@ -43,14 +54,22 @@ __all__: Final = (
     "DEFAULT_N_EPOCHS",
     "DEFAULT_N_ITERATIONS",
     "WORKER_TIMEOUT_SECONDS",
+    "OmniFoldResult",
     "VariableUnfolding",
+    "fit_ibu",
+    "fit_omnifold",
     "ibu",
     "ibu_evaluate_runs",
     "ibu_evaluate_single",
+    "ibu_metrics",
     "omnifold_evaluate_runs",
     "omnifold_evaluate_single",
     "omnifold_host",
     "omnifold_unfold",
+    "read_ibu",
+    "read_omnifold",
     "unfold_variable",
     "worker_script",
+    "write_ibu",
+    "write_omnifold",
 )

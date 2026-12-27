@@ -24,7 +24,7 @@ part anyone wants — gone. A pass now replaces its own same-named phases and
 leaves the rest, so the file accumulates `train`/`load`/`plots`/`evaluate`
 together and `pass` says which invocation produced each row. `--run-dir` and `--load-run` name a directory up front so a crash there
 still gets a file; a fresh run under the default timestamp has nowhere to write
-until `_save_run` exists, and the table on stderr is then all there is.
+until `write_run` exists, and the table on stderr is then all there is.
 
 The phases, nested ones indented under their parent:
 
@@ -37,10 +37,15 @@ The phases, nested ones indented under their parent:
 | ` epochs`      | Executing it                                                                                                                                                                                                     |
 | ` select`      | `select_by_mmd`, host-side, after the loop                                                                                                                                                                       |
 | `particle_mmd` | The particle-level diagnostic curve in `_finish_run`                                                                                                                                                             |
-| `save`         | `_save_run`: two `.keras` files plus `EpochParams`                                                                                                                                                               |
+| `save`         | `write_run`: two `.keras` files plus `EpochParams`                                                                                                                                                               |
 | `load`         | `_load_artifacts`, on the `--load-run` path instead of `train`/`save`                                                                                                                                            |
-| `plots`        | `_draw_figures`; near-zero under `--no-plots`. Written to `timings_shared.json`, not here: see below                                                                                                                                                                    |
+| `plots`        | `draw_figures`; near-zero under `--no-plots`. Written to `timings_shared.json`, not here: see below                                                                                                                                                                    |
 | `evaluate`     | `evaluate_run`                                                                                                                                                                                                   |
+
+From Python, each `Unfolding` keeps the `Recorder` of its own fit
+(`timing.isolated`), and `save` writes that, so two fits in one session never
+mix. `Config(timing=False)` turns it off there; `DECONVOLVE_TIMING` is for the
+command line only.
 
 `deconvolve baseline omnifold` writes its own `artifacts/timings_omnifold.json`
 rather than merging into `timings.json`, and that is not tidiness. **`write`

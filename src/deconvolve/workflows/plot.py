@@ -23,20 +23,17 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..coretypes import load_run_config
+from ..data import check_truth, load_sample
 from ..evaluation import apply_to_runs
 from ..instrumentation import SHARED_TIMINGS_FILE, timing
-from .train import (
-    _display_variables,
-    _draw_figures,
-    _load_artifacts,
-    _prepare_data,
-)
+from .train import _load_artifacts, draw_figures
 
 if TYPE_CHECKING:
     from logging import Logger
     from pathlib import Path
 
     from ..coretypes import RunConfig
+    from ..data import Sample
 
 logger: Logger = logging.getLogger(name=__name__)
 
@@ -49,6 +46,7 @@ def plot_run(run_dir: Path, /) -> None:
     recording clean, so a directory of runs does not pile one run's phases
     into the next one's file.
     """
+    check_truth(load_run_config(run_dir), run_dir)
     timing.reset()
     try:
         _plot_run(run_dir)
@@ -65,22 +63,17 @@ def _plot_run(run_dir: Path, /) -> None:
     with timing.phase("parse_config"):
         config: RunConfig = load_run_config(run_dir)
     with timing.phase("data"):
-        splits, var_info = _prepare_data(
-            config.dataset, config.batch_size, config.n_samples, config.data_seed
-        )
+        sample: Sample = load_sample(config, run_dir)
 
     with timing.phase("load"):
         g, history = _load_artifacts(run_dir)
     with timing.phase("plots"):
-        _draw_figures(
+        draw_figures(
             run_dir,
-            splits,
+            sample,
             g,
             history,
-            config.dim,
-            var_info,
             config.best_epoch,
-            _display_variables(config.dataset),
             plots=True,
             objective=config.objective,
         )

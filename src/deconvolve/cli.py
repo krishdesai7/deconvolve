@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, override
@@ -24,8 +26,10 @@ from .coretypes import (
     SUBSTRUCTURE_VARIABLES,
     DatasetName,
     LogLevel,
+    MissingTruthError,
     Objective,
     Resample,
+    mc_sample_count,
 )
 from .evaluation import evaluate_runs
 from .instrumentation import configure_logging
@@ -33,6 +37,7 @@ from .uncertainty import DesignSpec, collect, freeze_design, load_frozen, run_ce
 from .workflows import plot_runs, report_run, run, run_leakage_check
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from logging import Logger
     from typing import Any, Final, LiteralString
 
@@ -208,13 +213,51 @@ def _canonical_variables(chosen: list[str] | None, /) -> tuple[str, ...]:
     )
 
 
+def _check_mc_ratio(value: float | None) -> float | None:
+    """Reject a ratio that is not finite and positive, from any config layer."""
+    # Written so that NaN, which fails every comparison, is refused too.
+    if value is None or 0 < value < math.inf:
+        return value
+    raise typer.BadParameter("must be a finite number above 0")
+
+
+_MC_RATIO: Any = typer.Option(
+    "--mc-ratio",
+    callback=_check_mc_ratio,
+    help="MC events per nature event. The MC count is n-samples times this, rounded.",
+)
+
+
+@contextmanager
+def _needs_truth() -> Generator[None]:
+    """Report a run without `z_truth` as a usage error, not a traceback."""
+    try:
+        yield
+    except MissingTruthError as error:
+        raise typer.BadParameter(str(object=error)) from error
+
+
+def _generated(dataset: DatasetName | None) -> DatasetName | None:
+    """Refuse the one dataset a command cannot make for itself."""
+    if dataset == DatasetName.arrays:
+        raise typer.BadParameter(
+            "your own arrays are unfolded from Python, with dcv.unfold(...); "
+            "every other command works on the run it saves"
+        )
+    return dataset
+
+
 @app.command(name="train")
+@_needs_truth()
 def train_command(
     batch_size: Annotated[int, typer.Option("--batch-size", "-b", min=1)] = 1024,
-    n_samples: Annotated[int, typer.Option("--n-samples", "-n", min=1)] = 500_000,
+    n_samples: Annotated[
+        int, typer.Option("--n-samples", "-n", min=1, help="Number of nature events.")
+    ] = 500_000,
+    mc_ratio: Annotated[float, _MC_RATIO] = 1.0,
     config: Annotated[Path | None, typer.Option()] = None,
     dataset: Annotated[
-        DatasetName, typer.Option("--dataset", "-D")
+        DatasetName, typer.Option("--dataset", "-D", callback=_generated)
     ] = DatasetName.gaussian,
     variable: Annotated[list[str] | None, typer.Option("--var", "-v")] = None,
     load_run: Annotated[Path | None, typer.Option("--load-run", "-r")] = None,
@@ -264,6 +307,7 @@ def train_command(
         n_layers,
         seed,
         data_seed,
+        mc_ratio=mc_ratio,
         n_epochs=n_epochs,
         n_disc_steps=n_disc_steps,
         lr_g=lr_g,
@@ -287,6 +331,7 @@ def train_command(
 
 
 @app.command(name="evaluate")
+@_needs_truth()
 def evaluate_command(
     run_dir: Annotated[
         Path,
@@ -298,6 +343,7 @@ def evaluate_command(
 
 
 @app.command(name="plot")
+@_needs_truth()
 def plot_command(
     run_dir: Annotated[
         Path,
@@ -314,6 +360,7 @@ def plot_command(
 
 
 @app.command(name="report")
+@_needs_truth()
 def report_command(
     run_dir: Annotated[Path, typer.Argument(help="Run directory to report on.")],
     force: Annotated[
@@ -340,6 +387,7 @@ def report_command(
 
 
 @baseline_app.command(name="ibu")
+@_needs_truth()
 def ibu_command(
     run_dir: Annotated[
         Path, typer.Argument(help="Run directory to add the IBU baseline to.")
@@ -357,6 +405,7 @@ def ibu_command(
 
 
 @baseline_app.command(name="omnifold")
+@_needs_truth()
 def omnifold_command(
     run_dir: Annotated[
         Path, typer.Argument(help="Run directory to add the OmniFold baseline to.")
@@ -386,7 +435,7 @@ def omnifold_command(
 _N_DATASETS: Any = typer.Option("--n-datasets", "-B", min=2)
 _N_SEEDS: Any = typer.Option("--n-seeds", "-S", min=2)
 _N_EVAL: Any = typer.Option(min=1)
-_DATASET: Any = typer.Option("--dataset", "-D")
+_DATASET: Any = typer.Option("--dataset", "-D", callback=_generated)
 _VARIABLE: Any = typer.Option("--var", "-v")
 _CONFIG: Any = typer.Option()
 _BATCH_SIZE: Any = typer.Option("--batch-size", "-b", min=1)
@@ -405,6 +454,23 @@ _RESAMPLE: Any = typer.Option(
 )
 
 
+def _check_evaluation_size(n_eval: int, n_samples: int, mc_ratio: float, /) -> None:
+    """Refuse a design whose every cell would refuse to reserve its events.
+
+    The evaluation set comes out of the MC, and some has to be left to train on.
+    Checked at the freeze, on the login node, rather than once per submitted cell.
+    """
+    try:
+        n_mc: int = mc_sample_count(n_samples, mc_ratio)
+    except ValueError as error:
+        raise typer.BadParameter(str(object=error)) from error
+    if n_eval >= n_mc:
+        raise typer.BadParameter(
+            f"--n-eval {n_eval} must be below the {n_mc} MC events that "
+            f"--n-samples {n_samples} and --mc-ratio {mc_ratio:g} give"
+        )
+
+
 @uncertainty_app.command(name="freeze")
 def uncertainty_freeze_command(
     ctx: typer.Context,
@@ -418,6 +484,7 @@ def uncertainty_freeze_command(
     config: Annotated[Path | None, _CONFIG] = None,
     batch_size: Annotated[int, _BATCH_SIZE] = 1024,
     n_samples: Annotated[int, _N_SAMPLES] = 500_000,
+    mc_ratio: Annotated[float, _MC_RATIO] = 1.0,
     hidden_units: Annotated[int, _HIDDEN_UNITS] = 64,
     n_layers: Annotated[int, _N_LAYERS] = 2,
     n_epochs: Annotated[int, _N_EPOCHS] = 100,
@@ -435,6 +502,7 @@ def uncertainty_freeze_command(
     submitting the array. Cells read this file instead of the config layers, so
     editing `deconvolve.toml` mid-array cannot split a design.
     """
+    _check_evaluation_size(n_eval, n_samples, mc_ratio)
     names: tuple[str, ...] = tuple(
         sorted(_spec().children["uncertainty"].children["freeze"].options)
     )
@@ -447,6 +515,7 @@ def uncertainty_freeze_command(
         "config": str(object=config) if config is not None else None,
         "batch_size": batch_size,
         "n_samples": n_samples,
+        "mc_ratio": mc_ratio,
         "hidden_units": hidden_units,
         "n_layers": n_layers,
         "n_epochs": n_epochs,
@@ -530,6 +599,7 @@ def uncertainty_run_command(
     config: Annotated[Path | None, _CONFIG] = None,
     batch_size: Annotated[int | None, _BATCH_SIZE] = None,
     n_samples: Annotated[int | None, _N_SAMPLES] = None,
+    mc_ratio: Annotated[float | None, _MC_RATIO] = None,
     hidden_units: Annotated[int | None, _HIDDEN_UNITS] = None,
     n_layers: Annotated[int | None, _N_LAYERS] = None,
     n_epochs: Annotated[int | None, _N_EPOCHS] = None,
@@ -549,9 +619,9 @@ def uncertainty_run_command(
     """
     # Every option below is read back out of `settings`, not by name: that is
     # what lets an explicit flag override one frozen value without the other
-    # seventeen falling back to their bare code defaults. They still have to be
-    # declared as parameters for Typer to parse and validate them. Adding an
-    # nineteenth option here also means adding it to `uncertainty_freeze_command`
+    # eighteen falling back to their bare code defaults. They still have to be
+    # declared as parameters for Typer to parse and validate them. Adding a
+    # twentieth option here also means adding it to `uncertainty_freeze_command`
     # --- and removing one from this tuple without also removing it there is the
     # silent way to break that pairing, not adding one.
     _ = (
@@ -563,6 +633,7 @@ def uncertainty_run_command(
         config,
         batch_size,
         n_samples,
+        mc_ratio,
         hidden_units,
         n_layers,
         n_epochs,
@@ -597,6 +668,7 @@ def uncertainty_run_command(
         variables=_canonical_variables(settings["variable"]),
         config=Path(config_setting) if config_setting is not None else None,
         n_samples=settings["n_samples"],
+        mc_ratio=settings["mc_ratio"],
         n_eval=settings["n_eval"],
         batch_size=settings["batch_size"],
         hidden_units=settings["hidden_units"],

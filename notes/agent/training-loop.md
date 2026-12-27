@@ -22,8 +22,8 @@ The nesting, innermost out:
 1. `lax.scan` over the `n_disc_steps` discriminator batches of one group.
 2. One generator update per group, on the group's first batch.
 3. `lax.scan` over the groups — one epoch. Then a `lax.scan` over the
-   pre-batched val split, accumulating `(masked total, count)` and dividing
-   once, so validation is a true mean rather than a mean of per-batch means.
+   pre-batched val split, accumulating the objective's per-class sums and
+   combining them once, so validation is a true mean rather than a mean of per-batch means.
 4. `lax.scan` over the epochs, carrying `RunCarry` — just the state and the
    PRNG key — and emitting every epoch's `(train_d, train_g, val_d)` row
    plus its full `EpochParams`: both networks' trainable and non-trainable
@@ -72,6 +72,15 @@ The estimator has a resolution floor around 5e-4 in MMD^2 at m=8192, scaling
 as ~1/m; below it the ranking inverts, because the empirical MMD is minimized
 by weights matching the sample rather than the distribution. `benchmarks/`
 measures it. `MMD_SUBSAMPLE` is 16384.
+
+**The BCE is class-balanced.** `bce_from_sums` averages each class on its own and
+takes half of each, so the MC:nature ratio is not part of the objective. Averaged
+over the pooled events, the divergence `g` reduces scales as `pi * (1 - pi)` with
+the nature fraction `pi`, while `lambda_dispersion * Var(w)` does not scale at
+all: the same coefficient acted 1.8x stronger at 5:1 and 3x at 10:1, so more MC
+meant more bias towards `w = 1`. Batches are still drawn from the pooled events,
+so at 5:1 a batch of 1024 holds about 170 nature events. The Wasserstein gap was
+already a difference of per-class means.
 
 Loss math is plain `jnp` — `keras.ops` bought backend-agnosticism this package no
 longer has, since `lax.scan` and `jax.random` are both native.

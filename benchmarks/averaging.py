@@ -234,7 +234,7 @@ def main(
 
     config: RunConfig = load_run_config(path)
     history: np.lib.npyio.NpzFile = np.load(file=artifacts_dir(path) / "history.npz")
-    splits: DatasetSplits = load_splits(config)
+    splits: DatasetSplits = load_splits(config, path)
     variables: tuple[str, ...] = config.variable_names
     test_pop: Populations = splits.select(Split.TEST).partition()
 

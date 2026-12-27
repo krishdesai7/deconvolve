@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..coretypes import (
+    ARTIFACTS_DIR,
     EXT_PREC,
     JOINT_METRICS_KEY,
     STD_PREC,
@@ -28,12 +29,14 @@ from ..coretypes import (
     artifacts_dir,
     load_run_config,
 )
+from ..data import check_truth
 from ..evaluation import apply_to_runs, render_metrics, score_populations
 from ..instrumentation import timing
 from ..training import EPS
 from ._shared import cached_metrics, load_populations
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from logging import Logger
     from pathlib import Path
     from typing import Any, Final
@@ -42,11 +45,16 @@ if TYPE_CHECKING:
 
     from ..coretypes import (
         EventArray,
-        Populations,
+        JointMetricRecord,
         RunConfig,
+        UnfoldingPopulations,
     )
 
 logger: Logger = logging.getLogger(name=__name__)
+
+METRICS_FILE: Final = "metrics_ibu.json"
+OUTCOMES_FILE: Final = "ibu_outcomes.json"
+WEIGHTS_FILE: Final = "ibu_weights.npz"
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -382,29 +390,35 @@ def joint_weights(weights: EventArray) -> EventArray:
     return _normalize_weights(weights=(product / product.mean()).astype(dtype=STD_PREC))
 
 
-def _run_and_evaluate(
-    config: RunConfig,
-    purity_threshold: STD_PREC,
-    n_iterations: int,
-) -> IBUResult:
-    """Run 1D IBU per variable and evaluate on test set."""
+def _check_controls(n_iterations: int, purity_threshold: STD_PREC, /) -> None:
     if type(n_iterations) is not int or n_iterations <= 0:
         raise ValueError("n_iterations must be a positive integer")
     if not np.isfinite(purity_threshold) or not 0 <= purity_threshold <= 1:
         raise ValueError("purity_threshold must be finite and between zero and one")
 
-    fit: Populations
-    test: Populations
-    detail: str = (
-        f"{config.dataset.name.value} (n={config.n_samples}, dim={config.dim})"
-    )
-    with timing.phase("data", detail=detail):
-        fit, test = load_populations(config)
-    weights: EventArray = np.empty(shape=(config.dim, len(test.mc)), dtype=STD_PREC)
+
+def fit_ibu(
+    data: UnfoldingPopulations,
+    variables: Sequence[str],
+    *,
+    n_iterations: int,
+    purity_threshold: STD_PREC,
+) -> IBUResult:
+    """Unfold each variable on its own, and score the weights on the test split.
+
+    Raises:
+        MissingTruthError: The sample has no truth. Raised before anything is
+            fitted.
+    """
+    _check_controls(n_iterations, purity_threshold)
+    fit, test = data
+    _ = test.require_truth()
+    names: tuple[str, ...] = tuple(variables)
+    weights: EventArray = np.empty(shape=(len(names), len(test.mc)), dtype=STD_PREC)
     outcomes: list[VariableOutcome] = []
 
     with timing.phase("ibu", detail=f"niter={n_iterations}"):
-        for dimension, variable_name in enumerate(iterable=config.variable_names):
+        for dimension, variable_name in enumerate(iterable=names):
             unfolding: VariableUnfolding = unfold_variable(
                 variable_name,
                 n_iterations,
@@ -416,21 +430,74 @@ def _run_and_evaluate(
             weights[dimension] = unfolding.weights_for(gen=test.mc.z[:, dimension])
             outcomes.append(unfolding.outcome)
 
-    with timing.phase("evaluate", detail=f"{config.dim} variables"):
+    with timing.phase("evaluate", detail=f"{len(names)} variables"):
         metrics = score_populations(
             test,
             joint_weights(weights),
-            config.variable_names,
+            names,
             marginal_weights=weights,
         )
     joint = metrics.pop(JOINT_METRICS_KEY)
 
     return IBUResult(
         metrics,
-        config.variable_names,
+        names,
         weights,
         joint,
         outcomes=tuple(outcomes),
+    )
+
+
+def ibu_metrics(result: IBUResult, /) -> dict[str, Any]:
+    """The mapping `metrics_ibu.json` holds, laid out as `metrics.json` is."""
+    return {**result.metrics, JOINT_METRICS_KEY: result.joint}
+
+
+def write_ibu(run_dir: Path, result: IBUResult, /) -> dict[str, Any]:
+    """Write a finished pass into a run, and return its metrics."""
+    artifacts: Path = artifacts_dir(run_dir)
+    metrics: dict[str, Any] = ibu_metrics(result)
+    _ = (artifacts / METRICS_FILE).write_text(
+        data=json.dumps(obj=metrics, indent=2), encoding="utf-8"
+    )
+    _ = (artifacts / OUTCOMES_FILE).write_text(
+        data=json.dumps(obj=[asdict(obj=o) for o in result.outcomes], indent=2),
+        encoding="utf-8",
+    )
+    np.savez(
+        file=artifacts / WEIGHTS_FILE,
+        allow_pickle=False,
+        **{
+            f"weights_{i}": weights for i, weights in enumerate(iterable=result.weights)
+        },
+    )
+    return metrics
+
+
+def read_ibu(run_dir: Path, variables: Sequence[str], /) -> IBUResult | None:
+    """Read back what `write_ibu` wrote, or `None` if IBU has not finished here."""
+    artifacts: Path = run_dir / ARTIFACTS_DIR
+    paths: list[Path] = [
+        artifacts / name for name in (METRICS_FILE, OUTCOMES_FILE, WEIGHTS_FILE)
+    ]
+    if not all(path.exists() for path in paths):
+        return None
+    metrics_path, outcomes_path, weights_path = paths
+    metrics: dict[str, Any] = json.loads(metrics_path.read_text(encoding="utf-8"))
+    joint: dict[str, JointMetricRecord] = metrics.pop(JOINT_METRICS_KEY, {})
+    outcomes: list[dict[str, Any]] = json.loads(
+        outcomes_path.read_text(encoding="utf-8")
+    )
+    with np.load(file=weights_path, allow_pickle=False) as saved:
+        weights: EventArray = np.stack(
+            [saved[f"weights_{i}"] for i in range(len(variables))]
+        )
+    return IBUResult(
+        metrics=metrics,
+        variable_names=tuple(variables),
+        weights=weights,
+        joint=joint,
+        outcomes=tuple(VariableOutcome(**outcome) for outcome in outcomes),
     )
 
 
@@ -446,8 +513,8 @@ def evaluate_single(
     The cache hit requires both `metrics_ibu.json` and `ibu_outcomes.json` to
     exist. Missing either file is treated as a cache miss and recomputes both.
     """
-    out_path: Path = artifacts_dir(run_dir) / "metrics_ibu.json"
-    outcomes_path: Path = artifacts_dir(run_dir) / "ibu_outcomes.json"
+    out_path: Path = artifacts_dir(run_dir) / METRICS_FILE
+    outcomes_path: Path = artifacts_dir(run_dir) / OUTCOMES_FILE
 
     existing: dict[str, Any] | None = cached_metrics(
         run_dir, out_path, outcomes_path, force=force, log=logger
@@ -457,6 +524,9 @@ def evaluate_single(
 
     with timing.phase("parse_config"):
         config: RunConfig = load_run_config(run_dir)
+    # Both before the data is loaded, which can take a while.
+    _check_controls(n_iterations, purity_threshold)
+    check_truth(config, run_dir)
     if out_path.exists() and not outcomes_path.exists():
         logger.info(
             "%s: metrics_ibu.json exists but ibu_outcomes.json is missing, "
@@ -469,32 +539,24 @@ def evaluate_single(
         n_iterations,
         purity_threshold,
     )
-    result: IBUResult = _run_and_evaluate(
-        config,
-        purity_threshold,
-        n_iterations,
+    detail: str = (
+        f"{config.dataset.name.value} (n={config.n_samples} nature + "
+        f"{config.n_samples_mc} MC, dim={config.dim})"
     )
-
-    metrics: dict[str, Any] = {**result.metrics, JOINT_METRICS_KEY: result.joint}
-    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
-
-    _ = (artifacts_dir(run_dir) / "ibu_outcomes.json").write_text(
-        data=json.dumps(obj=[asdict(obj=o) for o in result.outcomes], indent=2)
+    with timing.phase("data", detail=detail):
+        data: UnfoldingPopulations = load_populations(config, run_dir)
+    result: IBUResult = fit_ibu(
+        data,
+        config.variable_names,
+        n_iterations=n_iterations,
+        purity_threshold=purity_threshold,
     )
-
-    weights_path: Path = artifacts_dir(run_dir) / "ibu_weights.npz"
-    np.savez(
-        file=weights_path,
-        allow_pickle=False,
-        **{
-            f"weights_{i}": weights for i, weights in enumerate(iterable=result.weights)
-        },
-    )
+    metrics: dict[str, Any] = write_ibu(run_dir, result)
     logger.info(
         "%s: saved IBU metrics to %s and weights to %s",
         run_dir.name,
         out_path,
-        weights_path,
+        artifacts_dir(run_dir) / WEIGHTS_FILE,
     )
     render_metrics(f"{run_dir.name} [IBU]", metrics, list(result.variable_names))
     # The figures were drawn when training finished, before this baseline existed.

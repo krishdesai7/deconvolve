@@ -19,14 +19,15 @@ Run from the repo root, e.g.:
 uv run benchmarks/dispersion_split.py runs/<jets λ=0.015> runs/<jets λ=0>\
     --out split.json
 
-All runs passed together must share a dataset (same dataset, n_samples,
+All runs passed together must share a dataset (same dataset, n_samples, mc_ratio,
 variables, data_seed): the references are fit once, on the first run's data.
 Calibration on the 1D Gaussian (analytic / binned answers in brackets):
 the generator rows reproduce them to <0.005 -- λ=0 0.483 = 0.332 + 0.156
 [0.487 = 0.330 + 0.157], λ=0.015 0.272 = 0.196 + 0.077 [0.274 = 0.196 + 0.077].
-The classifier references do NOT: oracle Var 0.431 [0.547], omega 0.292
-[0.350]. Classifier density ratios shrink the tails, so read the reference
-rows as underestimates of the true spread.
+The classifier references do NOT: oracle Var 0.49-0.51 [0.547], omega 0.33
+[0.350], over five seeds at 500k events per class. Classifier density ratios
+shrink the tails, so read the reference rows as underestimates of the true
+spread.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 SHARED_KEYS = (
     "dataset",
     "n_samples",
+    "mc_ratio",
     "data_seed",
 )
 
@@ -121,12 +123,16 @@ def _ratio(
     )
     # Balance the classes so the odds are the density ratio up to a constant.
     sw = np.where(y == 1, len(x) / (2 * len(num_train)), len(x) / (2 * len(den_train)))
+    # `validation_split` holds out the last rows, before Keras shuffles. Unmixed,
+    # those are all of the denominator class, and with few enough of them the fit
+    # never trains on that class at all.
+    order = np.random.default_rng(args.seed).permutation(len(x))
     model = _mlp(x.shape[1], "sigmoid", args.width, args.depth)
     model.compile(optimizer=keras.optimizers.Adam(args.lr), loss="binary_crossentropy")
     _ = model.fit(
-        x,
-        y,
-        sample_weight=sw.astype(STD_PREC),
+        x[order],
+        y[order],
+        sample_weight=sw[order].astype(STD_PREC),
         batch_size=args.batch_size,
         epochs=args.epochs,
         validation_split=0.2,
@@ -183,8 +189,8 @@ def _split(
     return out
 
 
-def _populations(config: RunConfig) -> tuple[Populations, Populations]:
-    splits = load_splits(config)
+def _populations(config: RunConfig, run_dir: Path) -> tuple[Populations, Populations]:
+    splits = load_splits(config, run_dir)
     return splits.train.as_arrays().partition(), splits.test.as_arrays().partition()
 
 
@@ -273,7 +279,7 @@ def main() -> None:
     configs = _load_configs(args.runs)
 
     print(f"loading {configs[0].dataset.name} data ...", flush=True)
-    train, test = _populations(configs[0])
+    train, test = _populations(configs[0], args.runs[0])
 
     omega_test = None
     results: dict[str, dict[str, float]] = {}

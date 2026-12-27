@@ -676,3 +676,84 @@ def test_ambient_config_cannot_reach_the_collect_grid_shape(project: Path) -> No
 
     assert result.exit_code != 0
     assert "n-seeds" in result.output
+
+
+def _train_kwargs(monkeypatch: pytest.MonkeyPatch, *args: str) -> dict[str, object]:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(*positional: object, **kwargs: object) -> None:
+        del positional
+        calls.append(kwargs)
+
+    monkeypatch.setattr(cli, "run", fake_run)
+    result = runner.invoke(app, ["train", *args])
+    assert result.exit_code == 0, result.output
+    return calls[0]
+
+
+def test_the_mc_ratio_defaults_to_one(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = project
+    assert _train_kwargs(monkeypatch, "-n", "100")["mc_ratio"] == pytest.approx(1.0)
+
+
+def test_the_mc_ratio_follows_the_config_layers(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A bare integer, as a person would write it.
+    _ = (project / "deconvolve.toml").write_text("[train]\nmc-ratio = 5\n")
+    assert _train_kwargs(monkeypatch)["mc_ratio"] == pytest.approx(5.0)
+    monkeypatch.setenv("DECONVOLVE_TRAIN_MC_RATIO", "3")
+    assert _train_kwargs(monkeypatch)["mc_ratio"] == pytest.approx(3.0)
+    flagged: dict[str, Any] = _train_kwargs(monkeypatch, "--mc-ratio", "2")
+    assert flagged["mc_ratio"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf"])
+def test_an_unusable_mc_ratio_is_a_usage_error(project: Path, bad: str) -> None:
+    _ = project
+    result = runner.invoke(app, ["train", f"--mc-ratio={bad}"])
+    assert result.exit_code == 2
+    assert "--mc-ratio" in result.output
+
+
+def test_a_cell_trains_at_the_frozen_mc_ratio(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[object] = []
+
+    def fake_run_cell(
+        cell: int, design_dir: Path, spec: object, /, **kwargs: object
+    ) -> Path:
+        _ = (cell, spec)
+        seen.append(kwargs["mc_ratio"])
+        return design_dir / "cell_0000.npz"
+
+    monkeypatch.setattr(cli, "run_cell", fake_run_cell)
+    cases: tuple[tuple[str, list[str], float], ...] = (
+        ("a", [], 1.0),
+        ("b", ["--mc-ratio", "2"], 2.0),
+    )
+    for name, flags, expected in cases:
+        design = project / name
+        froze = runner.invoke(app, ["uncertainty", "freeze", str(design), *flags])
+        assert froze.exit_code == 0, froze.output
+        frozen = json.loads((design / "design.json").read_text())
+        assert frozen["config"]["mc_ratio"] == pytest.approx(expected)
+        ran = runner.invoke(app, ["uncertainty", "run", "0", str(design)])
+        assert ran.exit_code == 0, ran.output
+        assert seen[-1] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("n_eval", ["1000", "1500"])
+def test_freeze_refuses_an_evaluation_set_the_mc_cannot_fill(
+    project: Path, n_eval: str
+) -> None:
+    design: Path = project / "design"
+    sizes: list[str] = ["-n", "2000", "--mc-ratio", "0.5", "--n-eval", n_eval]
+    result = runner.invoke(app, ["uncertainty", "freeze", str(design), *sizes])
+    assert result.exit_code == 2, result.output
+    for named in ("n-eval", "n-samples", "mc-ratio", "1000 MC events"):
+        assert named in " ".join(result.output.split())
+    assert not (design / "design.json").exists()

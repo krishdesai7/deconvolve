@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import pytest
-from deconvolve.coretypes import SUBSTRUCTURE_VARIABLES, config_to_builtins
+from deconvolve.coretypes import (
+    SUBSTRUCTURE_VARIABLES,
+    config_to_builtins,
+    latex_text,
+)
 from deconvolve.reporting import report
 
 from tests._run_config import run_config_dict
@@ -109,8 +113,8 @@ def test_a_non_finite_improvement_leaves_the_rest_of_the_row_intact() -> None:
 
 def test_underscores_in_a_value_are_escaped() -> None:
     r"""`f_ch` inside \texttt{} was a hard `Missing $ inserted` compile error."""
-    assert report.latex_text("f_ch") == r"f\_ch"
-    assert report.latex_text("100%") == r"100\%"
+    assert latex_text("f_ch") == r"f\_ch"
+    assert latex_text("100%") == r"100\%"
 
 
 def test_the_token_guard_ignores_the_templates_own_documentation() -> None:

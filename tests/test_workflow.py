@@ -16,24 +16,39 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 from deconvolve.coretypes import (
     STD_PREC,
     ZXY,
+    ArrayData,
     DatasetName,
     Events,
+    GaussianParams,
     Objective,
     Populations,
+    Split,
     config_to_builtins,
+    convert_config,
+    load_run_config,
 )
-from deconvolve.data import DeconvolveDataset, parse_gaussian_config
+from deconvolve.data import (
+    DeconvolveDataset,
+    coerce_events,
+    parse_gaussian_config,
+    sample_from_events,
+)
+from deconvolve.data import sample as sample_module
+from deconvolve.evaluation.evaluate import evaluate_run
+from deconvolve.evaluation.runs import load_splits
 from deconvolve.training.engine import train
 from deconvolve.training.state import TrainResult
+from deconvolve.workflows import fitting
 from deconvolve.workflows import train as workflow
 
+from tests._api import toy_arrays
 from tests._run_config import run_config_dict
 
 if TYPE_CHECKING:
@@ -41,7 +56,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Final
 
-    from deconvolve.coretypes import DatasetSplits, EventArray, GaussianParams
+    from deconvolve.coretypes import DatasetSplits, EventArray
+    from deconvolve.data import RawEvents, Sample
     from deconvolve.evaluation.plotting import BaselineOverlay
     from numpy.typing import NDArray
 
@@ -119,6 +135,7 @@ def _reload(run_dir: Path) -> None:
         batch_size=8,
         n_samples=32,
         config=None,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=run_dir,
@@ -151,27 +168,22 @@ def test_reload_uses_saved_jet_order(
     run_dir = _write_run(tmp_path, dataset={"name": "jets", "variables": ["w", "m"]})
     seen: list[tuple[str, ...]] = []
 
-    def load_jets(
-        *, variables: tuple[str, ...], **_: object
-    ) -> tuple[DatasetSplits, int, dict[str, tuple[float, float]]]:
+    def load_jets(_n: int, *, variables: tuple[str, ...], mc_ratio: float) -> RawEvents:
+        del mc_ratio
         seen.append(variables)
-        return (
-            TestParticleCurve.truthless_splits(n=200),
-            len(variables),
-            dict.fromkeys(variables, (0.0, 1.0)),
-        )
+        return coerce_events(**toy_arrays(n_nature=200, n_mc=200))[0]
 
-    monkeypatch.setattr(workflow, "load_jet_dataset", load_jets)
+    monkeypatch.setattr(sample_module, "load_jet_events", load_jets)
     _reload(run_dir)
     assert seen == [("w", "m")]
     assert stub_heavy.evaluated == (run_dir, False)
 
 
 @pytest.mark.writes_default_cache
-def test_load_run_reads_a_config_written_by_save_run(
+def test_load_run_reads_a_config_written_by_write_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_heavy: Recorded
 ) -> None:
-    """The round trip that matters: what _save_run writes, run() must read."""
+    """The round trip that matters: what write_run writes, run() must read."""
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
     params: GaussianParams = parse_gaussian_config(config_path=tmp_path / "cfg.yaml")
@@ -190,8 +202,8 @@ def test_load_run_forwards_recorded_seed_and_size(
 ) -> None:
     """A reload must rebuild the split the run trained on, not a fresh one.
 
-    `data_seed` and `n_samples` come from config.json, so the events the plots
-    and metrics see are the ones the generator was fitted against.
+    `data_seed`, `n_samples` and `mc_ratio` come from config.json, so the events
+    the plots and metrics see are the ones the generator was fitted against.
     """
     monkeypatch.chdir(tmp_path)
     _ = (tmp_path / "cfg.yaml").write_text(data=CONFIG_2D)
@@ -201,33 +213,24 @@ def test_load_run_forwards_recorded_seed_and_size(
         dataset=config_to_builtins(params),
         data_seed=7,
         n_samples=600,
+        mc_ratio=2.0,
     )
 
-    seen: dict[str, object] = {}
-    real: type[DeconvolveDataset] = workflow.DeconvolveDataset
+    seen: list[Sample] = []
 
-    class Recording(real):
-        def __init__(self, batch_size: int, seed: int) -> None:
-            seen["seed"] = seed
-            super().__init__(batch_size, seed)
+    def fake_draw_figures(
+        run_dir: Path, sample: Sample, *args: object, **kwargs: object
+    ) -> None:
+        del run_dir, args, kwargs
+        seen.append(sample)
 
-        @override
-        def generate_gaussian_dataset(
-            self,
-            config_path: Path | None = None,
-            *,
-            params: GaussianParams | None = None,
-            n_samples: int = 10**6,
-        ) -> DatasetSplits:
-            seen["n_samples"] = n_samples
-            return super().generate_gaussian_dataset(
-                config_path, params=params, n_samples=n_samples
-            )
-
-    monkeypatch.setattr(target=workflow, name="DeconvolveDataset", value=Recording)
+    monkeypatch.setattr(workflow, "draw_figures", fake_draw_figures)
     _reload(run_dir)
 
-    assert seen == {"seed": 7, "n_samples": 600}
+    (sample,) = seen
+    assert sample.splits.train.seed == 7
+    assert len(sample.raw.x_data) == 600
+    assert len(sample.raw.z_gen) == 1200
 
 
 _GAUSSIAN_CONFIG = """\
@@ -255,6 +258,7 @@ def test_particle_curve_is_recorded_when_truth_exists(
         128,
         2000,
         config_path,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -304,6 +308,7 @@ def test_a_completed_run_keeps_only_two_files_at_its_root(
         32,
         200,
         config_path,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -374,7 +379,7 @@ class TestParticleCurve:
             seed=0,
         )
 
-        assert workflow._particle_curve(splits, result=stub) is None
+        assert fitting._particle_curve(splits, result=stub) is None
 
     @pytest.mark.slow
     def test_returns_a_curve_with_truth(self) -> None:
@@ -397,7 +402,7 @@ class TestParticleCurve:
             splits, dim=1, n_epochs=3, hidden_units=8, n_layers=1, seed=5
         )
 
-        curve: tuple[list[float], tuple[float, ...]] | None = workflow._particle_curve(
+        curve: tuple[list[float], tuple[float, ...]] | None = fitting._particle_curve(
             splits, result
         )
 
@@ -414,18 +419,22 @@ def test_run_omits_val_mmd_particle_without_truth(
 ) -> None:
     """`run()` drops the key rather than writing `None`/`NaN` into history.
 
-    Supply a truthless split to exercise the no-truth path end to end.
+    The command line cannot make a truthless sample, so `_generate_sample` is
+    stood up on one, to prove `run()`'s own no-truth path end to end.
     """
     monkeypatch.chdir(tmp_path)
-    splits: DatasetSplits = TestParticleCurve.truthless_splits(n=200)
-    path = tmp_path / "gaussian.yaml"
-    _ = path.write_text(data=_GAUSSIAN_CONFIG)
-    monkeypatch.setattr(workflow, "_prepare_data", lambda *_: (splits, None))
+    arrays = toy_arrays(n_nature=200, n_mc=200, dim=1)
+    raw, names = coerce_events(arrays["z_gen"], arrays["x_sim"], arrays["x_data"])
+    sample: Sample = sample_from_events(
+        raw, ArrayData(variables=names), batch_size=32, data_seed=51
+    )
+    monkeypatch.setattr(workflow, "_generate_sample", lambda *_a, **_k: sample)
 
     workflow.run(
         batch_size=32,
         n_samples=200,
-        config=path,
+        config=None,
+        mc_ratio=1.0,
         dataset=DatasetName.gaussian,
         variables=(),
         load_run=None,
@@ -450,20 +459,18 @@ def test_run_omits_val_mmd_particle_without_truth(
     assert "val_mmd_particle" not in history
 
 
-class _StubSplits:
-    """Just enough of `DatasetSplits` for `_draw_figures` to read `.test`
-    without touching it -- `plot_levels` is monkeypatched out in these tests,
-    but `_draw_figures` still evaluates `splits.test` as the call argument.
-    """
-
-    test: None = None
+def _toy_sample() -> Sample:
+    raw, names = coerce_events(**toy_arrays(n_nature=20, n_mc=20))
+    return sample_from_events(
+        raw, ArrayData(variables=names), batch_size=4, data_seed=0
+    )
 
 
 class TestDrawFiguresSelection:
     """R15: a pre-MMD run's history has no `val_mmd`/`val_ess` at all, and
     `--load-run` must still be able to replot it. `plot_selection` would raise
     `KeyError` on that history and take the other two figures down with it, so
-    `_draw_figures` skips it -- rather than erroring -- when `val_mmd` is
+    `draw_figures` skips it -- rather than erroring -- when `val_mmd` is
     absent.
     """
 
@@ -496,15 +503,14 @@ class TestDrawFiguresSelection:
             "val_d": [0.7],
         }
 
-        workflow._draw_figures(
+        workflow.draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _toy_sample()._replace(
+                dataset=convert_config(run_config_dict()["dataset"], GaussianParams)
+            ),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
-            1,
-            None,
             -1,
-            None,
             plots=True,
         )
 
@@ -534,15 +540,12 @@ class TestDrawFiguresSelection:
             "val_ess": [10.0],
         }
 
-        workflow._draw_figures(
+        workflow.draw_figures(
             tmp_path,
-            _StubSplits(),  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+            _toy_sample(),
             None,  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
             history,
-            1,
-            None,
             5,
-            None,
             plots=True,
         )
 
@@ -567,7 +570,7 @@ def _fake_evaluate_run(run_dir: Path, force: bool) -> None:
 def _stub_best_epoch_reload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_dir: Path
 ) -> dict[str, int]:
-    """Stand up a reload that stubs everything but `_draw_figures`'s
+    """Stand up a reload that stubs everything but `draw_figures`'s
     `best_epoch` argument, and return the dict it lands in.
     """
     monkeypatch.chdir(tmp_path)
@@ -579,22 +582,19 @@ def _stub_best_epoch_reload(
 
     def fake_draw_figures(
         run_dir: Path,
-        splits: DatasetSplits,
+        sample: Sample,
         g: None,
         history: dict[str, list[float]],
-        dim: int,
-        var_info: None,
         best_epoch: int,
-        variables: tuple[str, ...] | None,
         /,
         *,
         plots: bool,
         objective: Objective = Objective.bce,
     ) -> None:
-        del run_dir, splits, g, history, dim, var_info, variables, plots, objective
+        del run_dir, sample, g, history, plots, objective
         seen["best_epoch"] = best_epoch
 
-    monkeypatch.setattr(target=workflow, name="_draw_figures", value=fake_draw_figures)
+    monkeypatch.setattr(target=workflow, name="draw_figures", value=fake_draw_figures)
     _reload(run_dir)
     return seen
 
@@ -622,7 +622,7 @@ def test_reload_sources_best_epoch_from_recorded_config(
 class TestNewRunDir:
     """Where a run lands, and what happens when two of them want one place.
 
-    `_save_run` used to build the path inline as a second-resolution UTC
+    `write_run` used to build the path inline as a second-resolution UTC
     timestamp and `mkdir(exist_ok=True)`. A packed sweep launches runs of
     identical shape at once, so several finish inside the same second: the
     losers were overwritten with no error and no way to tell afterwards which
@@ -634,7 +634,7 @@ class TestNewRunDir:
     def test_explicit_directory_is_created_and_returned(self, tmp_path: Path) -> None:
         wanted: Path = tmp_path / "hp_lrg" / "lrg1e-4_seed00"
 
-        assert workflow._new_run_dir(explicit=wanted) == wanted
+        assert fitting._new_run_dir(explicit=wanted) == wanted
         assert wanted.is_dir()
 
     def test_explicit_directory_refuses_to_overwrite_a_finished_run(
@@ -645,7 +645,7 @@ class TestNewRunDir:
         _ = (occupied / "config.json").write_text(data="{}")
 
         with pytest.raises(expected_exception=FileExistsError, match="seed00"):
-            _ = workflow._new_run_dir(explicit=occupied)
+            _ = fitting._new_run_dir(explicit=occupied)
 
     def test_explicit_directory_accepts_a_path_the_launcher_pre_made(
         self, tmp_path: Path
@@ -654,15 +654,15 @@ class TestNewRunDir:
         empty: Path = tmp_path / "arm" / "seed00"
         empty.mkdir(parents=True)
 
-        assert workflow._new_run_dir(explicit=empty) == empty
+        assert fitting._new_run_dir(explicit=empty) == empty
 
     def test_default_directories_do_not_collide_within_one_second(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(tmp_path)
 
-        first: Path = workflow._new_run_dir(explicit=None)
-        second: Path = workflow._new_run_dir(explicit=None)
+        first: Path = fitting._new_run_dir(explicit=None)
+        second: Path = fitting._new_run_dir(explicit=None)
 
         assert first != second
         assert first.is_dir()
@@ -681,6 +681,7 @@ def test_run_rejects_an_output_directory_on_the_reload_path(tmp_path: Path) -> N
             batch_size=8,
             n_samples=32,
             config=None,
+            mc_ratio=1.0,
             dataset=DatasetName.gaussian,
             variables=(),
             load_run=tmp_path / "saved",
@@ -812,3 +813,40 @@ class TestBaselineDiscovery:
         assert [o.style.label for o in overlays] == ["IBU", r"\textsc{OmniFold}"]
         # IBU's per-observable vectors must stay distinct, not be collapsed.
         assert not np.array_equal(a1=overlays[0].weights[0], a2=overlays[0].weights[1])
+
+
+@pytest.mark.writes_default_cache
+def test_a_run_with_extra_mc_trains_and_rebuilds_its_own_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "gaussian.yaml"
+    _ = config_path.write_text(encoding="utf-8", data=_GAUSSIAN_CONFIG)
+    workflow.run(
+        128,
+        1000,
+        config_path,
+        mc_ratio=3.0,
+        dataset=DatasetName.gaussian,
+        variables=(),
+        load_run=None,
+        hidden_units=8,
+        n_layers=1,
+        seed=3,
+        data_seed=42,
+        n_epochs=2,
+        n_disc_steps=2,
+        lr_g=1e-4,
+        lr_d=1e-3,
+        lambda_dispersion=0.01,
+        log_every=1,
+        plots=False,
+        run_dir=None,
+    )
+    run_dir = next((tmp_path / "runs").iterdir())
+    config = load_run_config(run_dir)
+    assert (config.n_samples, config.mc_ratio) == (1000, 3.0)
+    pops = load_splits(config, run_dir).select(Split.ALL).partition()
+    assert (len(pops.data), len(pops.mc)) == (1000, 3000)
+    # `run` logs a failed evaluation instead of raising, so ask for it directly.
+    assert "detector_dim_0" in evaluate_run(run_dir, force=True)

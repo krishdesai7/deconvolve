@@ -181,3 +181,38 @@ def test_the_column_order_is_unchanged() -> None:
         "ptd",
         "n_ch",
     )
+
+
+@pytest.mark.parametrize(("n", "ratio", "n_mc"), [(100, 3.0, 300), (300, 0.5, 150)])
+def test_the_ratio_sets_the_mc_count(
+    cache: Path, n: int, ratio: float, n_mc: int
+) -> None:
+    splits, _, std = load_jet_dataset(
+        n_samples=n, batch_size=32, cache_dir=cache, variables=("m",), mc_ratio=ratio
+    )
+    pops = splits.select(Split.ALL).partition()
+    assert (len(pops.data), len(pops.truth), len(pops.mc)) == (n, n, n_mc)
+    # Standardised on the MC events actually used, not on `n_samples` of them.
+    assert float(std["m"][0]) == pytest.approx((n_mc - 1) / 2)
+
+
+def test_running_out_of_mc_names_both_settings(cache: Path) -> None:
+    with pytest.raises(ValueError, match=r"800 MC events.*n_samples=200.*mc_ratio=4"):
+        _ = load_jet_dataset(
+            n_samples=200,
+            batch_size=32,
+            cache_dir=cache,
+            variables=("m",),
+            mc_ratio=4.0,
+        )
+
+
+def test_running_out_of_nature_names_that_side(cache: Path) -> None:
+    with pytest.raises(ValueError, match=rf"{_N + 1} nature events"):
+        _ = load_jet_dataset(
+            n_samples=_N + 1,
+            batch_size=32,
+            cache_dir=cache,
+            variables=("m",),
+            mc_ratio=0.5,
+        )

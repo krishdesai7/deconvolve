@@ -221,6 +221,7 @@ def base_populations(
     data_seed: int,
     variables: tuple[str, ...] = SUBSTRUCTURE_VARIABLES,
     params: GaussianParams | None = None,
+    mc_ratio: float = 1.0,
 ) -> tuple[Populations, int]:
     """The undisturbed sample the design bootstraps, plus its dimensionality.
 
@@ -239,13 +240,14 @@ def base_populations(
             batch_size=batch_size,
             variables=variables,
             seed=data_seed,
+            mc_ratio=mc_ratio,
         )[0]
         return splits.select(Split.ALL).partition(), len(variables)
     if dataset == DatasetName.gaussian:
         if params is None:
             raise ValueError("Gaussian mode requires --config path/to/config.yaml")
         splits = DeconvolveDataset(batch_size, data_seed).generate_gaussian_dataset(
-            params=params, n_samples=n_samples
+            params=params, n_samples=n_samples, mc_ratio=mc_ratio
         )
         return splits.select(Split.ALL).partition(), params.dim
     raise ValueError(f"Unknown dataset: {dataset!r}")
@@ -265,6 +267,7 @@ def run_cell(
     variables: tuple[str, ...] = SUBSTRUCTURE_VARIABLES,
     config: Path | None = None,
     n_samples: int = 500_000,
+    mc_ratio: float = 1.0,
     n_eval: int = 100_000,
     batch_size: int = 1024,
     hidden_units: int = 64,
@@ -295,6 +298,7 @@ def run_cell(
         data_seed=spec.data_seed,
         variables=variables,
         params=params,
+        mc_ratio=mc_ratio,
     )
     # Seeded off `spec.data_seed` alone, with no `b`: every cell has to reserve
     # the *same* events or the weight vectors are not stackable.
@@ -347,6 +351,7 @@ def run_cell(
                     "resample": resample.value,
                     "n_eval": n_eval,
                     "n_samples": n_samples,
+                    "mc_ratio": mc_ratio,
                     "batch_size": batch_size,
                     "dim": dim,
                     "dataset": dataset.value,
@@ -405,6 +410,8 @@ _PER_CELL_KEYS: frozenset[str] = frozenset(
 # if it were noise.
 _SHARED_SETTINGS_KEYS: frozenset[str] = frozenset(
     (
+        "n_samples",
+        "mc_ratio",
         "n_epochs",
         "n_layers",
         "hidden_units",

@@ -16,7 +16,8 @@ These are local medians on macOS arm64 with NumPy 2.5.5. The paired experiment
 alternated implementation order over six repetitions after a warm-up. It checked
 exact equality of edges, bin weights and event weights on each workload.
 Set `RUN_DIR` to an equivalent Gaussian run in the schema supported by
-each checkout. Run the following from each checkout’s root.
+each checkout. On the original baseline, omit the second argument to
+`load_populations`. Run the following from each checkout’s root.
 
 ```sh
 uv run --no-sync python - <<'PY'
@@ -41,8 +42,9 @@ def measure(columns):
     bins = [edges.size - 1 for edges, _, _ in fit()]
     print(bins, np.median(repeat(fit, number=1, repeat=6)) * 1000, "ms")
 
-config = ibu.load_run_config(Path(os.environ["RUN_DIR"]))
-fit, test = ibu.load_populations(config)
+run_dir = Path(os.environ["RUN_DIR"])
+config = ibu.load_run_config(run_dir)
+fit, test = ibu.load_populations(config, run_dir)
 measure([(fit.mc.z[:, i], fit.mc.x[:, i], fit.data[:, i], test.mc.z[:, i])
          for i in range(config.dim)])
 

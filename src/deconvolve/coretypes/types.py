@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from ..training import TrainState
     from .constants import STD_PREC
+    from .observables import Observable
 
 # ---------------------------------
 # Plotting
@@ -24,9 +25,10 @@ if TYPE_CHECKING:
 
 
 class VarInfo(TypedDict):
-    xlim: tuple[float, float]
-    xlabel: str
-    symbol: str
+    """One column of a level figure: its `Observable`, and its physical scale."""
+
+    name: str
+    observable: Observable
     mu: float
     sigma: float
 
@@ -142,8 +144,8 @@ class EvalStep(Protocol):
 
     Returns the *unnormalized* masked sums the objective's validation number is built
     from, stacked into one vector, so scans over batches can accumulate and combine once
-    to get a true mean over the split rather than a mean of per-batch means. For BCE it
-    is `(loss total, mask total)`; for the critic it is per-class sums in `critic_sums`.
+    to get a true mean over the split rather than a mean of per-batch means. Both are
+    per class: `bce_sums` lists the BCE's four, and `critic_sums` the critic gap's.
     """
 
     def __call__[N: IntVar, D: IntVar](

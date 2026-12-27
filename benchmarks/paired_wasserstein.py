@@ -69,7 +69,7 @@ def _inputs(args: argparse.Namespace) -> tuple[dict[str, Samples], Array | None]
         return {"synthetic": m.DeviceSamples.from_host(ref, comp, weights)}, None
 
     config = load_run_config(args.run_dir)
-    fit, test = ibu.load_populations(config)
+    fit, test = ibu.load_populations(config, args.run_dir)
     weights = np.stack(
         [
             ibu.unfold_variable(

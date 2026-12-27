@@ -292,7 +292,7 @@ def main() -> None:
 
     run_dir: Path = args.run_dir
     config: RunConfig = load_run_config(run_dir)
-    splits: DatasetSplits = load_splits(config)
+    splits: DatasetSplits = load_splits(config, run_dir)
     variables: tuple[str, ...] = config.variable_names
     pop: Populations = splits.select(Split.TEST).partition()
     # The `training=` keyword is `keras.Model`'s, not `DeconvolveModel`'s.

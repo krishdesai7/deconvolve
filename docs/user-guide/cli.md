@@ -47,6 +47,7 @@ deconvolve train [-D{gaussian|jets}]
                  [--config <path>]
                  [-v<str>]...
                  [-n<int>]
+                 [--mc-ratio <float>]
                  [--data-seed <int>]
                  [-r<path>]
                  [-u<int>]
@@ -70,7 +71,8 @@ deconvolve train [-D{gaussian|jets}]
 | :--- | :--- | :--- | :--- | :--- |
 | `--dataset` | `-D` | `Dataset` | `gaussian` | Dataset to train on. Options: `gaussian`, `jets`. |
 | `--config` | | `Path` | `None` | YAML config file (Gaussian datasets only). |
-| `--n-samples` | `-n` | `int` | `500000` | Number of events to generate/load. |
+| `--n-samples` | `-n` | `int` | `500000` | Number of nature events. |
+| `--mc-ratio` | | `float` | `1.0` | MC events per nature event. The MC count is `n-samples` times this, rounded. |
 | `--var` | `-v` | `str`, repeatable | all | Jet substructure variable(s) to train on, e.g. `-vm -vw`. Ignored for `gaussian`. |
 | `--data-seed` | | `int` | `42` | Seed for dataset sampling and the train/val/test split. |
 | `--load-run` | `-r` | `Path` | `None` | Reload a previously saved run directory instead of starting fresh. |
@@ -242,6 +244,7 @@ deconvolve uncertainty freeze DESIGN_DIR
                                 [--config <path>]
                                 [-b<int>]
                                 [-n<int>]
+                                [--mc-ratio <float>]
                                 [-u<int>]
                                 [-l<int>]
                                 [-k<int>]
@@ -271,6 +274,7 @@ Resolves the full config stack once and writes `DESIGN_DIR/design.json`, which e
 | `--config` | | `Path` | `None` |
 | `--batch-size` | `-b` | `int` | `1024` |
 | `--n-samples` | `-n` | `int` | `500000` |
+| `--mc-ratio` | | `float` | `1.0` |
 | `--hidden-units` | `-u` | `int` | `64` |
 | `--n-layers` | `-l` | `int` | `2` |
 | `--n-epochs` | `-e` | `int` | `100` |
@@ -296,6 +300,7 @@ deconvolve uncertainty run CELL DESIGN_DIR
                                 [--config <path>]
                                 [-b<int>]
                                 [-n<int>]
+                                [--mc-ratio <float>]
                                 [-u<int>]
                                 [-l<int>]
                                 [-k<int>]
@@ -325,6 +330,7 @@ Trains one `(bootstrap dataset, init seed)` cell of the design. Takes the same a
 | `--config` | | `Path` | Value from `design.json`. |
 | `--batch-size` | `-b` | `int` | Value from `design.json`. |
 | `--n-samples` | `-n` | `int` | Value from `design.json`. |
+| `--mc-ratio` | | `float` | Value from `design.json`. |
 | `--hidden-units` | `-u` | `int` | Value from `design.json`. |
 | `--n-layers` | `-l` | `int` | Value from `design.json`. |
 | `--n-epochs` | `-e` | `int` | Value from `design.json`. |

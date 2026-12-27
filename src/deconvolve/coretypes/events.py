@@ -29,6 +29,16 @@ if TYPE_CHECKING:
     from .types import EventArray
 
 
+class MissingTruthError(ValueError):
+    """Something had to be compared with a truth the sample does not have."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This needs `z_truth`, and this run has none. Without truth you can "
+            "train, and use the weights and the losses and selection figures."
+        )
+
+
 class Split(Flag):
     """Which of the train/val/test splits to draw events from."""
 
@@ -183,13 +193,13 @@ class Populations:
         return np.any(a=self.truth != TRUTH_SENTINEL)
 
     def require_truth(self) -> EventArray:
-        """Return `truth`, or raise `ValueError` if there is none.
+        """Return `truth`, or raise `MissingTruthError` if there is none.
 
         Scoring against the sentinel yields a finite, meaningless number and no obvious
         failure, so particle-level comparisons ask for truth through this method.
         """
         if not self.has_truth:
-            raise ValueError("This sample has no particle-level truth to score against")
+            raise MissingTruthError
         return self.truth
 
     def interleave(self) -> ZXY:

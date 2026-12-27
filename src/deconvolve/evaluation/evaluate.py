@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from ..coretypes import JOINT_METRICS_KEY, artifacts_dir, load_run_config
+from ..data import check_truth
 from .metrics import DeviceSamples, joint_entry, metric_entry, paired_metrics_per_dim
 from .runs import apply_to_runs, get_weights, load_splits, warn_if_no_joint
 from .tables import render_metrics
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from logging import Logger
     from pathlib import Path
-    from typing import Any
+    from typing import Any, Final
 
     from ..coretypes import (
         DatasetSplits,
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 
 
 logger: Logger = logging.getLogger(name=__name__)
+
+METRICS_FILE: Final = "metrics.json"
 
 
 def score_populations(
@@ -80,9 +83,29 @@ def score_populations(
     return metrics
 
 
+def score_run(
+    g: DeconvolveModel, splits: DatasetSplits, variables: Sequence[str]
+) -> dict[str, Any]:
+    """Score a generator on the test split it never saw.
+
+    Raises:
+        MissingTruthError: The sample has no truth.
+    """
+    test: Populations = splits.test.as_arrays().partition()
+    _ = test.require_truth()
+    return score_populations(test, get_weights(g, z_gen=test.mc.z), variables)
+
+
+def write_metrics(run_dir: Path, metrics: dict[str, Any], /) -> Path:
+    """Write a run's scores to its `metrics.json`."""
+    path: Path = artifacts_dir(run_dir) / METRICS_FILE
+    _ = path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    return path
+
+
 def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     """Evaluate a single run directory."""
-    out_path: Path = artifacts_dir(run_dir) / "metrics.json"
+    out_path: Path = artifacts_dir(run_dir) / METRICS_FILE
 
     if out_path.exists() and not force:
         logger.info("%s: metrics.json exists, skipping (use --force)", run_dir.name)
@@ -96,17 +119,15 @@ def evaluate_run(run_dir: Path, force: bool) -> dict[str, Any]:
     from ..training.models import load_model
 
     config: RunConfig = load_run_config(run_dir)
+    check_truth(config, run_dir)
     logger.info("%s: loading model and data...", run_dir.name)
     g: DeconvolveModel = load_model(artifacts_dir(run_dir) / "generator.keras")
 
-    splits: DatasetSplits = load_splits(config)
-    test: Populations = splits.test.as_arrays().partition()
-    w: EventArray = get_weights(g, z_gen=test.mc.z)
-
+    splits: DatasetSplits = load_splits(config, run_dir)
     var_names: list[str] = list(config.variable_names)
-    metrics: dict[str, Any] = score_populations(test, w, var_names)
+    metrics: dict[str, Any] = score_run(g, splits, var_names)
 
-    json.dump(obj=metrics, fp=out_path.open(encoding="utf-8", mode="w"), indent=2)
+    _ = write_metrics(run_dir, metrics)
     logger.info("%s: saved metrics to %s", run_dir.name, out_path)
     render_metrics(run_dir.name, metrics, var_names)
     return metrics

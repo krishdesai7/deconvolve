@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
-    from deconvolve.coretypes import MetricRecord, RunConfig
+    from deconvolve.coretypes import MetricRecord
     from numpy import dtype, float64, ndarray
 
 
@@ -81,7 +81,7 @@ def test_evaluation_records_metrics_artifact_completion(
     monkeypatch.setattr(
         evaluate,
         "load_splits",
-        lambda _config: SimpleNamespace(test=ArrayDataset(test_data)),
+        lambda _config, _run_dir: SimpleNamespace(test=ArrayDataset(test_data)),
     )
 
     # Called by keyword, so the stub has to name its parameter.
@@ -139,10 +139,7 @@ def test_ibu_records_metric_and_weight_artifact_completion(
         "triangular_improvement_pct": 200.0 / 3.0,
     }
 
-    def fake_run_and_evaluate(
-        config: RunConfig, purity_threshold: STD_PREC, n_iterations: int
-    ) -> ibu.IBUResult:
-        del config, purity_threshold, n_iterations
+    def fake_fit(*_args: object, **_kwargs: object) -> ibu.IBUResult:
         return ibu.IBUResult(
             metrics={"detector_mass": metric_record},
             variable_names=("mass", "momentum"),
@@ -164,9 +161,10 @@ def test_ibu_records_metric_and_weight_artifact_completion(
 
     monkeypatch.setattr(
         ibu,
-        "_run_and_evaluate",
-        fake_run_and_evaluate,
+        "fit_ibu",
+        fake_fit,
     )
+    monkeypatch.setattr(ibu, "load_populations", lambda *_args: None)
     monkeypatch.setattr(ibu, "render_metrics", lambda *_args, **_kwargs: None)
 
     with caplog.at_level(logging.INFO, logger="deconvolve.baselines.ibu"):
